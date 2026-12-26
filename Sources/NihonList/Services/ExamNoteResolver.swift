@@ -74,11 +74,12 @@ enum ExamNoteResolver {
     @MainActor
     static func missingPaperExamID(noteKey: String, store: AppStore) -> String? {
         guard let (examID, _) = parseKey(noteKey) else { return nil }
-        let hasEntry = store.wrongBookEntries().contains { entry in
-            guard entry.id == noteKey else { return false }
-            return entry.questionNumber != nil || !(entry.stem ?? "").isEmpty
+        if let entry = store.wrongBookEntries().first(where: { $0.id == noteKey }) {
+            let hasQuestion = entry.questionNumber != nil || !(entry.stem ?? "").isEmpty
+            // 旧听力条目没有保存音频材料 id：补齐试卷后可从材料块解析出逐题片段与字幕。
+            let needsAudio = entry.isListening && (entry.audioMaterialID ?? "").isEmpty
+            if hasQuestion && !needsAudio { return nil }
         }
-        if hasEntry { return nil }
         guard !FileManager.default.fileExists(atPath: ExamPaperLoader.cachedURL(examID: examID).path) else {
             return nil
         }
@@ -188,8 +189,10 @@ enum ExamNoteResolver {
         if let entry = store.wrongBookEntries().first(where: { $0.id == noteKey }) {
             let options = entry.options ?? []
             let markup = entry.optionsMarkup ?? options
+            let savedMaterialID = entry.audioMaterialID ?? ""
+            let savedSubtitle = entry.audioSubtitleHTML ?? ""
             // 旧条目可能没有保存音频字段：尝试从本机已缓存的试卷补齐听力音频上下文。
-            let fallbackAudio = entry.audioMaterialID == nil
+            let fallbackAudio = savedMaterialID.isEmpty
                 ? audioContext(examID: examID, questionID: questionID)
                 : nil
             return ExamNoteContext(
@@ -207,8 +210,8 @@ enum ExamNoteResolver {
                 correctIndex: entry.correctIndex,
                 selectedIndex: selectedOverride ?? entry.selectedIndex ?? progressAnswer,
                 analysis: entry.analysis,
-                audioMaterialID: entry.audioMaterialID ?? fallbackAudio?.materialID,
-                audioSubtitleHTML: entry.audioSubtitleHTML ?? fallbackAudio?.subtitleHTML
+                audioMaterialID: savedMaterialID.isEmpty ? fallbackAudio?.materialID : savedMaterialID,
+                audioSubtitleHTML: savedSubtitle.isEmpty ? fallbackAudio?.subtitleHTML : savedSubtitle
             )
         }
         guard let paper = loadFullPaper(examID: examID),

@@ -355,6 +355,8 @@ private extension WrongBookEntry {
 struct WrongBookDetailView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
+    /// 旧听力条目缺少音频材料 id 时，自动补全对应试卷缓存以恢复逐题片段与字幕。
+    @StateObject private var noteContextLoader = NoteContextLoader.shared
 
     let entry: WrongBookEntry
     let kind: WrongBookKind
@@ -431,6 +433,11 @@ struct WrongBookDetailView: View {
                 aiText = store.cachedAIExplanation(kind: .examQuestion, id: aiCacheID)
             }
         }
+        .task(id: entry.id) {
+            noteContextLoader.prepare(noteKey: entry.id, store: store)
+        }
+        // 读取 revision 以订阅补全结果：试卷下载完成后重算 audioContext。
+        .onChange(of: noteContextLoader.revision) { _, _ in }
         .sheet(isPresented: $showNote) {
             NoteEditorView(
                 noteKey: noteKey,
