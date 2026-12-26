@@ -35,6 +35,8 @@ struct ExamDetailView: View {
     @State private var expandedTextKeys: Set<String> = []
     @State private var examAnswers: [String: Int] = [:]
     @State private var examStarted = false
+    /// 进入做题页时控制开始栏 / 暂停倒计时控件的局部进场动画。
+    @State private var headerPresented = false
     /// 每次开始/重新开始考试都会换新 ID，让倒计时子视图以初始时间重建，把每秒 tick 留在子视图内部。
     @State private var examRunID = UUID()
     @State private var examPaused = false
@@ -143,6 +145,7 @@ struct ExamDetailView: View {
         }
         .onChange(of: isActive) { _, active in
             if !active {
+                headerPresented = false
                 // 离开本页前保存暂停中的考试进度，再清空页面状态并彻底停止音频，避免锁屏 / 控制中心残留播放组件。
                 if isExam, examStarted, !examTimeUp, reviewRecord == nil {
                     pauseExamForDisappearanceIfNeeded()
@@ -155,6 +158,7 @@ struct ExamDetailView: View {
             } else {
                 restoreExamSessionIfNeeded()
                 examRunning = isExamRunning
+                presentHeaderIfNeeded()
             }
         }
         .onChange(of: scenePhase) { _, phase in
@@ -218,8 +222,22 @@ struct ExamDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .top)
+        .opacity(headerPresented || !appAnimationsEnabled ? 1 : 0)
+        .offset(y: headerPresented || !appAnimationsEnabled ? 0 : (reduceMotion ? 0 : -10))
         .animation(headerAnimation, value: examStarted)
         .animation(headerAnimation, value: examTimeUp)
+        .onAppear {
+            // 试卷数据加载完成、头部控件真正出现时再播进场动画，避免首次进入时动画已经播完。
+            presentHeaderIfNeeded()
+        }
+    }
+
+    /// 进入 / 恢复考试页时让开始栏或暂停倒计时局部淡入并轻移，整页不做翻页转场。
+    private func presentHeaderIfNeeded() {
+        guard isActive, isExam, loader.paper != nil, !headerPresented else { return }
+        withAnimation(headerAnimation) {
+            headerPresented = true
+        }
     }
 
     private func paperView(_ paper: ExamPaper) -> some View {
