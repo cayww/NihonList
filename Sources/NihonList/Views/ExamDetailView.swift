@@ -2551,7 +2551,7 @@ private struct ExamCountdownView: View {
             Button("重新开始", role: .destructive) { onRestart() }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("将清空已作答题目并重置计时，重新开始后先处于暂停状态。")
+            Text("重新开始将清空作答并重置计时。")
         }
         .onAppear {
             timer.remaining = remaining
