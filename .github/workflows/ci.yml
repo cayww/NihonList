@@ -76,6 +76,20 @@ jobs:
           print("collections ok:", len(cols["collections"]), "collections")
           PY
 
+      - name: Validate example audio map JSON
+        run: |
+          python3 - <<'PY'
+          import json, re
+          m = json.load(open("Sources/NihonList/Resources/example_audio_map.json", encoding="utf-8"))
+          assert isinstance(m, dict) and m, "audio map is empty"
+          pat = re.compile(r"^(word-examples|grammar|words|nhk)/[A-Za-z0-9_./-]+\.mp3$")
+          for k, v in m.items():
+              assert k and k == k.strip(), repr(k)
+              assert isinstance(v, str) and pat.match(v), (k, v)
+          prefixes = sorted({v.split("/")[0] for v in m.values()})
+          print("audio map ok:", len(m), "entries,", len(set(m.values())), "files,", prefixes)
+          PY
+
       - name: Validate xtool manifest
         run: |
           python3 - <<'PY'
