@@ -270,9 +270,28 @@ struct GrammarSpellingView: View {
 
     private func questionHeader(_ item: GrammarSpellingItem) -> some View {
         VStack(spacing: 10) {
-            Text("第 \(index + 1) / \(queue.count) 题")
-                .font(.system(size: 13))
-                .foregroundColor(.secondary)
+            HStack(alignment: .center, spacing: 8) {
+                Text("第 \(index + 1) / \(queue.count) 题")
+                    .font(.system(size: 13))
+                    .foregroundColor(.secondary)
+                    .fixedSize()
+                Spacer(minLength: 8)
+                HStack(spacing: 6) {
+                    Text(item.level)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(.brandAccent)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color.brandAccent.opacity(0.12)))
+                    if !item.category.isEmpty {
+                        Text(item.category)
+                            .font(.system(size: 13))
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
             Text(item.question)
                 .font(.system(size: 21, weight: .semibold))
                 .multilineTextAlignment(.center)
@@ -293,20 +312,6 @@ struct GrammarSpellingView: View {
                     .padding(.horizontal, 20)
                     .padding(.top, 2)
             }
-            HStack(spacing: 6) {
-                Text(item.level)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(.brandAccent)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(Color.brandAccent.opacity(0.12)))
-                if !item.category.isEmpty {
-                    Text(item.category)
-                        .font(.system(size: 13))
-                        .foregroundColor(.secondary)
-                }
-            }
-
             if let context = item.context, !context.isEmpty {
                 VStack(spacing: 4) {
                     contextText(context)

@@ -268,25 +268,30 @@ struct SpellingView: View {
         let pos = w.p?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return VStack(spacing: 0) {
             VStack(spacing: 8) {
-                Text("第 \(index + 1) / \(queue.count) 题")
-                    .font(.system(size: 13))
-                    .foregroundColor(.secondary)
+                HStack(alignment: .center, spacing: 8) {
+                    Text("第 \(index + 1) / \(queue.count) 题")
+                        .font(.system(size: 13))
+                        .foregroundColor(.secondary)
+                        .fixedSize()
+                    Spacer(minLength: 8)
+                    if !pos.isEmpty {
+                        Text(pos)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundColor(.brandAccent)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color.brandAccent.opacity(0.12)))
+                            .accessibilityLabel("词性：\(pos)")
+                    }
+                }
+                .padding(.horizontal, 20)
                 Text(store.meaning(for: w))
                     .font(.system(size: 24, weight: .semibold))
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 26)
                     .fixedSize(horizontal: false, vertical: true)
-                if !pos.isEmpty {
-                    Text(pos)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(.brandAccent)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(Color.brandAccent.opacity(0.12)))
-                        .accessibilityLabel("词性：\(pos)")
-                }
             }
             .padding(.top, 24)
             .frame(maxWidth: .infinity)
