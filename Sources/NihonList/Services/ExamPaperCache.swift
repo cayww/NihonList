@@ -136,8 +136,10 @@ final class ExamPaperCache: ObservableObject {
             }
         }
         if removed {
-            ExamNoteResolver.clearCache()
-            Task { @MainActor in SearchIndexStore.shared.invalidateExamIndex() }
+            Task { @MainActor in
+                ExamNoteResolver.clearCache()
+                SearchIndexStore.shared.invalidateExamIndex()
+            }
         }
         refresh()
     }

@@ -15,7 +15,7 @@ private struct SavedGrammarSpellState {
 }
 
 /// 拼句模式：使用内置润色题库，给出简短中文线索（有例句时显示挖空例句），
-/// 支持点选卡片或打字输入；可按纯假名读音或日式汉字写法拼出答案。
+/// 支持点选卡片或打字输入；可按纯假名读音或日文书写形式拼出答案。
 struct GrammarSpellingView: View {
     @EnvironmentObject var store: AppStore
     @Environment(\.dismiss) private var dismiss
@@ -86,7 +86,7 @@ struct GrammarSpellingView: View {
         index >= 0 && index < queue.count ? queue[index] : nil
     }
 
-    /// 需要用户拼出的字符序列：纯假名取 answerKana，带日式汉字取 answer。
+    /// 需要用户拼出的字符序列：纯假名取 answerKana，日文书写取 answer。
     private var target: [String] {
         guard let item = current else { return [] }
         return spellingForm.targetCharacters(kana: item.answerKana, japanese: item.answer)

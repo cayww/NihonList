@@ -33,6 +33,7 @@ struct ExamNoteContext {
 }
 
 /// 从笔记键解析真题题目信息：优先用错题本/收藏本已存条目，否则读取本地已缓存试卷。
+@MainActor
 enum ExamNoteResolver {
     private struct PaperLite: Decodable {
         let blocks: [BlockLite]
@@ -71,13 +72,24 @@ enum ExamNoteResolver {
     /// 判断这条笔记是否缺本地试卷缓存：错题 / 收藏条目自带题目信息时不缺；
     /// 本机已有试卷缓存（无论能否定位到题）时也不缺，避免重复下载。
     /// 返回笔记键中的 examID 作为下载任务标识；无需下载时返回 nil。
-    @MainActor
-    static func missingPaperExamID(noteKey: String, store: AppStore) -> String? {
+    /// - Parameter entriesByID: 批量检查时传入一次性构建的错题 / 收藏查找表，避免每条笔记重新排序扫描。
+    static func missingPaperExamID(
+        noteKey: String,
+        store: AppStore,
+        entriesByID: [String: WrongBookEntry]? = nil
+    ) -> String? {
         guard let (examID, _) = parseKey(noteKey) else { return nil }
-        if let entry = store.wrongBookEntries().first(where: { $0.id == noteKey }) {
+        let entry: WrongBookEntry?
+        if let entriesByID {
+            entry = entriesByID[noteKey]
+        } else {
+            entry = store.wrongBookEntry(id: noteKey)
+        }
+        if let entry {
             let hasQuestion = entry.questionNumber != nil || !(entry.stem ?? "").isEmpty
-            // 旧听力条目没有保存音频材料 id：补齐试卷后可从材料块解析出逐题片段与字幕。
-            let needsAudio = entry.isListening && (entry.audioMaterialID ?? "").isEmpty
+            // 旧听力条目可能缺音频材料 id 或字幕：补齐试卷后可从材料块解析出逐题片段与字幕。
+            let needsAudio = entry.isListening
+                && ((entry.audioMaterialID ?? "").isEmpty || (entry.audioSubtitleHTML ?? "").isEmpty)
             if hasQuestion && !needsAudio { return nil }
         }
         guard !FileManager.default.fileExists(atPath: ExamPaperLoader.cachedURL(examID: examID).path) else {
@@ -127,8 +139,8 @@ enum ExamNoteResolver {
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
             let isGzip = data.count > 2 && data[data.startIndex] == 0x1F && data[data.startIndex + 1] == 0x8B
             guard let jsonData = isGzip ? ExamPaperLoader.gunzip(data) : data else { return false }
-            guard let object = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any],
-                  let blocks = object["671"] as? [Any], !blocks.isEmpty else { return false }
+            guard let decoded = try? JSONDecoder().decode(ExamPaper.self, from: jsonData),
+                  !decoded.outline.isEmpty else { return false }
             let fm = FileManager.default
             try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
             try jsonData.write(to: destination, options: .atomic)
@@ -139,7 +151,7 @@ enum ExamNoteResolver {
     }
 
     /// 解析 `exam:<examID>:<questionID>`。
-    static func parseKey(_ key: String) -> (examID: String, questionID: String)? {
+    nonisolated static func parseKey(_ key: String) -> (examID: String, questionID: String)? {
         let parts = key.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
         guard parts.first == "exam", parts.count >= 3 else { return nil }
         let comps = Array(parts.dropFirst())
@@ -153,7 +165,7 @@ enum ExamNoteResolver {
     static func resolve(noteKey: String, store: AppStore) -> ExamNoteQuestionInfo? {
         guard let (examID, questionID) = parseKey(noteKey) else { return nil }
         let exam = ExamStore.shared.allExams.first { ($0.examID ?? "") == examID || $0.key == examID }
-        let entry = store.wrongBookEntries().first { $0.id == noteKey }
+        let entry = store.wrongBookEntry(id: noteKey)
         let examTitle = entry?.examTitle ?? exam?.title ?? "真题题目"
         if let entry, entry.questionNumber != nil || !(entry.stem ?? "").isEmpty {
             return ExamNoteQuestionInfo(
@@ -186,13 +198,13 @@ enum ExamNoteResolver {
         guard let (examID, questionID) = parseKey(noteKey) else { return nil }
         let exam = ExamStore.shared.allExams.first { ($0.examID ?? "") == examID || $0.key == examID }
         let progressAnswer = ExamProgressStore.shared.answer(examID: examID, questionID: questionID)
-        if let entry = store.wrongBookEntries().first(where: { $0.id == noteKey }) {
+        if let entry = store.wrongBookEntry(id: noteKey) {
             let options = entry.options ?? []
             let markup = entry.optionsMarkup ?? options
             let savedMaterialID = entry.audioMaterialID ?? ""
             let savedSubtitle = entry.audioSubtitleHTML ?? ""
-            // 旧条目可能没有保存音频字段：尝试从本机已缓存的试卷补齐听力音频上下文。
-            let fallbackAudio = savedMaterialID.isEmpty
+            // 旧条目可能没有保存音频 id 或字幕：尝试从本机已缓存的试卷补齐听力音频上下文。
+            let fallbackAudio = (savedMaterialID.isEmpty || savedSubtitle.isEmpty)
                 ? audioContext(examID: examID, questionID: questionID)
                 : nil
             return ExamNoteContext(
@@ -244,19 +256,21 @@ enum ExamNoteResolver {
     }
 
     /// 仅取听力题的音频上下文（错题 / 收藏 / 笔记的旧数据补全或详情页回退用）。
-    @MainActor
     static func audioContext(examID: String, questionID: String) -> ExamAudioContext? {
-        guard let examID = examID.isEmpty ? nil : examID else { return nil }
-        let resolvedExamID: String
-        if let exam = ExamStore.shared.allExams.first(where: { ($0.examID ?? "") == examID || $0.key == examID }) {
-            resolvedExamID = exam.examID ?? examID
-        } else {
-            resolvedExamID = examID
+        guard !examID.isEmpty else { return nil }
+        // 同时尝试笔记键中的 examID 与索引里的远端 examID，兼容旧数据用 exam.key 生成的笔记键。
+        var candidateIDs = [examID]
+        if let exam = ExamStore.shared.allExams.first(where: { ($0.examID ?? "") == examID || $0.key == examID }),
+           let remoteID = exam.examID, !remoteID.isEmpty, remoteID != examID {
+            candidateIDs.append(remoteID)
         }
-        guard let paper = loadFullPaper(examID: resolvedExamID),
-              let found = findFullQuestion(in: paper, questionID: questionID),
-              found.category == .listening else { return nil }
-        return paper.audioContext(forQuestionID: questionID)
+        for id in candidateIDs {
+            guard let paper = loadFullPaper(examID: id),
+                  let found = findFullQuestion(in: paper, questionID: questionID),
+                  found.category == .listening else { continue }
+            return paper.audioContext(forQuestionID: questionID)
+        }
+        return nil
     }
 
     private static func loadPaper(examID: String) -> PaperLite? {
@@ -351,9 +365,21 @@ final class NoteContextLoader: ObservableObject {
     }
 
     /// 批量触发（笔记列表 / 搜索快照中的全部笔记键）。
+    /// 先一次性建立错题 / 收藏查找表，避免在循环里反复排序扫描整个错题本。
     func prepare(keys: [String], store: AppStore) {
-        for key in keys {
-            prepare(noteKey: key, store: store)
+        let examKeys = keys.filter { $0.hasPrefix("exam:") }
+        guard !examKeys.isEmpty else { return }
+        var entriesByID: [String: WrongBookEntry] = [:]
+        for entry in store.wrongBookEntries() {
+            entriesByID[entry.id] = entry
+        }
+        for key in examKeys {
+            guard let examID = ExamNoteResolver.missingPaperExamID(
+                noteKey: key,
+                store: store,
+                entriesByID: entriesByID
+            ) else { continue }
+            prepare(examID: examID)
         }
     }
 

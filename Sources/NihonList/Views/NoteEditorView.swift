@@ -20,7 +20,7 @@ struct NoteEditorView: View {
     @State private var text: String
     @StateObject private var ink: NoteInkStore
     /// 本机缺少试卷缓存时自动从 R2 补全，成功后发布 revision 驱动这里重算题目上下文。
-    @StateObject private var noteContextLoader = NoteContextLoader.shared
+    @ObservedObject private var noteContextLoader = NoteContextLoader.shared
     /// 顶层只有预览 / 编辑两种状态；编辑时再选择文字或手写输入。
     @State private var isEditing: Bool
     @State private var editMode: NoteEditMode
@@ -109,8 +109,6 @@ struct NoteEditorView: View {
         .task(id: noteKey) {
             noteContextLoader.prepare(noteKey: noteKey, store: store)
         }
-        // 读取 revision 以订阅补全结果：试卷下载完成后 @StateObject 会使 body 重算。
-        .onChange(of: noteContextLoader.revision) { _, _ in }
         .presentationDragIndicator(.visible)
     }
 
@@ -612,7 +610,7 @@ struct NotesListView: View {
     @Environment(\.appAnimationsEnabled) private var appAnimationsEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 同步自其他设备、本机缺试卷缓存的真题笔记会自动补全后重建列表行。
-    @StateObject private var noteContextLoader = NoteContextLoader.shared
+    @ObservedObject private var noteContextLoader = NoteContextLoader.shared
 
     let scope: NotesScope
     @State private var query = ""

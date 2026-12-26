@@ -293,6 +293,11 @@ final class AppStore: ObservableObject {
         (state.wrongBook ?? []).sorted { $0.addedAt > $1.addedAt }
     }
 
+    /// 按 id 查找单条错题 / 收藏，避免为单条查询触发全量排序。
+    func wrongBookEntry(id: String) -> WrongBookEntry? {
+        state.wrongBook?.first { $0.id == id }
+    }
+
     /// 是否作为错题收录（纯收藏条目不算错题）。
     func isInWrongBook(_ id: String) -> Bool {
         state.wrongBook?.contains { $0.id == id && $0.source != "收藏" } ?? false

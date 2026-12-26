@@ -28,6 +28,36 @@ enum SearchTextNormalizer {
     /// 日文新字体（如 対 / 経 / 発）到简体中文（对 / 经 / 发）的逐字映射。
     private static let japaneseShinjitai: [Unicode.Scalar: Unicode.Scalar] = loadJapaneseTable()
 
+    /// 常用简体中文词中与日文新字体同形的字不能在逐字映射中被改写
+    /// （例如「给予」不应变成「给预」，「芸豆」不应变成「艺豆」）。
+    private static let japaneseProtectedPhrases: [Phrase] = {
+        let words = [
+            "给予", "予以", "授予", "赋予", "寄予", "准予", "不予", "赐予",
+            "芸豆", "芸香", "弁言", "弁髦"
+        ]
+        return words
+            .sorted { $0.unicodeScalars.count > $1.unicodeScalars.count }
+            .map { Phrase(key: Array($0.unicodeScalars), value: $0) }
+    }()
+
+    private static func matchingPhrase(
+        in scalars: [Unicode.Scalar],
+        at index: Int,
+        candidates: [Phrase]
+    ) -> Phrase? {
+        for phrase in candidates {
+            let length = phrase.key.count
+            guard index + length <= scalars.count else { continue }
+            var equal = true
+            for offset in 0..<length where scalars[index + offset] != phrase.key[offset] {
+                equal = false
+                break
+            }
+            if equal { return phrase }
+        }
+        return nil
+    }
+
     private static func loadJapaneseTable() -> [Unicode.Scalar: Unicode.Scalar] {
         guard let url = Bundle.module.url(forResource: "opencc_jp_shinjitai", withExtension: "json"),
               let data = try? Data(contentsOf: url),
@@ -134,14 +164,31 @@ enum SearchTextNormalizer {
 
     /// 日文新字体 + 繁体转简体，保留原文大小写；结果与输入的 Character 数量一致。
     private static func toSimplified(_ text: String) -> String {
+        let original = Array(text.unicodeScalars)
         let japanese = japaneseShinjitai
-        let normalizedScalars: [Unicode.Scalar]
+        let scalars: [Unicode.Scalar]
         if japanese.isEmpty {
-            normalizedScalars = Array(text.unicodeScalars)
+            scalars = original
         } else {
-            normalizedScalars = text.unicodeScalars.map { japanese[$0] ?? $0 }
+            var mapped: [Unicode.Scalar] = []
+            mapped.reserveCapacity(original.count)
+            var index = 0
+            while index < original.count {
+                if let protected = matchingPhrase(
+                    in: original,
+                    at: index,
+                    candidates: japaneseProtectedPhrases
+                ) {
+                    mapped.append(contentsOf: protected.value.unicodeScalars)
+                    index += protected.key.count
+                    continue
+                }
+                let scalar = original[index]
+                mapped.append(japanese[scalar] ?? scalar)
+                index += 1
+            }
+            scalars = mapped
         }
-        let scalars = normalizedScalars
         guard !scalars.isEmpty else { return text }
         let table = loaded
         var out = String()

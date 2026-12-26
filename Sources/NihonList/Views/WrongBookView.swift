@@ -355,8 +355,8 @@ private extension WrongBookEntry {
 struct WrongBookDetailView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
-    /// 旧听力条目缺少音频材料 id 时，自动补全对应试卷缓存以恢复逐题片段与字幕。
-    @StateObject private var noteContextLoader = NoteContextLoader.shared
+    /// 旧听力条目缺少音频材料 id 或字幕时，自动补全对应试卷缓存以恢复逐题片段与字幕。
+    @ObservedObject private var noteContextLoader = NoteContextLoader.shared
 
     let entry: WrongBookEntry
     let kind: WrongBookKind
@@ -393,13 +393,23 @@ struct WrongBookDetailView: View {
         }
     }
 
-    /// 听力题音频上下文：新条目直接带在条目里，旧条目回退到本机已缓存试卷解析。
+    /// 听力题音频上下文：新条目直接带在条目里；旧条目缺材料 id 或字幕时回退到本机已缓存试卷解析。
     private var audioContext: ExamAudioContext? {
-        if let materialID = entry.audioMaterialID, !materialID.isEmpty {
-            return ExamAudioContext(materialID: materialID, subtitleHTML: entry.audioSubtitleHTML ?? "")
+        let materialID = entry.audioMaterialID ?? ""
+        let subtitle = entry.audioSubtitleHTML ?? ""
+        if !materialID.isEmpty, !subtitle.isEmpty {
+            return ExamAudioContext(materialID: materialID, subtitleHTML: subtitle)
         }
-        guard entry.isListening, let qid = entry.questionID else { return nil }
-        return ExamNoteResolver.audioContext(examID: entry.examID ?? entry.examKey ?? "", questionID: qid)
+        let fallback: ExamAudioContext?
+        if entry.isListening, let qid = entry.questionID {
+            fallback = ExamNoteResolver.audioContext(examID: entry.examID ?? entry.examKey ?? "", questionID: qid)
+        } else {
+            fallback = nil
+        }
+        let resolvedMaterialID = materialID.isEmpty ? (fallback?.materialID ?? "") : materialID
+        let resolvedSubtitle = subtitle.isEmpty ? (fallback?.subtitleHTML ?? "") : subtitle
+        guard !resolvedMaterialID.isEmpty else { return nil }
+        return ExamAudioContext(materialID: resolvedMaterialID, subtitleHTML: resolvedSubtitle)
     }
 
     var body: some View {
@@ -436,8 +446,6 @@ struct WrongBookDetailView: View {
         .task(id: entry.id) {
             noteContextLoader.prepare(noteKey: entry.id, store: store)
         }
-        // 读取 revision 以订阅补全结果：试卷下载完成后重算 audioContext。
-        .onChange(of: noteContextLoader.revision) { _, _ in }
         .sheet(isPresented: $showNote) {
             NoteEditorView(
                 noteKey: noteKey,

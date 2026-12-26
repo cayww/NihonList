@@ -62,4 +62,21 @@ final class SpellingFormTests: XCTestCase {
             ["と", "ち", "ゅ", "う"]
         )
     }
+
+    func testJapaneseFormProtectsCommonChineseWords() {
+        XCTAssertEqual(SpellingForm.japanese.normalizedAnswer("给予"), "给予")
+        XCTAssertEqual(SpellingForm.japanese.normalizedAnswer("予以"), "予以")
+        XCTAssertEqual(SpellingForm.japanese.normalizedAnswer("芸豆"), "芸豆")
+        XCTAssertEqual(SpellingForm.japanese.normalizedAnswer("弁言"), "弁言")
+        // 日文词中的同一批字仍按新字体映射到简体。
+        XCTAssertEqual(SpellingForm.japanese.normalizedAnswer("予約"), "预约")
+        XCTAssertEqual(SpellingForm.japanese.normalizedAnswer("芸術"), "艺术")
+        XCTAssertEqual(SpellingForm.japanese.normalizedAnswer("予定"), "预定")
+    }
+
+    func testSkippedJapaneseCharactersRemainUnchanged() {
+        let skipped = "概研戻瓶翻褒慎郎萌叙晃"
+        XCTAssertEqual(SearchTextNormalizer.normalize(skipped), skipped)
+        XCTAssertEqual(SpellingForm.japanese.normalizedAnswer(skipped), skipped)
+    }
 }

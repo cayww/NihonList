@@ -50,8 +50,10 @@ final class ExamPaperLoader: ObservableObject {
                 try? fm.removeItem(at: item)
             }
         }
-        ExamNoteResolver.clearCache()
-        Task { @MainActor in SearchIndexStore.shared.invalidateExamIndex() }
+        Task { @MainActor in
+            ExamNoteResolver.clearCache()
+            SearchIndexStore.shared.invalidateExamIndex()
+        }
     }
 
     func load(exam: ExamIndexEntry) {
