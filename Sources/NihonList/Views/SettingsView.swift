@@ -82,8 +82,7 @@ struct SettingsView: View {
                         IconRow(
                             icon: "speaker.wave.2.fill",
                             color: .red,
-                            title: "发音",
-                            detail: "系统 TTS 语速"
+                            title: "系统发音"
                         )
                     }
                 }
