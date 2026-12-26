@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 /// 真题题目笔记对应的题目信息（试卷名、题号、板块、题干），供笔记本列表展示。
@@ -61,6 +62,79 @@ enum ExamNoteResolver {
     static func clearCache() {
         paperCache.removeAll()
         fullPaperCache.removeAll()
+    }
+
+    // MARK: - 缺失试卷自动补全
+
+    private static var paperDownloads: [String: Task<Bool, Never>] = [:]
+
+    /// 判断这条笔记是否缺本地试卷缓存：错题 / 收藏条目自带题目信息时不缺；
+    /// 本机已有试卷缓存（无论能否定位到题）时也不缺，避免重复下载。
+    /// 返回笔记键中的 examID 作为下载任务标识；无需下载时返回 nil。
+    @MainActor
+    static func missingPaperExamID(noteKey: String, store: AppStore) -> String? {
+        guard let (examID, _) = parseKey(noteKey) else { return nil }
+        let hasEntry = store.wrongBookEntries().contains { entry in
+            guard entry.id == noteKey else { return false }
+            return entry.questionNumber != nil || !(entry.stem ?? "").isEmpty
+        }
+        if hasEntry { return nil }
+        guard !FileManager.default.fileExists(atPath: ExamPaperLoader.cachedURL(examID: examID).path) else {
+            return nil
+        }
+        guard let exam = ExamStore.shared.allExams.first(where: { ($0.examID ?? "") == examID || $0.key == examID }),
+              let tag = exam.tag, !tag.isEmpty,
+              let remoteID = exam.examID, !remoteID.isEmpty else { return nil }
+        return examID
+    }
+
+    /// 从 R2 下载缺失试卷并写入本地缓存（与 `ExamPaperLoader` 同一目录与 JSON 格式）。
+    /// 返回 true 表示本次新下载并落盘成功；已有缓存、同一试卷正在下载或失败时返回 false。
+    @MainActor
+    @discardableResult
+    static func downloadPaperIfNeeded(examID: String) async -> Bool {
+        let destination = ExamPaperLoader.cachedURL(examID: examID)
+        guard !FileManager.default.fileExists(atPath: destination.path) else { return false }
+        if let running = paperDownloads[examID] { return await running.value }
+        guard let exam = ExamStore.shared.allExams.first(where: { ($0.examID ?? "") == examID || $0.key == examID }),
+              let tag = exam.tag, !tag.isEmpty,
+              let remoteID = exam.examID, !remoteID.isEmpty else { return false }
+        let task = Task { () -> Bool in
+            await fetchAndStorePaper(tag: tag, remoteID: remoteID, destination: destination)
+        }
+        paperDownloads[examID] = task
+        let downloaded = await task.value
+        paperDownloads[examID] = nil
+        if downloaded {
+            // 丢弃此前“找不到该题”的解析缓存，并让已缓存的搜索索引重新构建。
+            clearCache()
+            SearchIndexStore.shared.invalidateExamIndex()
+        }
+        return downloaded
+    }
+
+    /// 下载 → 解压 gzip → 校验 JSON → 原子写入；在通用执行器上运行，不阻塞主线程。
+    private nonisolated static func fetchAndStorePaper(tag: String, remoteID: String, destination: URL) async -> Bool {
+        guard let url = URL(string: ExamPaperLoader.baseURL + "\(tag)/\(remoteID).json.gz") else { return false }
+        var request = URLRequest(url: url)
+        request.setValue("NihonList-iOS", forHTTPHeaderField: "User-Agent")
+        request.timeoutInterval = 30
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            try Task.checkCancellation()
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
+            let isGzip = data.count > 2 && data[data.startIndex] == 0x1F && data[data.startIndex + 1] == 0x8B
+            guard let jsonData = isGzip ? ExamPaperLoader.gunzip(data) : data else { return false }
+            guard let object = try? JSONSerialization.jsonObject(with: jsonData) as? [String: Any],
+                  let blocks = object["671"] as? [Any], !blocks.isEmpty else { return false }
+            let fm = FileManager.default
+            try fm.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try jsonData.write(to: destination, options: .atomic)
+            return true
+        } catch {
+            return false
+        }
     }
 
     /// 解析 `exam:<examID>:<questionID>`。
@@ -249,5 +323,52 @@ enum ExamNoteResolver {
             }
         }
         return nil
+    }
+}
+
+/// 笔记题目上下文按需补全：真题笔记只保存 `exam:<examID>:<questionID>` 与内容，
+/// 当笔记来自其他设备（经 iCloud 同步）而本机没有对应试卷缓存时，解析不出题号与题干。
+/// 这里负责触发后台下载缺失试卷，成功后递增 `revision`，让笔记列表、编辑页与搜索重新解析。
+@MainActor
+final class NoteContextLoader: ObservableObject {
+    static let shared = NoteContextLoader()
+
+    /// 每成功补全一套缺失试卷递增一次。
+    @Published private(set) var revision = 0
+
+    private var preparingExamIDs: Set<String> = []
+    private var failedAt: [String: Date] = [:]
+
+    private init() {}
+
+    /// 为单条笔记触发缺失试卷补全；无需补全时直接返回。
+    func prepare(noteKey: String, store: AppStore) {
+        guard let examID = ExamNoteResolver.missingPaperExamID(noteKey: noteKey, store: store) else { return }
+        prepare(examID: examID)
+    }
+
+    /// 批量触发（笔记列表 / 搜索快照中的全部笔记键）。
+    func prepare(keys: [String], store: AppStore) {
+        for key in keys {
+            prepare(noteKey: key, store: store)
+        }
+    }
+
+    private func prepare(examID: String) {
+        guard !preparingExamIDs.contains(examID) else { return }
+        // 下载失败后 30 秒内不重复请求，离线时避免每次刷新都发请求。
+        if let failed = failedAt[examID], Date().timeIntervalSince(failed) < 30 { return }
+        preparingExamIDs.insert(examID)
+        Task { [weak self] in
+            let downloaded = await ExamNoteResolver.downloadPaperIfNeeded(examID: examID)
+            guard let self else { return }
+            self.preparingExamIDs.remove(examID)
+            if downloaded {
+                self.failedAt[examID] = nil
+                self.revision &+= 1
+            } else {
+                self.failedAt[examID] = Date()
+            }
+        }
     }
 }

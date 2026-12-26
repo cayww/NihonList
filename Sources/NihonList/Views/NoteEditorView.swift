@@ -19,6 +19,8 @@ struct NoteEditorView: View {
 
     @State private var text: String
     @StateObject private var ink: NoteInkStore
+    /// 本机缺少试卷缓存时自动从 R2 补全，成功后发布 revision 驱动这里重算题目上下文。
+    @StateObject private var noteContextLoader = NoteContextLoader.shared
     /// 顶层只有预览 / 编辑两种状态；编辑时再选择文字或手写输入。
     @State private var isEditing: Bool
     @State private var editMode: NoteEditMode
@@ -104,6 +106,11 @@ struct NoteEditorView: View {
             save()
             clipPlayer.stop()
         }
+        .task(id: noteKey) {
+            noteContextLoader.prepare(noteKey: noteKey, store: store)
+        }
+        // 读取 revision 以订阅补全结果：试卷下载完成后 @StateObject 会使 body 重算。
+        .onChange(of: noteContextLoader.revision) { _, _ in }
         .presentationDragIndicator(.visible)
     }
 
@@ -604,6 +611,8 @@ struct NotesListView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appAnimationsEnabled) private var appAnimationsEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 同步自其他设备、本机缺试卷缓存的真题笔记会自动补全后重建列表行。
+    @StateObject private var noteContextLoader = NoteContextLoader.shared
 
     let scope: NotesScope
     @State private var query = ""
@@ -695,6 +704,7 @@ struct NotesListView: View {
             }
             .onChange(of: store.state.notes) { _, _ in rebuildBase() }
             .onChange(of: store.state.wrongBook) { _, _ in rebuildBase() }
+            .onChange(of: noteContextLoader.revision) { _, _ in rebuildBase() }
             .onChange(of: settledQuery) { _, _ in applyFilter() }
             .onChange(of: sourceFilter) { _, _ in applyFilter() }
             .onDebouncedSearch(query) { value in settledQuery = value }
@@ -847,6 +857,8 @@ struct NotesListView: View {
             )
         }
         applyFilter()
+        // 真题笔记缺少本机试卷缓存时（例如由另一台设备经 iCloud 同步而来），后台补全后重建。
+        noteContextLoader.prepare(keys: cachedNotes.filter { $0.source == .exam }.map(\.key), store: store)
     }
 
     private func applyFilter() {

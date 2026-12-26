@@ -6,6 +6,8 @@ struct StudySearchView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var searchStore = SearchIndexStore.shared
+    /// 笔记缺少本机试卷缓存时自动补全，完成后重跑当前搜索以显示题号与题干。
+    @ObservedObject private var noteContextLoader = NoteContextLoader.shared
 
     @State private var query = ""
     @State private var settledQuery = ""
@@ -86,6 +88,10 @@ struct StudySearchView: View {
                 guard !settledQuery.isEmpty else { return }
                 scheduleSearch(settledQuery)
             }
+            .onChange(of: noteContextLoader.revision) { _, _ in
+                guard !settledQuery.isEmpty else { return }
+                scheduleSearch(settledQuery)
+            }
             .onDisappear {
                 searchTask?.cancel()
             }
@@ -100,6 +106,7 @@ struct StudySearchView: View {
     private func scheduleSearch(_ value: String) {
         searchTask?.cancel()
         let input = StudySearchInput(store: store, examHits: searchStore.examIndex?.questions ?? [])
+        noteContextLoader.prepare(keys: input.notes.map(\.key), store: store)
         searchTask = Task {
             let built = await Task.detached(priority: .userInitiated) {
                 StudySearchEngine.build(query: value, input: input)
