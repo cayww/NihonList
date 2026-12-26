@@ -218,6 +218,9 @@ struct ExamDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .top)
+        // 页面激活期间保留开始栏 ↔ 倒计时 ↔ 评卷头部的原始切换动画；离开页面的清理不参与动画。
+        .animation(isActive ? headerAnimation : nil, value: examStarted)
+        .animation(isActive ? headerAnimation : nil, value: examTimeUp)
     }
 
     private func paperView(_ paper: ExamPaper) -> some View {
@@ -814,10 +817,7 @@ struct ExamDetailView: View {
         reviewFilter = .all
         expandedTextKeys = []
         expandedAnalysisKeys = []
-        // 仅用户主动开始考试时播放开始栏 → 倒计时控件动画；恢复暂停会话不走这里。
-        withAnimation(headerAnimation) {
-            examStarted = true
-        }
+        examStarted = true
         examPlayer.stop()
         loadedRowLimit = max(loadedRowLimit, 120)
         saveExamSession()
@@ -993,9 +993,7 @@ struct ExamDetailView: View {
                 categoryStats: catStats,
                 answers: examAnswers
             )
-            withAnimation(headerAnimation) {
-                examResult = record
-            }
+            examResult = record
             store.addExamRecord(record)
         }
         reviewFilter = .all
