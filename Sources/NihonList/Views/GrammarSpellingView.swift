@@ -98,8 +98,8 @@ struct GrammarSpellingView: View {
 
     private var formExplanation: String {
         switch spellingForm {
-        case .kana: return "按答案的假名读音作答。"
-        case .japanese: return "按日文书写形作答：纯假名词仍为假名，其余为汉字 + 假名。"
+        case .kana: return "仅按假名读音作答。"
+        case .japanese: return "按日文标准书写形式作答，纯假名词保持假名。"
         }
     }
 
@@ -123,7 +123,7 @@ struct GrammarSpellingView: View {
                     Button("关闭") { dismiss() }
                 }
             }
-            .alert("没有可用的题目", isPresented: $showEmptyAlert) {
+            .alert("暂无可用题目", isPresented: $showEmptyAlert) {
                 Button("好", role: .cancel) {}
             } message: {
                 Text(emptyHint)
@@ -154,7 +154,7 @@ struct GrammarSpellingView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                Text("可拼句：\(scopeItems.count) 题")
+                Text("共 \(scopeItems.count) 题")
                     .font(.system(size: 15))
                     .foregroundColor(.secondary)
             }
@@ -179,8 +179,8 @@ struct GrammarSpellingView: View {
                 Text("拼句设置")
             } footer: {
                 Text(inputMode == .typing
-                     ? "打字输入支持日文输入法，输入后点「检查」或按回车核对。"
-                     : "点选拼句会给出打乱的字符卡片，按顺序拼出答案。")
+                     ? "支持日文输入法，点「检查」或回车提交。"
+                     : "按顺序点选字符卡片。")
             }
 
             Section {
@@ -203,12 +203,12 @@ struct GrammarSpellingView: View {
     private var emptyHint: String {
         if scopePoints.isEmpty {
             switch scope {
-            case .weak: return "先在语法行多点几次，把不熟次数提到 2 以上。"
-            case .starred: return "语法本还是空的。"
-            case .current: return "当前语法任务暂无可用语法。"
+            case .weak: return "请先将语法不熟次数标记到 2 以上。"
+            case .starred: return "语法本暂无语法。"
+            case .current: return "当前语法任务暂无语法。"
             }
         }
-        return "当前范围的语法暂未收录拼句题目。"
+        return "当前范围暂无可用题目。"
     }
 
     private var emptyView: some View {
@@ -216,7 +216,7 @@ struct GrammarSpellingView: View {
             Image(systemName: "square.grid.3x3")
                 .font(.system(size: 44))
                 .foregroundColor(.secondary)
-            Text("当前范围没有可拼句的题目")
+            Text("当前范围暂无可用题目")
                 .font(.system(size: 16, weight: .medium))
             Button("返回列表") { dismiss() }
                 .buttonStyle(.bordered)
@@ -412,7 +412,7 @@ struct GrammarSpellingView: View {
     private var typingPlaceholder: String {
         switch spellingForm {
         case .kana: return "输入假名读音"
-        case .japanese: return "输入日文书写形"
+        case .japanese: return "输入日文书写"
         }
     }
 
@@ -455,11 +455,13 @@ struct GrammarSpellingView: View {
         } else {
             Group {
                 if inputMode == .typing, showHint, let first = target.first {
-                    Text("提示：以「\(first)」开头，共 \(target.count) 个字符")
+                    Text("提示：首字为「\(first)」，共 \(target.count) 个字符")
                 } else if inputMode == .typing {
-                    Text("输入答案后点「检查」或按回车")
+                    Text("输入后点「检查」或按回车提交。")
+                } else if spellingForm == .kana {
+                    Text("按顺序点选假名。")
                 } else {
-                    Text(spellingForm == .kana ? "点选假名拼出答案" : "点选字符拼出日文书写形")
+                    Text("按顺序点选字符。")
                 }
             }
             .font(.system(size: 13))

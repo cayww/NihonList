@@ -22,8 +22,8 @@ enum SpellingInputMode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .tiles: return "点选拼词"
-        case .typing: return "打字输入"
+        case .tiles: return "点选字符"
+        case .typing: return "键盘输入"
         }
     }
 }
@@ -37,14 +37,14 @@ enum SpellingForm: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .kana: return "纯假名"
-        case .japanese: return "带日式汉字"
+        case .japanese: return "日文书写"
         }
     }
 
     var explanation: String {
         switch self {
-        case .kana: return "按单词的假名读音作答。"
-        case .japanese: return "按日文书写形作答：纯假名词仍为假名，其余为汉字 + 假名。"
+        case .kana: return "仅按假名读音作答。"
+        case .japanese: return "按日文标准书写形式作答，纯假名词保持假名。"
         }
     }
 
@@ -183,7 +183,7 @@ struct SpellingView: View {
                     Button("关闭") { dismiss() }
                 }
             }
-            .alert("没有可用的单词", isPresented: $showEmptyAlert) {
+            .alert("暂无可用单词", isPresented: $showEmptyAlert) {
                 Button("好", role: .cancel) {}
             } message: {
                 Text(emptyHint)
@@ -206,7 +206,7 @@ struct SpellingView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                Text("可用单词：\(scopeWords.count) 个")
+                Text("共 \(scopeWords.count) 个单词")
                     .font(.system(size: 15))
                     .foregroundColor(.secondary)
             }
@@ -231,8 +231,8 @@ struct SpellingView: View {
                 Text("拼词设置")
             } footer: {
                 Text(inputMode == .typing
-                     ? "打字输入支持日文输入法，输入后点「检查」或按回车核对。"
-                     : "点选拼词会给出打乱的字符卡片，按顺序拼出答案。")
+                     ? "支持日文输入法，点「检查」或回车提交。"
+                     : "按顺序点选字符卡片。")
             }
 
             Section {
@@ -254,14 +254,15 @@ struct SpellingView: View {
 
     private var emptyHint: String {
         switch scope {
-        case .weak: return "先在单词行多点几次，把不会程度提到 2 以上。"
-        case .starred: return "生词本还是空的。"
+        case .weak: return "请先将单词不熟程度标记到 2 以上。"
+        case .starred: return "生词本暂无单词。"
         case .current: return "当前词单暂无单词。"
         }
     }
 
     private func questionView(_ w: VocabWord) -> some View {
         let chars = target
+        let pos = w.p?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return VStack(spacing: 0) {
             VStack(spacing: 8) {
                 Text("第 \(index + 1) / \(queue.count) 题")
@@ -272,6 +273,17 @@ struct SpellingView: View {
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 26)
                     .fixedSize(horizontal: false, vertical: true)
+                if !pos.isEmpty {
+                    Text(pos)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(.brandAccent)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color.brandAccent.opacity(0.12)))
+                        .accessibilityLabel("词性：\(pos)")
+                }
             }
             .padding(.top, 24)
             .frame(maxWidth: .infinity)
@@ -444,20 +456,20 @@ struct SpellingView: View {
     private var typingPlaceholder: String {
         switch spellingForm {
         case .kana: return "输入假名读音"
-        case .japanese: return "输入日式汉字写法"
+        case .japanese: return "输入日文书写"
         }
     }
 
     private func instructionView(chars: [String]) -> some View {
         Group {
             if inputMode == .typing, showHint, let first = chars.first {
-                Text("提示：以「\(first)」开头，共 \(chars.count) 个字符")
+                Text("提示：首字为「\(first)」，共 \(chars.count) 个字符")
             } else if inputMode == .typing {
-                Text("输入答案后点「检查」或按回车")
+                Text("输入后点「检查」或按回车提交。")
             } else if spellingForm == .kana {
-                Text("点选假名拼出读音")
+                Text("按顺序点选假名。")
             } else {
-                Text("点选字符拼出日式汉字写法")
+                Text("按顺序点选字符。")
             }
         }
         .font(.system(size: 13))
