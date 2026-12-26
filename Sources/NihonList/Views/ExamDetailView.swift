@@ -218,9 +218,8 @@ struct ExamDetailView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .top)
-        // 页面激活期间保留开始栏 ↔ 倒计时 ↔ 评卷头部的原始切换动画；离开页面的清理不参与动画。
-        .animation(isActive ? headerAnimation : nil, value: examStarted)
-        .animation(isActive ? headerAnimation : nil, value: examTimeUp)
+        .animation(headerAnimation, value: examStarted)
+        .animation(headerAnimation, value: examTimeUp)
     }
 
     private func paperView(_ paper: ExamPaper) -> some View {

@@ -44,7 +44,6 @@ struct ExamOverlayHost: View {
                 // 做题页常驻但切模式时直接显隐，不参与翻页或淡入淡出。
                 sessionHost(session: session, active: active)
                     .opacity(active ? 1 : 0)
-                    .animation(nil, value: active)
                     .allowsHitTesting(active)
                     .accessibilityHidden(!active)
             }
