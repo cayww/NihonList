@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
@@ -77,46 +78,23 @@ struct RootView: View {
 
 /// 后台加载 SQLite / 内置词库期间显示与启动页一致的静态背景，避免闪现空数据的设置页。
 private struct LaunchPlaceholderView: View {
+    /// 与 LaunchScreen.storyboard 相同，直接读取 App 根目录的 AppIcon.png，保证位置与渲染完全一致。
+    private static let appIcon: UIImage? = {
+        guard let url = Bundle.main.url(forResource: "AppIcon", withExtension: "png") else { return nil }
+        return UIImage(contentsOfFile: url.path)
+    }()
+
     var body: some View {
         ZStack {
             Color(red: 0.9608, green: 0.9608, blue: 0.9490)
                 .ignoresSafeArea()
-            ZStack {
-                LaunchLogoFallback()
-                Image("LaunchIcon", bundle: .module)
+            if let icon = Self.appIcon {
+                Image(uiImage: icon)
                     .resizable()
                     .scaledToFit()
+                    .frame(width: 220, height: 220)
             }
-            .frame(width: 220, height: 220)
         }
-    }
-}
-
-/// SwiftPM 资源异常时的绘制兜底，保证启动占位不会退化成整屏空白。
-private struct LaunchLogoFallback: View {
-    var body: some View {
-        ZStack {
-            Circle()
-                .fill(Color(white: 0.99))
-            Text("日")
-                .font(.system(size: 132, weight: .black))
-                .foregroundStyle(Color(red: 0.12, green: 0.12, blue: 0.12))
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color(red: 0.73, green: 0.22, blue: 0.14))
-                .frame(width: 58, height: 58)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .stroke(.white.opacity(0.85), lineWidth: 2)
-                        .padding(5)
-                )
-                .overlay(
-                    Text("語")
-                        .font(.system(size: 28, weight: .bold))
-                        .foregroundStyle(.white)
-                )
-                .offset(x: 68, y: 66)
-        }
-        .frame(width: 220, height: 220)
     }
 }
 
