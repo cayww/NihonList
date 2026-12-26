@@ -355,7 +355,6 @@ private extension WrongBookEntry {
 struct WrongBookDetailView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
-    /// 旧听力条目缺少音频材料 id 或字幕时，自动补全对应试卷缓存以恢复逐题片段与字幕。
     @ObservedObject private var noteContextLoader = NoteContextLoader.shared
 
     let entry: WrongBookEntry
@@ -393,23 +392,11 @@ struct WrongBookDetailView: View {
         }
     }
 
-    /// 听力题音频上下文：新条目直接带在条目里；旧条目缺材料 id 或字幕时回退到本机已缓存试卷解析。
+    /// 听力题音频上下文：直接使用条目保存的材料 id 与字幕。
     private var audioContext: ExamAudioContext? {
         let materialID = entry.audioMaterialID ?? ""
-        let subtitle = entry.audioSubtitleHTML ?? ""
-        if !materialID.isEmpty, !subtitle.isEmpty {
-            return ExamAudioContext(materialID: materialID, subtitleHTML: subtitle)
-        }
-        let fallback: ExamAudioContext?
-        if entry.isListening, let qid = entry.questionID {
-            fallback = ExamNoteResolver.audioContext(examID: entry.examID ?? entry.examKey ?? "", questionID: qid)
-        } else {
-            fallback = nil
-        }
-        let resolvedMaterialID = materialID.isEmpty ? (fallback?.materialID ?? "") : materialID
-        let resolvedSubtitle = subtitle.isEmpty ? (fallback?.subtitleHTML ?? "") : subtitle
-        guard !resolvedMaterialID.isEmpty else { return nil }
-        return ExamAudioContext(materialID: resolvedMaterialID, subtitleHTML: resolvedSubtitle)
+        guard !materialID.isEmpty else { return nil }
+        return ExamAudioContext(materialID: materialID, subtitleHTML: entry.audioSubtitleHTML ?? "")
     }
 
     var body: some View {

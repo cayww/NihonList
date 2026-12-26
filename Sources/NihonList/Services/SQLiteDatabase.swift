@@ -119,7 +119,7 @@ final class SQLiteDatabase: @unchecked Sendable {
 
     // MARK: - Public API
 
-    /// 读取完整状态；数据库尚未写入过（全新安装或首次迁移前）返回 nil。
+    /// 读取完整状态；数据库尚未写入过（全新安装）返回 nil。
     func loadState() -> PersistedState? {
         queue.sync {
             guard db != nil else { return nil }

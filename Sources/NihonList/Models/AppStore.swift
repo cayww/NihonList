@@ -36,7 +36,6 @@ final class AppStore: ObservableObject {
     static let reviewOffsets = PlanConfig.defaultReviewOffsets
     /// 首次引导「跳过」标记；与 SetupView / RootView 的 @AppStorage 共用。
     static let setupSkippedKey = "setup.skipped"
-    private static let deckPrefix = "deck:"
     private static let collectionPrefix = "collection:"
 
     private var database: SQLiteDatabase?
@@ -365,11 +364,6 @@ final class AppStore: ObservableObject {
                 updated.source = entry.source
                 updated.selectedIndex = entry.selectedIndex
                 updated.isFavorite = (updated.isFavorite ?? false) || (entry.isFavorite ?? false)
-                // 旧条目没有听力音频上下文时顺手补齐，避免老收藏 / 老错题无法播放音频。
-                if updated.audioMaterialID == nil {
-                    updated.audioMaterialID = entry.audioMaterialID
-                    updated.audioSubtitleHTML = entry.audioSubtitleHTML
-                }
                 if updated != list[idx] {
                     list[idx] = updated
                     changed = true
@@ -467,10 +461,6 @@ final class AppStore: ObservableObject {
         if let idx = list.firstIndex(where: { $0.id == entry.id }) {
             let favorite = !(list[idx].isFavorite ?? false)
             list[idx].isFavorite = favorite
-            if list[idx].audioMaterialID == nil {
-                list[idx].audioMaterialID = entry.audioMaterialID
-                list[idx].audioSubtitleHTML = entry.audioSubtitleHTML
-            }
             if !favorite && list[idx].source == "收藏" {
                 list.remove(at: idx)
             }
@@ -731,9 +721,8 @@ final class AppStore: ObservableObject {
         GrammarStore.shared.selectLibrary(library)
     }
 
-    /// Align active library with current plan; drop removed custom-deck plans.
+    /// Align active library with current plan.
     private func applyLibrarySettings() {
-        state.plans = state.plans.filter { !$0.key.hasPrefix(Self.deckPrefix) }
         if let raw = state.lastLevelRaw, state.plans[raw] == nil {
             state.lastLevelRaw = nil
         }
@@ -887,13 +876,11 @@ final class AppStore: ObservableObject {
         let rec = state.studyLog[Self.dayKey()]
         switch subject {
         case .words:
-            guard rec?.wordCheckedIn == true else { return false }
-            if let keys = rec?.wordCheckedPlanKeys { return keys.contains(key) }
-            return activePlanKey == key
+            guard rec?.wordCheckedIn == true, let keys = rec?.wordCheckedPlanKeys else { return false }
+            return keys.contains(key)
         case .grammar:
-            guard rec?.grammarCheckedIn == true else { return false }
-            if let keys = rec?.grammarCheckedPlanKeys { return keys.contains(key) }
-            return grammarActiveKey == key
+            guard rec?.grammarCheckedIn == true, let keys = rec?.grammarCheckedPlanKeys else { return false }
+            return keys.contains(key)
         }
     }
 
@@ -1304,9 +1291,10 @@ final class AppStore: ObservableObject {
         if let p = plan, !wordDeferred {
             let activeKey = activePlanKey
             let checkedForPlan: Bool = {
-                guard rec?.wordCheckedIn == true else { return false }
-                if let keys = rec?.wordCheckedPlanKeys { return activeKey.map(keys.contains) ?? false }
-                return true
+                guard rec?.wordCheckedIn == true,
+                      let keys = rec?.wordCheckedPlanKeys,
+                      let activeKey else { return false }
+                return keys.contains(activeKey)
             }()
             word = todayPlanModule(
                 checkedToday: checkedForPlan,
@@ -1324,9 +1312,10 @@ final class AppStore: ObservableObject {
         if let p = grammarPlan, !grammarDeferred {
             let activeKey = grammarActiveKey
             let checkedForPlan: Bool = {
-                guard rec?.grammarCheckedIn == true else { return false }
-                if let keys = rec?.grammarCheckedPlanKeys { return activeKey.map(keys.contains) ?? false }
-                return true
+                guard rec?.grammarCheckedIn == true,
+                      let keys = rec?.grammarCheckedPlanKeys,
+                      let activeKey else { return false }
+                return keys.contains(activeKey)
             }()
             grammar = todayPlanModule(
                 checkedToday: checkedForPlan,
@@ -1484,12 +1473,7 @@ final class AppStore: ObservableObject {
 
     /// 当天计划是否全部完成：真题记录不计入计划打卡。
     func isPlanCheckedIn(record rec: StudyDayRecord?) -> Bool {
-        guard let rec else { return false }
-        if let value = rec.planCheckedIn { return value }
-        // 兼容旧记录：当天有学习记录且没有被标记为未打卡时，视为完成。
-        let word = rec.wordCheckedIn
-        let grammar = rec.grammarCheckedIn
-        return (word == true || grammar == true) && word != false && grammar != false
+        rec?.planCheckedIn == true
     }
 
     /// 每次完成计划内任务后刷新当天的整体打卡状态：只有当天计划里的所有模块都完成才算打卡。

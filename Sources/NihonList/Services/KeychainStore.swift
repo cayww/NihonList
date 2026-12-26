@@ -7,7 +7,7 @@ enum KeychainStore {
     private static let account = "ai.apiKey"
     private static let syncDeviceAccount = "sync.deviceID"
 
-    /// 视图刷新频繁调用 hasAIKey；钥匙串查询含迁移写操作，不能每次 body 都执行。
+    /// 视图刷新频繁调用 hasAIKey；钥匙串查询结果需要缓存，不能每次 body 都执行。
     private static let aiKeyCacheLock = NSLock()
     private static var cachedHasAIKey: Bool?
 
@@ -47,16 +47,6 @@ enum KeychainStore {
               let value = String(data: data, encoding: .utf8) else {
             return nil
         }
-        // 旧版本保存的 Key 可能仍带可进入备份的级别，读取时顺手迁移为仅本机。
-        let match: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-        ]
-        let attrs: [String: Any] = [
-            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-        ]
-        SecItemUpdate(match as CFDictionary, attrs as CFDictionary)
         return value
     }
 
