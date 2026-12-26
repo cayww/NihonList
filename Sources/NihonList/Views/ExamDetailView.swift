@@ -1323,45 +1323,36 @@ struct ExamDetailView: View {
     }
 
     private func examReviewHeader(_ record: ExamRecord) -> some View {
-        let wrong = max(0, record.answered - record.correct)
-        let unanswered = max(0, record.total - record.answered)
         let wrongQuestions = reviewWrongQuestions(for: record)
         let collectedIDs = Set((store.state.wrongBook ?? []).filter { $0.source != "收藏" }.map(\.id))
         let pendingWrongCount = wrongQuestions.filter {
             !collectedIDs.contains(reviewWrongEntryID(for: $0.id))
         }.count
-        return VStack(spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
+        return VStack(spacing: 8) {
+            HStack(alignment: .center, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text("评卷结果")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(.secondary)
+                    Text("\(record.score)")
+                        .font(.system(size: 26, weight: .bold))
+                        .monospacedDigit()
+                        .foregroundColor(.primary)
+                    Text("分")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundColor(.secondary)
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text("\(record.score)")
-                            .font(.system(size: 30, weight: .bold))
-                            .monospacedDigit()
-                            .foregroundColor(.primary)
-                        Text("分")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundColor(.secondary)
-                    }
                 }
                 Spacer(minLength: 8)
-                VStack(alignment: .trailing, spacing: 4) {
+                VStack(alignment: .trailing, spacing: 1) {
                     Text("答对 \(record.correct) / \(record.total)")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.system(size: 13, weight: .semibold))
                         .monospacedDigit()
                         .foregroundColor(.primary)
                     Text("用时 \(examTimeText(TimeInterval(record.elapsedSeconds)))")
-                        .font(.system(size: 13))
+                        .font(.system(size: 12))
                         .monospacedDigit()
                         .foregroundColor(.secondary)
                 }
-            }
-            HStack(spacing: 8) {
-                reviewStat(title: "正确", count: record.correct, color: .doneGreen)
-                reviewStat(title: "错误", count: wrong, color: .brandAccent)
-                reviewStat(title: "未答", count: unanswered, color: .secondary)
             }
             Picker("题目筛选", selection: $reviewFilter) {
                 ForEach(ExamReviewFilter.allCases) { filter in
@@ -1373,21 +1364,21 @@ struct ExamDetailView: View {
                 Button {
                     collectWrongQuestions(from: record)
                 } label: {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 6) {
                         Image(systemName: pendingWrongCount == 0 ? "checkmark.circle.fill" : "bookmark.fill")
                         Text(pendingWrongCount == 0 ? "错题已全部归集" : "归集错题（\(pendingWrongCount)）")
                         Spacer(minLength: 0)
                         if pendingWrongCount > 0 {
                             Image(systemName: "chevron.right")
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(.system(size: 11, weight: .semibold))
                         }
                     }
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(pendingWrongCount == 0 ? .secondary : .brandAccent)
-                    .padding(.horizontal, 12)
-                    .frame(maxWidth: .infinity, minHeight: 38)
+                    .padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity, minHeight: 32)
                     .background(
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .fill(pendingWrongCount == 0 ? Color.softFill : Color.brandAccent.opacity(0.12))
                     )
                 }
@@ -1398,7 +1389,8 @@ struct ExamDetailView: View {
                 )
             }
         }
-        .padding(16)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.card))
     }
 
@@ -1446,21 +1438,6 @@ struct ExamDetailView: View {
         store.addWrongBooks(entries)
         ToolHaptic.success()
         store.toast = "已归集 \(entries.count) 道错题到错题本"
-    }
-
-    private func reviewStat(title: String, count: Int, color: Color) -> some View {
-        VStack(spacing: 2) {
-            Text("\(count)")
-                .font(.system(size: 17, weight: .semibold))
-                .monospacedDigit()
-                .foregroundColor(color)
-            Text(title)
-                .font(.system(size: 12))
-                .foregroundColor(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.softFill))
     }
 
     private func reviewFilterTitle(_ filter: ExamReviewFilter, record: ExamRecord) -> String {
