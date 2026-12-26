@@ -564,12 +564,13 @@ struct ExamPausedSessionBadge: View {
                 .accessibilityLabel("考试暂停中")
             }
         }
-        .onAppear { refresh() }
-        .onReceive(ExamSessionStore.shared.$sessions) { _ in refresh() }
+        .onAppear { refresh(ExamSessionStore.shared.sessions) }
+        .onReceive(ExamSessionStore.shared.$sessions) { sessions in refresh(sessions) }
     }
 
-    private func refresh() {
-        let value = !examID.isEmpty && ExamSessionStore.shared.session(for: examID) != nil
+    /// 直接使用 `@Published` 随通知发出的新值：它在属性写入前发布，回调里再读 store 会拿到旧会话集合。
+    private func refresh(_ sessions: [String: ExamSessionSnapshot]) {
+        let value = !examID.isEmpty && sessions[examID] != nil
         if value != isPaused {
             isPaused = value
         }
