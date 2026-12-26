@@ -6,6 +6,7 @@ struct DictionarySheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appAnimationsEnabled) private var appAnimationsEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var exampleAudioMapReady = false
 
     private var motionAllowed: Bool { appAnimationsEnabled && !reduceMotion }
 
@@ -27,6 +28,7 @@ struct DictionarySheet: View {
         SpeechService.shared.speakExample(
             rawText: sentence.j,
             fallbackSpeech: exampleSpeech(sentence),
+            kind: .examples,
             rate: Float(store.settings.speechRate)
         )
     }
@@ -63,6 +65,10 @@ struct DictionarySheet: View {
                 if aiText == nil {
                     aiText = store.cachedAIExplanation(kind: .word, id: word.id)
                 }
+            }
+            .task {
+                await ExampleAudioCache.shared.load(.examples)
+                exampleAudioMapReady = true
             }
             .sheet(isPresented: $showEditor) {
                 MeaningEditor(word: word)
@@ -243,7 +249,7 @@ struct DictionarySheet: View {
                                             .fixedSize(horizontal: false, vertical: true)
                                     }
                                     Spacer(minLength: 0)
-                                    if ttsAvailable || ExampleAudioCache.shared.hasAudio(for: sentence.j) {
+                                    if ttsAvailable || (exampleAudioMapReady && ExampleAudioCache.shared.hasAudio(for: sentence.j, kind: .examples)) {
                                         Button {
                                             speakExample(sentence)
                                         } label: {

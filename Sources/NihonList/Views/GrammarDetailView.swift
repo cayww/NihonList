@@ -5,6 +5,7 @@ struct GrammarDetailView: View {
     @EnvironmentObject var store: AppStore
     @Environment(\.appAnimationsEnabled) private var appAnimationsEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var grammarAudioMapReady = false
     let point: GrammarPoint
 
     private var motionAllowed: Bool { appAnimationsEnabled && !reduceMotion }
@@ -24,6 +25,7 @@ struct GrammarDetailView: View {
         SpeechService.shared.speakExample(
             rawText: raw,
             fallbackSpeech: speech,
+            kind: .grammar,
             rate: Float(store.settings.speechRate)
         )
     }
@@ -36,7 +38,7 @@ struct GrammarDetailView: View {
                         Text(point.pattern)
                             .font(.system(size: 26, weight: .bold))
                             .fixedSize(horizontal: false, vertical: true)
-                        if ttsAvailable || ExampleAudioCache.shared.hasAudio(for: point.pattern),
+                        if ttsAvailable || (grammarAudioMapReady && ExampleAudioCache.shared.hasAudio(for: point.pattern, kind: .grammar)),
                            let speech = GrammarSpeech.patternText(point.pattern) {
                             Button {
                                 speak(raw: point.pattern, speech: speech)
@@ -138,7 +140,7 @@ struct GrammarDetailView: View {
                                                 .fixedSize(horizontal: false, vertical: true)
                                         }
                                     }
-                                    if ttsAvailable || ExampleAudioCache.shared.hasAudio(for: example.jp),
+                                    if ttsAvailable || (grammarAudioMapReady && ExampleAudioCache.shared.hasAudio(for: example.jp, kind: .grammar)),
                                        let speech = GrammarSpeech.exampleText(example.jp) {
                                         Button {
                                             speak(raw: example.jp, speech: speech)
@@ -196,6 +198,10 @@ struct GrammarDetailView: View {
             if aiText == nil {
                 aiText = store.cachedAIExplanation(kind: .grammar, id: point.id)
             }
+        }
+        .task {
+            await ExampleAudioCache.shared.load(.grammar)
+            grammarAudioMapReady = true
         }
         .onDisappear {
             SpeechService.shared.stop()

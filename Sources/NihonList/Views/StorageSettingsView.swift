@@ -122,6 +122,9 @@ struct StorageSettingsView: View {
             pictureStore.refreshStats()
             bumpAudioStat()
         }
+        .task {
+            await exampleAudioCache.load(.grammar)
+        }
         .confirmationDialog(
             downloadDialogTitle,
             isPresented: Binding(
@@ -274,9 +277,9 @@ struct StorageSettingsView: View {
             audioCache.clearCache(for: library)
             bumpAudioStat()
         case .exampleAudio:
-            exampleAudioCache.clearExampleCache()
+            Task { await exampleAudioCache.clearExampleCache() }
         case .grammarAudio:
-            exampleAudioCache.clearGrammarCache()
+            Task { await exampleAudioCache.clearGrammarCache() }
         case .paper:
             paperCache.clearAll()
         case .paperLevel(_, let examIDs):
@@ -341,13 +344,16 @@ struct StorageSettingsView: View {
         let total = exampleAudioCache.exampleTotalCount
         let cached = exampleAudioCache.exampleCachedCount
         let active = exampleAudioCache.isDownloadingExamples
+        let preparing = exampleAudioCache.preparingDownloadKind == .examples
         return StorageRow(
             icon: "quote.bubble",
             title: "例句发音",
             detail: active
                 ? "正在下载 \(min(exampleAudioCache.downloadCompleted + 1, exampleAudioCache.downloadTotal)) / \(exampleAudioCache.downloadTotal) 个"
-                : "单词例句 · 已下载 \(cached) / \(total) 个",
-            value: active ? nil : approxSizeText(exampleAudioPackageBytes),
+                : preparing
+                    ? "正在加载例句发音列表…"
+                    : "单词例句 · 已下载 \(cached) / \(total) 个",
+            value: active || preparing ? nil : approxSizeText(exampleAudioPackageBytes),
             trailing: {
                 if active {
                     HStack(spacing: 12) {
@@ -366,7 +372,7 @@ struct StorageSettingsView: View {
                     actionButton(total > 0 && cached >= total ? "已下载" : "下载") {
                         confirmDownloadExamples = true
                     }
-                    .disabled(total == 0 || cached >= total || exampleAudioCache.downloadKind != nil)
+                    .disabled(total == 0 || cached >= total || exampleAudioCache.downloadKind != nil || exampleAudioCache.isPreparingDownload)
                 }
             }
         )
@@ -376,13 +382,16 @@ struct StorageSettingsView: View {
         let total = exampleAudioCache.grammarTotalCount
         let cached = exampleAudioCache.grammarCachedCount
         let active = exampleAudioCache.isDownloadingGrammar
+        let preparing = exampleAudioCache.preparingDownloadKind == .grammar
         return StorageRow(
             icon: "speaker.wave.2.fill",
             title: "语法发音",
             detail: active
                 ? "正在下载 \(min(exampleAudioCache.downloadCompleted + 1, exampleAudioCache.downloadTotal)) / \(exampleAudioCache.downloadTotal) 个"
-                : "句型与例句 · 已下载 \(cached) / \(total) 个",
-            value: active ? nil : approxSizeText(grammarAudioPackageBytes),
+                : preparing
+                    ? "正在加载语法发音列表…"
+                    : "句型与例句 · 已下载 \(cached) / \(total) 个",
+            value: active || preparing ? nil : approxSizeText(grammarAudioPackageBytes),
             trailing: {
                 if active {
                     HStack(spacing: 12) {
@@ -401,7 +410,7 @@ struct StorageSettingsView: View {
                     actionButton(total > 0 && cached >= total ? "已下载" : "下载") {
                         confirmDownloadGrammar = true
                     }
-                    .disabled(total == 0 || cached >= total || exampleAudioCache.downloadKind != nil)
+                    .disabled(total == 0 || cached >= total || exampleAudioCache.downloadKind != nil || exampleAudioCache.isPreparingDownload)
                 }
             }
         )

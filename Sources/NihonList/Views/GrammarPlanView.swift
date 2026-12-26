@@ -4,10 +4,15 @@ struct GrammarStudyView: View {
     @EnvironmentObject var store: AppStore
 
     var body: some View {
-        if store.grammarPlan == nil {
-            NewPlanFlowView(subject: .grammar, showsCancel: false)
-        } else {
-            GrammarPlanStudyView()
+        Group {
+            if store.grammarPlan == nil {
+                NewPlanFlowView(subject: .grammar, showsCancel: false)
+            } else {
+                GrammarPlanStudyView()
+            }
+        }
+        .task {
+            await ExampleAudioCache.shared.load(.grammar)
         }
     }
 }
@@ -1083,13 +1088,14 @@ struct GrammarPlanRow: View {
     }
 
     /// 优先播放句型的真实音频，未命中回退系统 TTS。
+    /// 音频映射表若尚未加载完成，`requestAudio` 会在后台按需加载后再查表。
     private func pronouncePattern() {
-        guard let speech = GrammarSpeech.patternText(point.pattern),
-              SpeechService.japaneseTTSAvailable || ExampleAudioCache.shared.hasAudio(for: point.pattern) else { return }
+        guard let speech = GrammarSpeech.patternText(point.pattern) else { return }
         ToolHaptic.tap()
         SpeechService.shared.speakExample(
             rawText: point.pattern,
             fallbackSpeech: speech,
+            kind: .grammar,
             rate: Float(store.settings.speechRate)
         )
     }

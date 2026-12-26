@@ -76,18 +76,31 @@ jobs:
           print("collections ok:", len(cols["collections"]), "collections")
           PY
 
-      - name: Validate example audio map JSON
+      - name: Validate audio map JSON
         run: |
           python3 - <<'PY'
           import json, re
-          m = json.load(open("Sources/NihonList/Resources/example_audio_map.json", encoding="utf-8"))
-          assert isinstance(m, dict) and m, "audio map is empty"
+          base = "Sources/NihonList/Resources/"
+          example = json.load(open(base + "example_audio_map.json", encoding="utf-8"))
+          grammar = json.load(open(base + "grammar_audio_map.json", encoding="utf-8"))
+          meta = json.load(open(base + "audio_map_meta.json", encoding="utf-8"))
+          assert isinstance(example, dict) and example, "example audio map is empty"
+          assert isinstance(grammar, dict) and grammar, "grammar audio map is empty"
           pat = re.compile(r"^(word-examples|grammar|words|nhk)/[A-Za-z0-9_./-]+\.mp3$")
-          for k, v in m.items():
-              assert k and k == k.strip(), repr(k)
-              assert isinstance(v, str) and pat.match(v), (k, v)
-          prefixes = sorted({v.split("/")[0] for v in m.values()})
-          print("audio map ok:", len(m), "entries,", len(set(m.values())), "files,", prefixes)
+          assert set(example).isdisjoint(grammar), "audio map keys overlap"
+          for name, m in (("example", example), ("grammar", grammar)):
+              for k, v in m.items():
+                  assert k and k == k.strip(), (name, repr(k))
+                  assert isinstance(v, str) and pat.match(v), (name, k, v)
+          assert all(v.startswith("grammar/") for v in grammar.values()), "grammar map has non-grammar path"
+          assert not any(v.startswith("grammar/") for v in example.values()), "example map has grammar path"
+          assert meta == {
+              "version": 1,
+              "exampleCount": len(example),
+              "grammarCount": len(grammar),
+          }, ("metadata mismatch", meta, len(example), len(grammar))
+          prefixes = sorted({v.split("/")[0] for m in (example, grammar) for v in m.values()})
+          print("audio maps ok:", len(example), "example,", len(grammar), "grammar,", len(example) + len(grammar), "total,", prefixes)
           PY
 
       - name: Validate xtool manifest

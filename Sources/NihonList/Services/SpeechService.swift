@@ -124,16 +124,18 @@ final class SpeechService: NSObject, ObservableObject, AVSpeechSynthesizerDelega
     }
 
     /// 优先播放例句 / 句型的真实音频（按原始文本查表），未命中回退系统 TTS（使用清洗后的朗读文本）。
+    @MainActor
     func speakExample(
         rawText: String,
         fallbackSpeech: String?,
+        kind: ExampleAudioCache.BatchKind,
         rate: Float = 0.45,
         completion: (() -> Void)? = nil
     ) {
         stop()
         requestGeneration += 1
         let gen = requestGeneration
-        ExampleAudioCache.shared.requestAudio(for: rawText) { [weak self] url in
+        ExampleAudioCache.shared.requestAudio(for: rawText, kind: kind) { [weak self] url in
             guard let self, gen == self.requestGeneration else { return }
             if let url, let player = try? AVAudioPlayer(contentsOf: url) {
                 self.audioPlayer = player
