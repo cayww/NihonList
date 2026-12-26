@@ -209,7 +209,7 @@ struct ExamDetailView: View {
                     unanswered: max(0, (loader.paper?.totalQuestions ?? 0) - examAnswers.count),
                     onExpire: { finishExam(remaining: 0) },
                     onSubmit: { remaining in finishExam(remaining: remaining) },
-                    onRestart: { startExam(paused: true) },
+                    onRestart: { restartExamFromScratch() },
                     isPaused: audioPauseBinding,
                     timer: examTimer
                 )
@@ -823,13 +823,13 @@ struct ExamDetailView: View {
         return "\(m) 分钟"
     }
 
-    private func startExam(paused: Bool = false) {
+    private func startExam() {
         examAnswers = [:]
         examInitialRemaining = max(1, Int(examDurationSeconds))
         examTimer.remaining = examInitialRemaining
         examRunID = UUID()
         examTimeUp = false
-        examPaused = paused
+        examPaused = false
         examWasPlaying = false
         examResult = nil
         reviewFilter = .all
@@ -840,6 +840,18 @@ struct ExamDetailView: View {
         clipPlayer.stop()
         loadedRowLimit = max(loadedRowLimit, 120)
         saveExamSession()
+    }
+
+    /// 重新开始考试：清空作答、丢弃暂停会话并回到未开始状态，等用户手动点「开始考试」后再计时。
+    private func restartExamFromScratch() {
+        sessionStore.remove(examID: examID)
+        resetExamState()
+        examInitialRemaining = max(1, Int(examDurationSeconds))
+        examTimer.remaining = examInitialRemaining
+        examRunID = UUID()
+        examPlayer.stop()
+        clipPlayer.stop()
+        examRunning = false
     }
 
     /// 清空页面内存中的考试作答状态（离开本页时调用；磁盘上的暂停会话由 ExamSessionStore 保留）。
@@ -2609,7 +2621,7 @@ private struct ExamCountdownView: View {
             Button("重新开始", role: .destructive) { onRestart() }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("重新开始将清空作答并重置计时。")
+            Text("重新开始将清空作答并重置计时，回到未开始状态。")
         }
         .onAppear {
             timer.remaining = remaining
