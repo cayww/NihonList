@@ -857,10 +857,11 @@ final class ExamProgressStore: ObservableObject {
                 loaded = legacy
                 try? FileManager.default.removeItem(at: legacyURL)
             }
+            let loadedAnswers = loaded
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.database = database
-                self.answers = loaded
+                self.answers = loadedAnswers
                 self.flushPendingPersistence()
             }
         }
@@ -1035,8 +1036,9 @@ final class ExamSessionStore: ObservableObject {
                     examSessionLogger.error("读取考试会话失败：\(error.localizedDescription, privacy: .public)")
                 }
             }
+            let loadedSessions = loaded
             await MainActor.run { [weak self] in
-                self?.sessions = loaded
+                self?.sessions = loadedSessions
             }
         }
         initialLoadTask = loadTask

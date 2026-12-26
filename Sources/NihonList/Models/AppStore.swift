@@ -8,6 +8,17 @@ private let appStoreLogger = Logger(
     category: "AppStore"
 )
 
+typealias AppInitialLoadCompletion = @MainActor (PersistedState?, SQLiteDatabase?) async -> Void
+
+/// 以引用类型承载启动完成回调，避免闭包参数被后台任务逃逸捕获时的 non-escaping 限制。
+final class AppInitialLoadCompletionBox: @unchecked Sendable {
+    let call: AppInitialLoadCompletion
+
+    init(_ call: @escaping AppInitialLoadCompletion) {
+        self.call = call
+    }
+}
+
 /// Single source of truth for settings, word states, plans and study progress.
 /// A plan splits a word book into N word lists; day d learns list d and reviews
 /// lists first learned 1/2/4/7/15 days earlier.
@@ -30,8 +41,7 @@ final class AppStore: ObservableObject {
 
     private var database: SQLiteDatabase?
     private var didStartInitialLoad = false
-    typealias InitialLoadCompletion = @MainActor (PersistedState?, SQLiteDatabase?) async -> Void
-    typealias InitialLoadStarter = @MainActor (InitialLoadCompletion) -> Void
+    typealias InitialLoadStarter = @MainActor (AppInitialLoadCompletionBox) -> Void
     private let initialLoadStarter: InitialLoadStarter
     /// 所有落库 / 自动备份写入串行执行，避免主线程被整库重写阻塞，也避免备份并发写同一文件。
     private let saveQueue = DispatchQueue(label: "com.cay.nihonlist.persistence", qos: .utility)
@@ -70,7 +80,7 @@ final class AppStore: ObservableObject {
                 // 首屏只等待数据库与核心词库 / 语法库；搜索索引预热放到 isReady 之后，避免拖长启动占位。
                 _ = VocabStore.shared
                 _ = GrammarStore.shared
-                await completion(loaded, database)
+                await completion.call(loaded, database)
                 _ = SearchView.allRows
                 _ = GrammarLibraryView.allLibraryPoints
                 _ = GrammarLibraryView.searchTextCache
@@ -89,9 +99,10 @@ final class AppStore: ObservableObject {
     func startInitialLoadIfNeeded() {
         guard !didStartInitialLoad else { return }
         didStartInitialLoad = true
-        initialLoadStarter { [weak self] loaded, database in
+        let completion = AppInitialLoadCompletionBox { [weak self] loaded, database in
             await self?.finishInitialLoad(loaded, database: database)
         }
+        initialLoadStarter(completion)
     }
 
     private func finishInitialLoad(_ loaded: PersistedState?, database: SQLiteDatabase?) async {
@@ -177,13 +188,13 @@ final class AppStore: ObservableObject {
         let forceBackup = forceExamAnswers || forceExamSessions
         let answersRevision = examAnswersRevision
         let sessionsRevision = examSessionsRevision
-        saveQueue.async {
+        saveQueue.async { [weak self] in
             database.saveState(snapshot)
             let archive = BackupArchive(state: snapshot, examAnswers: examAnswers, examSessions: examSessions)
             if let data = try? JSONEncoder().encode(archive) {
                 AutoBackup.shared.backupIfNeeded(data: data, enabled: autoBackupEnabled, force: forceBackup)
                 if forceBackup, autoBackupEnabled {
-                    DispatchQueue.main.async { [weak self] in
+                    DispatchQueue.main.async {
                         guard let self else { return }
                         if forceExamAnswers, self.examAnswersRevision == answersRevision {
                             self.examAnswersBackupPending = false

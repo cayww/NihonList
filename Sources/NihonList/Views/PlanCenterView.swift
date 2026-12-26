@@ -68,7 +68,7 @@ struct PlanCenterView: View {
     @ViewBuilder
     private var currentSection: some View {
         Section {
-            if let plan = currentPlan {
+            if currentPlan != nil {
                 SettingsInfoRow(title: "当前计划", value: currentTitle)
                 SettingsInfoRow(title: "内容来源", value: currentSourceNote)
                 if let p = rawCurrentPlan, store.isPlanDeferred(startDate: p.startDate) {

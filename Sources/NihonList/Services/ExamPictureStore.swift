@@ -6,7 +6,7 @@ import CryptoKit
 /// 真题试卷配图缓存。
 /// 通过 App 内置的 `exam_picture_map.json`（归一化 imageId 的 SHA256 → R2 相对路径）定位配图，
 /// 命中后下载并缓存到 `Application Support/NihonList/exam-pictures`，供离线查看。
-final class ExamPictureStore: ObservableObject {
+final class ExamPictureStore: ObservableObject, @unchecked Sendable {
     static let shared = ExamPictureStore()
 
     @Published private(set) var cachedCount = 0
