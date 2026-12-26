@@ -61,14 +61,14 @@ final class AppStore: ObservableObject {
     private func startInitialLoad(database: SQLiteDatabase) {
         Task.detached(priority: .userInitiated) { [weak self] in
             let loaded = database.loadState()
-            // 预热静态词库 / 语法库与搜索索引（首次访问要解码十几 MB JSON、做数万条文本归一化）。
+            // 首屏只等待数据库与核心词库 / 语法库；搜索索引预热放到 isReady 之后，避免拖长启动占位。
             _ = VocabStore.shared
             _ = GrammarStore.shared
+            await self?.finishInitialLoad(loaded)
             _ = SearchView.allRows
             _ = GrammarLibraryView.allLibraryPoints
             _ = GrammarLibraryView.searchTextCache
             _ = GrammarLibraryView.fuzzyTextCache
-            await self?.finishInitialLoad(loaded)
         }
     }
 

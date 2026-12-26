@@ -80,7 +80,7 @@ private struct LaunchPlaceholderView: View {
         ZStack {
             Color(red: 0.9608, green: 0.9608, blue: 0.9490)
                 .ignoresSafeArea()
-            Image("AppIcon")
+            Image("LaunchIcon", bundle: .module)
                 .resizable()
                 .scaledToFit()
                 .frame(width: 220, height: 220)
