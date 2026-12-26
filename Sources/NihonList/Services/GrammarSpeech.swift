@@ -21,7 +21,8 @@ enum GrammarSpeech {
     }
 
     /// 例句朗读文本：去掉 `<hi>` 高亮标签，只保留含假名的日文行（跳过数据里混入的中文对白行），
-    /// 并去掉对白说话人标签（`A：` / `Ａ：` / `A:`）。
+    /// 并去掉对白说话人标签（行首与句中/多轮对话里残留的 `A：` / `Ａ：` / `A:`），
+    /// 与预生成音频的朗读文本保持一致。
     static func exampleText(_ raw: String) -> String? {
         let stripped = raw
             .replacingOccurrences(of: "<hi>", with: "")
@@ -34,7 +35,7 @@ enum GrammarSpeech {
                 line.unicodeScalars.contains { (0x3040...0x30FF).contains($0.value) }
             }
             .map { line in
-                line.replacingOccurrences(of: #"^[A-Za-zＡ-Ｚａ-ｚ][：:]\s*"#, with: "", options: .regularExpression)
+                line.replacingOccurrences(of: #"[A-Za-zＡ-Ｚａ-ｚ][：:]\s*"#, with: "", options: .regularExpression)
             }
             .filter { !$0.isEmpty }
         let text = lines.joined(separator: "\n")

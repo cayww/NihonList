@@ -453,14 +453,14 @@ struct StorageSettingsView: View {
         return count * perFile
     }
 
-    /// 例句发音整包大小：按 R2 上实际文件抽样均值估算（约 34 KB/个）。
+    /// 例句发音整包大小：按 R2 上实际文件抽样均值估算（约 39 KB/个）。
     private var exampleAudioPackageBytes: Int64 {
-        Int64(exampleAudioCache.exampleTotalCount) * 34_000
+        Int64(exampleAudioCache.exampleTotalCount) * 39_000
     }
 
-    /// 语法发音整包大小：按 R2 上实际文件抽样均值估算（约 37 KB/个）。
+    /// 语法发音整包大小：按 R2 上实际文件抽样均值估算（约 40 KB/个）。
     private var grammarAudioPackageBytes: Int64 {
-        Int64(exampleAudioCache.grammarTotalCount) * 37_000
+        Int64(exampleAudioCache.grammarTotalCount) * 40_000
     }
 
     /// 试卷整包大小：按单套 json.gz 约 280 KB 估算。
