@@ -570,10 +570,15 @@ struct ExamPausedSessionBadge: View {
 
     /// 直接使用 `@Published` 随通知发出的新值：它在属性写入前发布，回调里再读 store 会拿到旧会话集合。
     private func refresh(_ sessions: [String: ExamSessionSnapshot]) {
-        let value = !examID.isEmpty && sessions[examID] != nil
+        let value = Self.isPaused(examID: examID, in: sessions)
         if value != isPaused {
             isPaused = value
         }
+    }
+
+    /// 徽标是否显示只取决于给定会话集合，便于独立验证新增 / 移除会话后的状态变化。
+    static func isPaused(examID: String, in sessions: [String: ExamSessionSnapshot]) -> Bool {
+        !examID.isEmpty && sessions[examID] != nil
     }
 }
 
