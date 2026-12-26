@@ -85,6 +85,7 @@ struct ExamDetailView: View {
         if let record = reviewRecord {
             _examAnswers = State(initialValue: record.answers ?? [:])
             _examStarted = State(initialValue: true)
+            _headerPresented = State(initialValue: true)
             _examTimeUp = State(initialValue: true)
             _examResult = State(initialValue: record)
             _expandedCategories = State(initialValue: [])
@@ -234,7 +235,7 @@ struct ExamDetailView: View {
 
     /// 进入 / 恢复考试页时让开始栏或暂停倒计时局部淡入并轻移，整页不做翻页转场。
     private func presentHeaderIfNeeded() {
-        guard isActive, isExam, loader.paper != nil, !headerPresented else { return }
+        guard isActive || reviewRecord != nil, isExam, loader.paper != nil, !headerPresented else { return }
         withAnimation(headerAnimation) {
             headerPresented = true
         }
@@ -836,6 +837,7 @@ struct ExamDetailView: View {
         expandedAnalysisKeys = []
         examStarted = true
         examPlayer.stop()
+        clipPlayer.stop()
         loadedRowLimit = max(loadedRowLimit, 120)
         saveExamSession()
     }
@@ -1323,6 +1325,11 @@ struct ExamDetailView: View {
     private func examReviewHeader(_ record: ExamRecord) -> some View {
         let wrong = max(0, record.answered - record.correct)
         let unanswered = max(0, record.total - record.answered)
+        let wrongQuestions = reviewWrongQuestions(for: record)
+        let collectedIDs = Set((store.state.wrongBook ?? []).filter { $0.source != "收藏" }.map(\.id))
+        let pendingWrongCount = wrongQuestions.filter {
+            !collectedIDs.contains(reviewWrongEntryID(for: $0.id))
+        }.count
         return VStack(spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -1362,9 +1369,83 @@ struct ExamDetailView: View {
                 }
             }
             .pickerStyle(.segmented)
+            if !wrongQuestions.isEmpty {
+                Button {
+                    collectWrongQuestions(from: record)
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: pendingWrongCount == 0 ? "checkmark.circle.fill" : "bookmark.fill")
+                        Text(pendingWrongCount == 0 ? "错题已全部归集" : "归集错题（\(pendingWrongCount)）")
+                        Spacer(minLength: 0)
+                        if pendingWrongCount > 0 {
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                    }
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(pendingWrongCount == 0 ? .secondary : .brandAccent)
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, minHeight: 38)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(pendingWrongCount == 0 ? Color.softFill : Color.brandAccent.opacity(0.12))
+                    )
+                }
+                .buttonStyle(PressableButtonStyle())
+                .disabled(pendingWrongCount == 0)
+                .accessibilityLabel(
+                    pendingWrongCount == 0 ? "错题已全部归集" : "归集 \(pendingWrongCount) 道错题到错题本"
+                )
+            }
         }
         .padding(16)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.card))
+    }
+
+    /// 评卷中按与「错题」筛选项一致的口径列出答错的题目（已作答且选项错误）。
+    private func reviewWrongQuestions(for record: ExamRecord) -> [ExamQuestion] {
+        guard let paper = loader.paper else { return [] }
+        let answers = record.answers ?? examAnswers
+        return paper.orderedQuestions.filter { question in
+            guard let selected = answers[question.id] else { return false }
+            let correct = Int(question.block.rightAnswer ?? "") ?? -1
+            return selected != correct
+        }
+    }
+
+    private var reviewExamEntryID: String { exam.examID ?? exam.key }
+
+    private func reviewWrongEntryID(for questionID: String) -> String {
+        "exam:\(reviewExamEntryID):\(questionID)"
+    }
+
+    private func collectWrongQuestions(from record: ExamRecord) {
+        guard let paper = loader.paper else { return }
+        let answers = record.answers ?? examAnswers
+        let collectedIDs = Set((store.state.wrongBook ?? []).filter { $0.source != "收藏" }.map(\.id))
+        let questions = reviewWrongQuestions(for: record).filter {
+            !collectedIDs.contains(reviewWrongEntryID(for: $0.id))
+        }
+        guard !questions.isEmpty else {
+            store.toast = "错题已全部归集"
+            return
+        }
+        let contexts = paper.contexts(forQuestionIDs: Set(questions.map(\.id)))
+        let entries = questions.compactMap { question -> WrongBookEntry? in
+            guard let selected = answers[question.id] else { return nil }
+            return WrongBookEntry.exam(
+                exam: exam,
+                question: question,
+                paper: paper,
+                selected: selected,
+                source: "考试",
+                context: contexts[question.id]
+            )
+        }
+        guard !entries.isEmpty else { return }
+        store.addWrongBooks(entries)
+        ToolHaptic.success()
+        store.toast = "已归集 \(entries.count) 道错题到错题本"
     }
 
     private func reviewStat(title: String, count: Int, color: Color) -> some View {

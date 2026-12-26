@@ -1101,13 +1101,21 @@ struct ExamAudioContext {
 extension ExamPaper {
     /// 题目所属大题标题与最近的材料（阅读文章 / 听力原文）。
     func context(forQuestionID questionID: String) -> ExamQuestionContext? {
+        contexts(forQuestionIDs: [questionID])[questionID]
+    }
+
+    /// 一次扫描为多道题建立上下文，供批量归集错题等场景避免逐题重复遍历整卷大纲。
+    func contexts(forQuestionIDs questionIDs: Set<String>) -> [String: ExamQuestionContext] {
+        guard !questionIDs.isEmpty else { return [:] }
+        var result: [String: ExamQuestionContext] = [:]
         for section in outline {
+            let sectionTitle = examPlainText(section.title)
             var lastMaterial: ExamMaterial?
             for item in section.items {
                 switch item {
                 case .material(let material):
                     lastMaterial = material
-                case .question(let question) where question.id == questionID:
+                case .question(let question) where questionIDs.contains(question.id):
                     let mt = lastMaterial.flatMap { texts[$0.id] }
                     let materialText = mt.map {
                         [$0.plainTitle, $0.plainSubtitle].filter { !$0.isEmpty }.joined(separator: "\n")
@@ -1117,8 +1125,8 @@ extension ExamPaper {
                     }
                     let translation = mt?.plainTranslation
                     let subtitleHTML = lastMaterial?.block.subtitle ?? ""
-                    return ExamQuestionContext(
-                        sectionTitle: examPlainText(section.title),
+                    result[question.id] = ExamQuestionContext(
+                        sectionTitle: sectionTitle,
                         sectionTitleMarkup: section.titleMarkup,
                         material: (materialText ?? "").isEmpty ? nil : materialText,
                         materialMarkup: (materialMarkup ?? "").isEmpty ? nil : materialMarkup,
@@ -1126,12 +1134,13 @@ extension ExamPaper {
                         materialID: lastMaterial?.id,
                         subtitleHTML: subtitleHTML.isEmpty ? nil : subtitleHTML
                     )
+                    if result.count == questionIDs.count { return result }
                 default:
                     break
                 }
             }
         }
-        return nil
+        return result
     }
 
     /// 听力题的逐题音频上下文；非听力题或找不到所属材料时返回 nil。
@@ -1216,11 +1225,12 @@ struct WrongBookEntry: Codable, Hashable, Identifiable {
         paper: ExamPaper,
         selected: Int?,
         source: String,
-        isFavorite: Bool = false
+        isFavorite: Bool = false,
+        context: ExamQuestionContext? = nil
     ) -> WrongBookEntry {
         let eid = exam.examID ?? exam.key
         let text = paper.texts[question.id]
-        let ctx = paper.context(forQuestionID: question.id)
+        let ctx = context ?? paper.context(forQuestionID: question.id)
         let isListening = question.category == .listening
         return WrongBookEntry(
             id: "exam:\(eid):\(question.id)",

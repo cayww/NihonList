@@ -56,6 +56,7 @@ struct GrammarBookView: View {
                                             Image(systemName: "chevron.right")
                                                 .font(.system(size: 13, weight: .semibold))
                                                 .foregroundColor(Color.secondary.opacity(0.5))
+                                                .accessibilityHidden(true)
                                         }
                                         .contentShape(Rectangle())
                                     }

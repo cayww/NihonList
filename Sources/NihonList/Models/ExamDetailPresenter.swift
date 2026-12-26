@@ -17,7 +17,8 @@ final class ExamDetailPresenter: ObservableObject {
     /// 当前激活试卷是否正在计时（进行中时禁止点「完成」退出）。
     @Published var examRunning: Bool = false
     /// 仅在列表 ↔ 试卷信息页切换时播放整页转场；进入 / 退出练习、考试模式直接切换，避免两页交叠。
-    private(set) var animatesHostSwitch = true
+    /// 发布为可观察状态，确保视图在 activeID 切换时读取到最新意图。
+    @Published private(set) var animatesHostSwitch = true
 
     private func ensureOpened(_ exam: ExamIndexEntry) {
         if !openedExams.contains(where: { $0.id == exam.id }) {

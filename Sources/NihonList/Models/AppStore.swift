@@ -299,22 +299,47 @@ final class AppStore: ObservableObject {
     }
 
     func addWrongBook(_ entry: WrongBookEntry) {
+        addWrongBooks([entry])
+    }
+
+    /// 批量加入错题本：只在最后更新一次状态并调度一次保存，避免评卷一键归集时逐题刷新界面。
+    func addWrongBooks(_ entries: [WrongBookEntry]) {
+        guard !entries.isEmpty else { return }
         var list = state.wrongBook ?? []
-        if let idx = list.firstIndex(where: { $0.id == entry.id }) {
-            // 已是收藏条目：补上错题来源，同时保留收藏标记。
-            list[idx].source = entry.source
-            list[idx].selectedIndex = entry.selectedIndex
-            list[idx].isFavorite = (list[idx].isFavorite ?? false) || (entry.isFavorite ?? false)
-            // 旧条目没有听力音频上下文时顺手补齐，避免老收藏 / 老错题无法播放音频。
-            if list[idx].audioMaterialID == nil {
-                list[idx].audioMaterialID = entry.audioMaterialID
-                list[idx].audioSubtitleHTML = entry.audioSubtitleHTML
-            }
-            state.wrongBook = list
-            scheduleSave()
-            return
+        var indexByID: [String: Int] = [:]
+        indexByID.reserveCapacity(list.count)
+        for (index, item) in list.enumerated() {
+            indexByID[item.id] = index
         }
-        list.insert(entry, at: 0)
+        var newEntries: [WrongBookEntry] = []
+        var seenNewIDs: Set<String> = []
+        var changed = false
+        for entry in entries {
+            if let idx = indexByID[entry.id] {
+                var updated = list[idx]
+                // 已是收藏条目：补上错题来源，同时保留收藏标记。
+                updated.source = entry.source
+                updated.selectedIndex = entry.selectedIndex
+                updated.isFavorite = (updated.isFavorite ?? false) || (entry.isFavorite ?? false)
+                // 旧条目没有听力音频上下文时顺手补齐，避免老收藏 / 老错题无法播放音频。
+                if updated.audioMaterialID == nil {
+                    updated.audioMaterialID = entry.audioMaterialID
+                    updated.audioSubtitleHTML = entry.audioSubtitleHTML
+                }
+                if updated != list[idx] {
+                    list[idx] = updated
+                    changed = true
+                }
+            } else if seenNewIDs.insert(entry.id).inserted {
+                newEntries.append(entry)
+                changed = true
+            }
+        }
+        if !newEntries.isEmpty {
+            // 新条目倒序插入队首，保持批内顺序与逐条加入一致。
+            list.insert(contentsOf: newEntries.reversed(), at: 0)
+        }
+        guard changed else { return }
         state.wrongBook = list
         scheduleSave()
     }
