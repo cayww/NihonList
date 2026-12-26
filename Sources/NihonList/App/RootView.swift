@@ -12,16 +12,33 @@ struct RootView: View {
     /// 设置里的「界面动画」开关；默认开启，关闭后所有界面动效直接完成。
     @AppStorage(MotionDefaults.animationsEnabledKey) private var animationsEnabled = true
 
+    enum RootPhase: Equatable {
+        case launching
+        case setup
+        case main
+    }
+
+    static func phase(isReady: Bool, hasAnyPlan: Bool, setupSkipped: Bool) -> RootPhase {
+        guard isReady else { return .launching }
+        if !hasAnyPlan && !setupSkipped { return .setup }
+        return .main
+    }
+
     var body: some View {
         ZStack {
             Group {
-                if !store.isReady {
+                switch Self.phase(
+                    isReady: store.isReady,
+                    hasAnyPlan: store.plan != nil || store.grammarPlan != nil,
+                    setupSkipped: setupSkipped
+                ) {
+                case .launching:
                     LaunchPlaceholderView()
                         .transition(animationsEnabled ? .opacity : .identity)
-                } else if store.plan == nil && store.grammarPlan == nil && !setupSkipped {
+                case .setup:
                     SetupView()
                         .transition(animationsEnabled ? .opacity : .identity)
-                } else {
+                case .main:
                     MainStudyView()
                         .transition(animationsEnabled ? .opacity : .identity)
                 }
@@ -85,16 +102,16 @@ private struct LaunchPlaceholderView: View {
     }()
 
     var body: some View {
-        ZStack {
-            Color(red: 0.9608, green: 0.9608, blue: 0.9490)
-                .ignoresSafeArea()
-            if let icon = Self.appIcon {
-                Image(uiImage: icon)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 220, height: 220)
+        Color(red: 0.9608, green: 0.9608, blue: 0.9490)
+            .ignoresSafeArea()
+            .overlay {
+                if let icon = Self.appIcon {
+                    Image(uiImage: icon)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 220, height: 220)
+                }
             }
-        }
     }
 }
 

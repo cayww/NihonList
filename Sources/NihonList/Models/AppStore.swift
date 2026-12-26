@@ -1,6 +1,12 @@
 import Foundation
 import SwiftUI
 import Combine
+import os
+
+private let appStoreLogger = Logger(
+    subsystem: Bundle.main.bundleIdentifier ?? "NihonList",
+    category: "AppStore"
+)
 
 /// Single source of truth for settings, word states, plans and study progress.
 /// A plan splits a word book into N word lists; day d learns list d and reviews
@@ -24,6 +30,9 @@ final class AppStore: ObservableObject {
 
     private var database: SQLiteDatabase?
     private var didStartInitialLoad = false
+    typealias InitialLoadCompletion = @MainActor (PersistedState?, SQLiteDatabase?) async -> Void
+    typealias InitialLoadStarter = @MainActor (InitialLoadCompletion) -> Void
+    private let initialLoadStarter: InitialLoadStarter
     /// 所有落库 / 自动备份写入串行执行，避免主线程被整库重写阻塞，也避免备份并发写同一文件。
     private let saveQueue = DispatchQueue(label: "com.cay.nihonlist.persistence", qos: .utility)
     private var saveTask: Task<Void, Never>?
@@ -47,35 +56,48 @@ final class AppStore: ObservableObject {
     init() {
         // 首帧渲染必须保持轻量：数据库、考试存储和词库读取都放到首屏占位出现后再启动。
         self.state = PersistedState()
+        self.initialLoadStarter = { completion in
+            // 两个 Store 的初始化器只启动各自的后台读取任务，不在主线程做 I/O。
+            _ = ExamProgressStore.shared
+            _ = ExamSessionStore.shared
+            Task.detached(priority: .userInitiated) {
+                let fm = FileManager.default
+                let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
+                let dir = base.appendingPathComponent("NihonList", isDirectory: true)
+                try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+                let database = SQLiteDatabase(url: dir.appendingPathComponent("state.sqlite"))
+                let loaded = database.loadState()
+                // 首屏只等待数据库与核心词库 / 语法库；搜索索引预热放到 isReady 之后，避免拖长启动占位。
+                _ = VocabStore.shared
+                _ = GrammarStore.shared
+                await completion(loaded, database)
+                _ = SearchView.allRows
+                _ = GrammarLibraryView.allLibraryPoints
+                _ = GrammarLibraryView.searchTextCache
+                _ = GrammarLibraryView.fuzzyTextCache
+            }
+        }
+    }
+
+    /// 测试可注入启动入口，避免触发真实的 SQLite / 词库 / 同步副作用。
+    init(initialLoadStarter: @escaping InitialLoadStarter) {
+        self.state = PersistedState()
+        self.initialLoadStarter = initialLoadStarter
     }
 
     /// 首屏占位出现后启动后台加载，避免启动故事板消失后因同步初始化卡出一段白屏。
     func startInitialLoadIfNeeded() {
         guard !didStartInitialLoad else { return }
         didStartInitialLoad = true
-        Task.detached(priority: .userInitiated) { [weak self] in
-            let fm = FileManager.default
-            let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
-            let dir = base.appendingPathComponent("NihonList", isDirectory: true)
-            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-            let database = SQLiteDatabase(url: dir.appendingPathComponent("state.sqlite"))
-            let loaded = database.loadState()
-            // 首屏只等待数据库与核心词库 / 语法库；搜索索引预热放到 isReady 之后，避免拖长启动占位。
-            _ = VocabStore.shared
-            _ = GrammarStore.shared
+        initialLoadStarter { [weak self] loaded, database in
             await self?.finishInitialLoad(loaded, database: database)
-            _ = SearchView.allRows
-            _ = GrammarLibraryView.allLibraryPoints
-            _ = GrammarLibraryView.searchTextCache
-            _ = GrammarLibraryView.fuzzyTextCache
         }
     }
 
-    private func finishInitialLoad(_ loaded: PersistedState?, database: SQLiteDatabase) async {
+    private func finishInitialLoad(_ loaded: PersistedState?, database: SQLiteDatabase?) async {
         // 练习作答与考试暂停会话的观察器在首屏就绪前安装，避免把初始加载误当成变更。
-        _ = ExamProgressStore.shared
-        _ = ExamSessionStore.shared
         await ExamProgressStore.shared.waitForInitialLoad()
+        await ExamSessionStore.shared.waitForInitialLoad()
         self.database = database
         state = loaded ?? PersistedState()
         applyLibrarySettings()
@@ -141,7 +163,10 @@ final class AppStore: ObservableObject {
 
     /// 将写入排进串行落库队列：SQLite 全量重写与自动备份都在后台队列执行，主线程只做入队。
     private func enqueueSave(_ snapshot: PersistedState, notifySync: Bool) {
-        guard let database else { return }
+        guard let database else {
+            appStoreLogger.warning("数据库尚未就绪，忽略本次保存请求")
+            return
+        }
         let autoBackupEnabled = snapshot.settings.autoBackupEnabled
         let examAnswers = ExamProgressStore.shared.answers
         let examSessions = ExamSessionStore.shared.sessions

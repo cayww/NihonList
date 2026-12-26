@@ -832,20 +832,21 @@ final class ExamProgressStore: ObservableObject {
     static let shared = ExamProgressStore()
 
     @Published private(set) var answers: [String: [String: Int]] = [:]
-    private let database: SQLiteDatabase
+    private var database: SQLiteDatabase?
     private let persistenceQueue = DispatchQueue(label: "com.cay.nihonlist.examprogress", qos: .utility)
     private var initialLoadTask: Task<Void, Never>?
+    private var pendingPersistence: [(action: String, work: (SQLiteDatabase) -> Bool)] = []
 
     private init() {
+        // 初始化器保持轻量：目录创建、SQLite 打开与历史迁移都放到后台读取任务。
         let fm = FileManager.default
         let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
         let dir = support.appendingPathComponent("NihonList", isDirectory: true)
-        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        let database = SQLiteDatabase(url: dir.appendingPathComponent("state.sqlite"))
-        self.database = database
         let legacyURL = dir.appendingPathComponent("exam-answers.json")
 
         let loadTask = Task.detached(priority: .utility) { [weak self] in
+            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            let database = SQLiteDatabase(url: dir.appendingPathComponent("state.sqlite"))
             var loaded = database.loadExamAnswers()
             // 旧版本把练习作答存在 JSON 文件里；升级后若数据库为空则迁移一次，避免丢失历史作答。
             if loaded.isEmpty,
@@ -857,7 +858,10 @@ final class ExamProgressStore: ObservableObject {
                 try? FileManager.default.removeItem(at: legacyURL)
             }
             await MainActor.run { [weak self] in
-                self?.answers = loaded
+                guard let self else { return }
+                self.database = database
+                self.answers = loaded
+                self.flushPendingPersistence()
             }
         }
         initialLoadTask = loadTask
@@ -914,7 +918,27 @@ final class ExamProgressStore: ObservableObject {
     }
 
     private func enqueuePersistence(_ action: String, _ work: @escaping (SQLiteDatabase) -> Bool) {
-        let database = database
+        guard let database else {
+            pendingPersistence.append((action, work))
+            return
+        }
+        schedulePersistence(action, work, database: database)
+    }
+
+    private func flushPendingPersistence() {
+        guard let database, !pendingPersistence.isEmpty else { return }
+        let pending = pendingPersistence
+        pendingPersistence.removeAll()
+        for item in pending {
+            schedulePersistence(item.action, item.work, database: database)
+        }
+    }
+
+    private func schedulePersistence(
+        _ action: String,
+        _ work: @escaping (SQLiteDatabase) -> Bool,
+        database: SQLiteDatabase
+    ) {
         persistenceQueue.async {
             if !work(database) {
                 examProgressLogger.error("\(action, privacy: .public)失败")
@@ -985,6 +1009,7 @@ final class ExamSessionStore: ObservableObject {
     @Published private(set) var externalExamRevisions: [String: UUID] = [:]
     private let fileURL: URL
     private let persistenceQueue: DispatchQueue
+    private var initialLoadTask: Task<Void, Never>?
 
     init(fileURL: URL? = nil, persistenceQueue: DispatchQueue? = nil) {
         let fm = FileManager.default
@@ -994,19 +1019,32 @@ final class ExamSessionStore: ObservableObject {
         } else {
             let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
             let dir = support.appendingPathComponent("NihonList", isDirectory: true)
-            try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
             resolvedURL = dir.appendingPathComponent("exam-sessions.json")
         }
         self.fileURL = resolvedURL
         self.persistenceQueue = persistenceQueue ?? DispatchQueue(label: "com.cay.nihonlist.examsessions", qos: .utility)
-        try? fm.createDirectory(at: resolvedURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        if let data = try? Data(contentsOf: resolvedURL) {
-            do {
-                sessions = try JSONDecoder().decode([String: ExamSessionSnapshot].self, from: data)
-            } catch {
-                examSessionLogger.error("读取考试会话失败：\(error.localizedDescription, privacy: .public)")
+
+        // 初始化器只保存路径与队列，JSON 读取和解码放到后台任务，避免阻塞首屏主线程。
+        let loadTask = Task.detached(priority: .utility) { [weak self] in
+            try? fm.createDirectory(at: resolvedURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            var loaded: [String: ExamSessionSnapshot] = [:]
+            if let data = try? Data(contentsOf: resolvedURL) {
+                do {
+                    loaded = try JSONDecoder().decode([String: ExamSessionSnapshot].self, from: data)
+                } catch {
+                    examSessionLogger.error("读取考试会话失败：\(error.localizedDescription, privacy: .public)")
+                }
+            }
+            await MainActor.run { [weak self] in
+                self?.sessions = loaded
             }
         }
+        initialLoadTask = loadTask
+    }
+
+    /// 等待启动时的后台读取完成，避免 UI 在会话尚未加载时开始操作。
+    func waitForInitialLoad() async {
+        await initialLoadTask?.value
     }
 
     func session(for examID: String) -> ExamSessionSnapshot? {

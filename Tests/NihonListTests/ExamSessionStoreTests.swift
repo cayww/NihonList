@@ -39,8 +39,9 @@ final class ExamSessionStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testSaveFlushWritesSnapshotAndReloadsFromDisk() throws {
+    func testSaveFlushWritesSnapshotAndReloadsFromDisk() async throws {
         let store = ExamSessionStore(fileURL: fileURL)
+        await store.waitForInitialLoad()
         let value = snapshot(answer: 2, remaining: 900)
         store.save(examID: "exam-1", snapshot: value)
         XCTAssertEqual(store.session(for: "exam-1"), value)
@@ -49,12 +50,14 @@ final class ExamSessionStoreTests: XCTestCase {
         XCTAssertEqual(try readDiskSessions()["exam-1"], value)
 
         let reloaded = ExamSessionStore(fileURL: fileURL)
+        await reloaded.waitForInitialLoad()
         XCTAssertEqual(reloaded.session(for: "exam-1"), value)
     }
 
     @MainActor
-    func testRapidSavesAreSerializedAndFlushWaitsForLatestSnapshot() throws {
+    func testRapidSavesAreSerializedAndFlushWaitsForLatestSnapshot() async throws {
         let store = ExamSessionStore(fileURL: fileURL)
+        await store.waitForInitialLoad()
         for answer in 1...25 {
             store.save(examID: "exam-1", snapshot: snapshot(answer: answer))
         }
@@ -65,8 +68,9 @@ final class ExamSessionStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testSaveIgnoresEmptyExamIDAndUnchangedSnapshot() throws {
+    func testSaveIgnoresEmptyExamIDAndUnchangedSnapshot() async throws {
         let store = ExamSessionStore(fileURL: fileURL)
+        await store.waitForInitialLoad()
         store.save(examID: "", snapshot: snapshot())
         XCTAssertTrue(store.sessions.isEmpty)
 
@@ -81,8 +85,9 @@ final class ExamSessionStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testRemovePersistsDeletionAndReloads() throws {
+    func testRemovePersistsDeletionAndReloads() async throws {
         let store = ExamSessionStore(fileURL: fileURL)
+        await store.waitForInitialLoad()
         store.save(examID: "exam-1", snapshot: snapshot())
         store.save(examID: "exam-2", snapshot: snapshot(answer: 2))
         store.flushSynchronously()
@@ -96,12 +101,16 @@ final class ExamSessionStoreTests: XCTestCase {
         store.remove(examID: "exam-2")
         store.flushSynchronously()
         XCTAssertTrue(try readDiskSessions().isEmpty)
-        XCTAssertTrue(ExamSessionStore(fileURL: fileURL).sessions.isEmpty)
+
+        let emptyStore = ExamSessionStore(fileURL: fileURL)
+        await emptyStore.waitForInitialLoad()
+        XCTAssertTrue(emptyStore.sessions.isEmpty)
     }
 
     @MainActor
-    func testRemoveAllClearsSessionsAdvancesGenerationAndPersists() throws {
+    func testRemoveAllClearsSessionsAdvancesGenerationAndPersists() async throws {
         let store = ExamSessionStore(fileURL: fileURL)
+        await store.waitForInitialLoad()
         store.save(examID: "exam-1", snapshot: snapshot())
         store.flushSynchronously()
         let previousGeneration = store.generation
@@ -115,8 +124,9 @@ final class ExamSessionStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testReplaceAllReplacesSessionsAdvancesGenerationAndPersists() throws {
+    func testReplaceAllReplacesSessionsAdvancesGenerationAndPersists() async throws {
         let store = ExamSessionStore(fileURL: fileURL)
+        await store.waitForInitialLoad()
         store.save(examID: "old", snapshot: snapshot(answer: 1))
         store.flushSynchronously()
         let previousGeneration = store.generation
@@ -128,13 +138,17 @@ final class ExamSessionStoreTests: XCTestCase {
 
         store.flushSynchronously()
         XCTAssertEqual(try readDiskSessions(), replacement)
-        XCTAssertEqual(ExamSessionStore(fileURL: fileURL).sessions, replacement)
+
+        let reloaded = ExamSessionStore(fileURL: fileURL)
+        await reloaded.waitForInitialLoad()
+        XCTAssertEqual(reloaded.sessions, replacement)
     }
 
     @MainActor
-    func testInitializationWithCorruptFileStartsEmptyAndRecoversAfterSave() throws {
+    func testInitializationWithCorruptFileStartsEmptyAndRecoversAfterSave() async throws {
         try Data("not-json".utf8).write(to: fileURL)
         let store = ExamSessionStore(fileURL: fileURL)
+        await store.waitForInitialLoad()
         XCTAssertTrue(store.sessions.isEmpty)
 
         let value = snapshot(answer: 4)
@@ -145,8 +159,9 @@ final class ExamSessionStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testApplySyncedSessionsPreservesGenerationAndPersists() throws {
+    func testApplySyncedSessionsPreservesGenerationAndPersists() async throws {
         let store = ExamSessionStore(fileURL: fileURL)
+        await store.waitForInitialLoad()
         store.save(examID: "exam-1", snapshot: snapshot())
         store.flushSynchronously()
         let generation = store.generation
@@ -163,8 +178,9 @@ final class ExamSessionStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testApplySyncedMarksOnlyChangedExams() throws {
+    func testApplySyncedMarksOnlyChangedExams() async throws {
         let store = ExamSessionStore(fileURL: fileURL)
+        await store.waitForInitialLoad()
         store.save(examID: "exam-1", snapshot: snapshot(answer: 1))
         store.save(examID: "exam-2", snapshot: snapshot(answer: 2))
         XCTAssertNil(store.externalExamRevisions["exam-1"])
@@ -179,8 +195,9 @@ final class ExamSessionStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testApplySyncedWithSameSessionsDoesNotMarkExternalChange() throws {
+    func testApplySyncedWithSameSessionsDoesNotMarkExternalChange() async throws {
         let store = ExamSessionStore(fileURL: fileURL)
+        await store.waitForInitialLoad()
         store.save(examID: "exam-1", snapshot: snapshot())
         let before = store.sessions
         store.applySynced(before)
