@@ -510,23 +510,28 @@ final class AppStore: ObservableObject {
         return !note.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || note.hasInk
     }
 
-    /// 保存笔记：文字与手写都为空时删除条目，否则整体覆盖并刷新更新时间。
+    /// 保存笔记：文字与手写都为空时删除条目；内容未变化时直接返回，避免无修改退出也刷新更新时间。
     func setNote(_ content: String, inkData: Data? = nil, for key: String) {
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
         let ink = (inkData?.isEmpty ?? true) ? nil : inkData
         var map = state.notes ?? [:]
         if trimmed.isEmpty && ink == nil {
-            map.removeValue(forKey: key)
-            guard state.notes != nil else { return }
-        } else {
-            let now = Date()
-            map[key] = UserNote(
-                content: content,
-                createdAt: map[key]?.createdAt ?? now,
-                updatedAt: now,
-                inkData: ink
-            )
+            guard map.removeValue(forKey: key) != nil else { return }
+            state.notes = map.isEmpty ? nil : map
+            scheduleSave()
+            return
         }
+        if let existing = map[key] {
+            let existingInk = existing.hasInk ? existing.inkData : nil
+            if existing.content == content && existingInk == ink { return }
+        }
+        let now = Date()
+        map[key] = UserNote(
+            content: content,
+            createdAt: map[key]?.createdAt ?? now,
+            updatedAt: now,
+            inkData: ink
+        )
         state.notes = map.isEmpty ? nil : map
         scheduleSave()
     }
