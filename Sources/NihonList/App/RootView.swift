@@ -31,6 +31,7 @@ struct RootView: View {
             }
         }
         .tint(.brandBlue)
+        .task { store.startInitialLoadIfNeeded() }
         .onAppear { bootstrapIfReady() }
         .onChange(of: store.isReady) { _, ready in
             if ready { bootstrapIfReady() }
@@ -80,11 +81,42 @@ private struct LaunchPlaceholderView: View {
         ZStack {
             Color(red: 0.9608, green: 0.9608, blue: 0.9490)
                 .ignoresSafeArea()
-            Image("LaunchIcon", bundle: .module)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 220, height: 220)
+            ZStack {
+                LaunchLogoFallback()
+                Image("LaunchIcon", bundle: .module)
+                    .resizable()
+                    .scaledToFit()
+            }
+            .frame(width: 220, height: 220)
         }
+    }
+}
+
+/// SwiftPM 资源异常时的绘制兜底，保证启动占位不会退化成整屏空白。
+private struct LaunchLogoFallback: View {
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(Color(white: 0.99))
+            Text("日")
+                .font(.system(size: 132, weight: .black))
+                .foregroundStyle(Color(red: 0.12, green: 0.12, blue: 0.12))
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color(red: 0.73, green: 0.22, blue: 0.14))
+                .frame(width: 58, height: 58)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .stroke(.white.opacity(0.85), lineWidth: 2)
+                        .padding(5)
+                )
+                .overlay(
+                    Text("語")
+                        .font(.system(size: 28, weight: .bold))
+                        .foregroundStyle(.white)
+                )
+                .offset(x: 68, y: 66)
+        }
+        .frame(width: 220, height: 220)
     }
 }
 
