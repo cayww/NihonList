@@ -22,15 +22,15 @@ enum SpellingForm: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .kana: return "纯假名"
-        case .japanese: return "日文书写"
+        case .kana: return "総仮名"
+        case .japanese: return "漢字表記"
         }
     }
 
     var explanation: String {
         switch self {
-        case .kana: return "仅按假名读音作答。"
-        case .japanese: return "按日文标准书写形式作答，纯假名词保持假名。"
+        case .kana: return "只用假名书写。"
+        case .japanese: return "按日文汉字写法书写，无汉字时写假名。"
         }
     }
 
@@ -61,7 +61,7 @@ enum SpellingForm: String, CaseIterable, Identifiable {
 
     /// 打字输入归一化：全半角统一、去空白、片假名转平假名、忽略大小写；
     /// 同时把「〜 / ∼ / ~ / ～」「_」等占位符以及弯引号统一，避免用户被词库排版符号卡住。
-    /// 日文书写形下再走一遍公共归一化，兼容简体中文输入（时间 → 時間、对 → 対）。
+    /// 漢字表記下再走一遍公共归一化，兼容简体中文输入（时间 → 時間、对 → 対）。
     func normalizedAnswer(_ text: String) -> String {
         let compact = String(text.precomposedStringWithCompatibilityMapping.filter { !$0.isWhitespace })
         let cleaned = Self.toHiragana(compact)

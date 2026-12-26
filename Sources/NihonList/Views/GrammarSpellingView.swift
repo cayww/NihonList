@@ -15,7 +15,7 @@ private struct SavedGrammarSpellState {
 }
 
 /// 拼句模式：使用内置润色题库，给出简短中文线索（有例句时显示挖空例句），
-/// 支持点选卡片或打字输入；可按纯假名读音或日文书写形式拼出答案。
+/// 支持点选卡片或打字输入；可按総仮名或漢字表記拼出答案。
 struct GrammarSpellingView: View {
     @EnvironmentObject var store: AppStore
     @Environment(\.dismiss) private var dismiss
@@ -86,7 +86,7 @@ struct GrammarSpellingView: View {
         index >= 0 && index < queue.count ? queue[index] : nil
     }
 
-    /// 需要用户拼出的字符序列：纯假名取 answerKana，日文书写取 answer。
+    /// 需要用户拼出的字符序列：総仮名取 answerKana，漢字表記取 answer。
     private var target: [String] {
         guard let item = current else { return [] }
         return spellingForm.targetCharacters(kana: item.answerKana, japanese: item.answer)
@@ -94,13 +94,6 @@ struct GrammarSpellingView: View {
 
     private func answerDisplayText(_ item: GrammarSpellingItem) -> String {
         item.answer == item.answerKana ? item.answer : "\(item.answer)（\(item.answerKana)）"
-    }
-
-    private var formExplanation: String {
-        switch spellingForm {
-        case .kana: return "仅按假名读音作答。"
-        case .japanese: return "按日文标准书写形式作答，纯假名词保持假名。"
-        }
     }
 
     var body: some View {
@@ -172,15 +165,15 @@ struct GrammarSpellingView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                Text(formExplanation)
+                Text(spellingForm.explanation)
                     .font(.system(size: 13))
                     .foregroundColor(.secondary)
             } header: {
                 Text("拼句设置")
             } footer: {
                 Text(inputMode == .typing
-                     ? "支持日文输入法，点「检查」或回车提交。"
-                     : "按顺序点选字符卡片。")
+                     ? "点「检查」或回车提交。"
+                     : "按顺序点选。")
             }
 
             Section {
@@ -275,7 +268,6 @@ struct GrammarSpellingView: View {
                     .font(.system(size: 13))
                     .foregroundColor(.secondary)
                     .fixedSize()
-                Spacer(minLength: 8)
                 HStack(spacing: 6) {
                     Text(item.level)
                         .font(.system(size: 13, weight: .medium))
@@ -291,6 +283,7 @@ struct GrammarSpellingView: View {
                     }
                 }
             }
+            .frame(maxWidth: .infinity)
             .padding(.horizontal, 20)
             Text(item.question)
                 .font(.system(size: 21, weight: .semibold))
@@ -416,8 +409,8 @@ struct GrammarSpellingView: View {
 
     private var typingPlaceholder: String {
         switch spellingForm {
-        case .kana: return "输入假名读音"
-        case .japanese: return "输入日文书写"
+        case .kana: return "输入総仮名"
+        case .japanese: return "输入漢字表記"
         }
     }
 
@@ -462,11 +455,9 @@ struct GrammarSpellingView: View {
                 if inputMode == .typing, showHint, let first = target.first {
                     Text("提示：首字为「\(first)」，共 \(target.count) 个字符")
                 } else if inputMode == .typing {
-                    Text("输入后点「检查」或按回车提交。")
-                } else if spellingForm == .kana {
-                    Text("按顺序点选假名。")
+                    Text("点「检查」或回车提交。")
                 } else {
-                    Text("按顺序点选字符。")
+                    Text("按顺序点选。")
                 }
             }
             .font(.system(size: 13))

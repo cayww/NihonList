@@ -14,7 +14,7 @@ private struct SavedSpellState {
     let showHint: Bool
 }
 
-/// 拼词模式：给出释义与单词，支持点选卡片或打字输入；可按纯假名读音或日文书写形式拼词。
+/// 拼词模式：给出释义与单词，支持点选卡片或打字输入；可按総仮名或漢字表記拼词。
 struct SpellingView: View {
     @EnvironmentObject var store: AppStore
     @Environment(\.dismiss) private var dismiss
@@ -141,8 +141,8 @@ struct SpellingView: View {
                 Text("拼词设置")
             } footer: {
                 Text(inputMode == .typing
-                     ? "支持日文输入法，点「检查」或回车提交。"
-                     : "按顺序点选字符卡片。")
+                     ? "点「检查」或回车提交。"
+                     : "按顺序点选。")
             }
 
             Section {
@@ -180,7 +180,6 @@ struct SpellingView: View {
                         .font(.system(size: 13))
                         .foregroundColor(.secondary)
                         .fixedSize()
-                    Spacer(minLength: 8)
                     if !pos.isEmpty {
                         Text(pos)
                             .font(.system(size: 13, weight: .medium))
@@ -193,6 +192,7 @@ struct SpellingView: View {
                             .accessibilityLabel("词性：\(pos)")
                     }
                 }
+                .frame(maxWidth: .infinity)
                 .padding(.horizontal, 20)
                 Text(store.meaning(for: w))
                     .font(.system(size: 24, weight: .semibold))
@@ -370,8 +370,8 @@ struct SpellingView: View {
 
     private var typingPlaceholder: String {
         switch spellingForm {
-        case .kana: return "输入假名读音"
-        case .japanese: return "输入日文书写"
+        case .kana: return "输入総仮名"
+        case .japanese: return "输入漢字表記"
         }
     }
 
@@ -380,11 +380,9 @@ struct SpellingView: View {
             if inputMode == .typing, showHint, let first = chars.first {
                 Text("提示：首字为「\(first)」，共 \(chars.count) 个字符")
             } else if inputMode == .typing {
-                Text("输入后点「检查」或按回车提交。")
-            } else if spellingForm == .kana {
-                Text("按顺序点选假名。")
+                Text("点「检查」或回车提交。")
             } else {
-                Text("按顺序点选字符。")
+                Text("按顺序点选。")
             }
         }
         .font(.system(size: 13))
