@@ -75,9 +75,10 @@ enum SpellingForm: String, CaseIterable, Identifiable {
 
     /// 打字输入归一化：全半角统一、去空白、片假名转平假名、忽略大小写；
     /// 同时把「〜 / ∼ / ~ / ～」「_」等占位符以及弯引号统一，避免用户被词库排版符号卡住。
+    /// 日文书写形下再走一遍公共归一化，兼容简体中文输入（时间 → 時間、对 → 対）。
     func normalizedAnswer(_ text: String) -> String {
         let compact = String(text.precomposedStringWithCompatibilityMapping.filter { !$0.isWhitespace })
-        return Self.toHiragana(compact)
+        let cleaned = Self.toHiragana(compact)
             .lowercased()
             .replacingOccurrences(of: "~", with: "")
             .replacingOccurrences(of: "～", with: "")
@@ -86,6 +87,8 @@ enum SpellingForm: String, CaseIterable, Identifiable {
             .replacingOccurrences(of: "_", with: "")
             .replacingOccurrences(of: "“", with: "\"")
             .replacingOccurrences(of: "”", with: "\"")
+        guard self == .japanese else { return cleaned }
+        return SearchTextNormalizer.normalize(cleaned)
     }
 
     private static func toHiragana(_ text: String) -> String {

@@ -32,6 +32,20 @@ final class SpellingFormTests: XCTestCase {
         XCTAssertEqual(SpellingForm.japanese.targetText(for: word), "あげる")
     }
 
+    func testJapaneseFormAcceptsSimplifiedChinese() {
+        XCTAssertEqual(SpellingForm.japanese.normalizedAnswer("时间"), SpellingForm.japanese.normalizedAnswer("時間"))
+        XCTAssertEqual(SpellingForm.japanese.normalizedAnswer("对"), SpellingForm.japanese.normalizedAnswer("対"))
+        XCTAssertEqual(SpellingForm.japanese.normalizedAnswer("经"), SpellingForm.japanese.normalizedAnswer("経"))
+        XCTAssertEqual(SpellingForm.japanese.normalizedAnswer("发"), SpellingForm.japanese.normalizedAnswer("発"))
+        XCTAssertEqual(SpellingForm.japanese.normalizedAnswer("图"), SpellingForm.japanese.normalizedAnswer("図"))
+        XCTAssertEqual(SpellingForm.japanese.normalizedAnswer("预约"), SpellingForm.japanese.normalizedAnswer("予約"))
+        XCTAssertEqual(SpellingForm.japanese.normalizedAnswer("艺术"), SpellingForm.japanese.normalizedAnswer("芸術"))
+        XCTAssertEqual(SpellingForm.japanese.normalizedAnswer("缺席"), SpellingForm.japanese.normalizedAnswer("欠席"))
+        XCTAssertEqual(SpellingForm.japanese.normalizedAnswer("矿山"), SpellingForm.japanese.normalizedAnswer("鉱山"))
+        XCTAssertNotEqual(SpellingForm.japanese.normalizedAnswer("对"), SpellingForm.japanese.normalizedAnswer("間"))
+        XCTAssertEqual(SpellingForm.kana.normalizedAnswer("タベル"), "たべる")
+    }
+
     func testTypedAnswerNormalization() {
         XCTAssertEqual(SpellingForm.kana.normalizedAnswer(" タ ベ ル "), "たべる")
         XCTAssertEqual(SpellingForm.japanese.normalizedAnswer("食 べる"), "食べる")

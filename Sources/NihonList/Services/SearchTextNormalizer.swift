@@ -1,11 +1,12 @@
 import Foundation
 
-/// 搜索文本归一化：NFKC（全半角统一等）→ 繁体转简体 → 片假名转平假名 → 小写。
+/// 文本归一化：NFKC（全半角统一等）→ 日文新字体转简体 / 繁体转简体 → 片假名转平假名 → 小写。
 /// 用简体中文、平假名或半角输入，都能命中词库 / 语法 / 真题中对应内容；
-/// 归一化只用于检索与高亮定位，不改变界面上的原文显示。
+/// 归一化只用于检索、高亮定位与拼写答案核对，不改变界面上的原文显示。
 ///
-/// 繁简映射来自 OpenCC 的 `TSPhrases` / `TSCharacters` 词表（Apache-2.0，见 `OpenCC-LICENSE.txt`），
-/// 只打包「繁 → 简」所需的最小数据。
+/// 繁简映射来自 OpenCC 的 `TSPhrases` / `TSCharacters` 词表，日文新字体映射来自
+/// `JPShinjitaiCharacters` 词表（均为 Apache-2.0，见 `OpenCC-LICENSE.txt`），
+/// 只打包所需的最小数据。
 enum SearchTextNormalizer {
     private struct Table: Decodable {
         let characters: [String: String]
@@ -23,6 +24,26 @@ enum SearchTextNormalizer {
     }
 
     private static let loaded: Loaded = loadTable()
+
+    /// 日文新字体（如 対 / 経 / 発）到简体中文（对 / 经 / 发）的逐字映射。
+    private static let japaneseShinjitai: [Unicode.Scalar: Unicode.Scalar] = loadJapaneseTable()
+
+    private static func loadJapaneseTable() -> [Unicode.Scalar: Unicode.Scalar] {
+        guard let url = Bundle.module.url(forResource: "opencc_jp_shinjitai", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let table = try? JSONDecoder().decode([String: [String: String]].self, from: data),
+              let characters = table["characters"] else {
+            return [:]
+        }
+        var result: [Unicode.Scalar: Unicode.Scalar] = [:]
+        result.reserveCapacity(characters.count)
+        for (key, value) in characters {
+            guard let k = key.unicodeScalars.first, key.unicodeScalars.count == 1,
+                  let v = value.unicodeScalars.first, value.unicodeScalars.count == 1 else { continue }
+            result[k] = v
+        }
+        return result
+    }
 
     private static func loadTable() -> Loaded {
         guard let url = Bundle.module.url(forResource: "opencc_t2s", withExtension: "json"),
@@ -51,7 +72,7 @@ enum SearchTextNormalizer {
         return Loaded(characters: characters, phrasesByFirst: phrasesByFirst)
     }
 
-    /// 检索用归一化：全半角统一 + 繁转简 + 片假名转平假名 + 小写。
+    /// 检索用归一化：全半角统一 + 日文新字体/繁转简 + 片假名转平假名 + 小写。
     static func normalize(_ text: String) -> String {
         let widthNormalized = text.precomposedStringWithCompatibilityMapping
         let simplified = toSimplified(widthNormalized)
@@ -111,9 +132,16 @@ enum SearchTextNormalizer {
         return MappedText(text: output, originalRanges: outputRanges)
     }
 
-    /// 繁体转简体，保留原文大小写；结果与输入的 Character 数量一致。
+    /// 日文新字体 + 繁体转简体，保留原文大小写；结果与输入的 Character 数量一致。
     private static func toSimplified(_ text: String) -> String {
-        let scalars = Array(text.unicodeScalars)
+        let japanese = japaneseShinjitai
+        let normalizedScalars: [Unicode.Scalar]
+        if japanese.isEmpty {
+            normalizedScalars = Array(text.unicodeScalars)
+        } else {
+            normalizedScalars = text.unicodeScalars.map { japanese[$0] ?? $0 }
+        }
+        let scalars = normalizedScalars
         guard !scalars.isEmpty else { return text }
         let table = loaded
         var out = String()
