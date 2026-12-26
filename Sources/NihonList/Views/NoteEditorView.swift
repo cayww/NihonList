@@ -602,6 +602,8 @@ enum NotesSourceFilter: String, CaseIterable, Identifiable {
 struct NotesListView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appAnimationsEnabled) private var appAnimationsEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let scope: NotesScope
     @State private var query = ""
@@ -610,6 +612,8 @@ struct NotesListView: View {
 
     @State private var cachedNotes: [NoteListItem] = []
     @State private var items: [NoteListItem] = []
+    @State private var examGroups: [NoteExamGroup] = []
+    @State private var expandedExamGroupIDs: Set<String> = []
     @State private var scopedCount = 0
 
     fileprivate struct NoteListItem: Identifiable {
@@ -620,7 +624,16 @@ struct NotesListView: View {
         let subtitle: String
         let source: NotesSourceFilter
         let searchText: String
+        let examGroupID: String?
+        let examGroupTitle: String?
+        let questionNumber: Int?
         var id: String { key }
+    }
+
+    private struct NoteExamGroup: Identifiable {
+        let id: String
+        let title: String
+        let items: [NoteListItem]
     }
 
     init(scope: NotesScope = .all) {
@@ -638,28 +651,35 @@ struct NotesListView: View {
                         emptyRow
                     } else if items.isEmpty {
                         noMatchRow
-                    } else {
-                        ForEach(items) { item in
-                            NavigationLink {
-                                NoteEditorView(
-                                    noteKey: item.key,
-                                    title: item.title,
-                                    subtitle: item.subtitle,
-                                    initialText: item.note.content,
-                                    initialInkData: item.note.inkData ?? Data(),
-                                    embeddedInNavigation: true
-                                )
-                            } label: {
-                                noteRow(item)
-                            }
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button(role: .destructive) {
-                                    store.setNote("", inkData: nil, for: item.key)
-                                    ToolHaptic.tap()
+                    } else if groupsExamNotes {
+                        ForEach(examGroups) { group in
+                            let isExpanded = expandedExamGroupIDs.contains(group.id)
+                            Section {
+                                Button {
+                                    toggleExamGroup(group.id)
                                 } label: {
-                                    Label("删除", systemImage: "trash")
+                                    NoteExamGroupHeader(
+                                        title: group.title,
+                                        count: group.items.count,
+                                        isExpanded: isExpanded
+                                    )
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
+                                .listRowSeparator(.hidden)
+                                .accessibilityLabel("\(group.title)，\(group.items.count) 条笔记")
+                                .accessibilityHint(isExpanded ? "收起笔记" : "展开笔记")
+                                if isExpanded {
+                                    ForEach(group.items) { item in
+                                        noteLinkRow(item)
+                                    }
                                 }
                             }
+                        }
+                    } else {
+                        ForEach(items) { item in
+                            noteLinkRow(item)
                         }
                     }
                 }
@@ -685,6 +705,48 @@ struct NotesListView: View {
             }
         }
         .presentationDragIndicator(.visible)
+    }
+
+    private var motionAllowed: Bool { appAnimationsEnabled && !reduceMotion }
+
+    /// 真题笔记本（或全部笔记本筛选到真题来源）按试卷分组展示。
+    private var groupsExamNotes: Bool {
+        scope == .exam || (scope == .all && sourceFilter == .exam)
+    }
+
+    private func toggleExamGroup(_ id: String) {
+        let willExpand = !expandedExamGroupIDs.contains(id)
+        withAnimation(motionAllowed ? MotionSpec.state : nil) {
+            if willExpand {
+                expandedExamGroupIDs.insert(id)
+            } else {
+                expandedExamGroupIDs.remove(id)
+            }
+        }
+        ToolHaptic.tap()
+    }
+
+    private func noteLinkRow(_ item: NoteListItem) -> some View {
+        NavigationLink {
+            NoteEditorView(
+                noteKey: item.key,
+                title: item.title,
+                subtitle: item.subtitle,
+                initialText: item.note.content,
+                initialInkData: item.note.inkData ?? Data(),
+                embeddedInNavigation: true
+            )
+        } label: {
+            noteRow(item)
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(role: .destructive) {
+                store.setNote("", inkData: nil, for: item.key)
+                ToolHaptic.tap()
+            } label: {
+                Label("删除", systemImage: "trash")
+            }
+        }
     }
 
     private var sourcePicker: some View {
@@ -778,7 +840,10 @@ struct NotesListView: View {
                 title: info.title,
                 subtitle: info.subtitle,
                 source: source(for: entry.key),
-                searchText: text
+                searchText: text,
+                examGroupID: info.examGroupID,
+                examGroupTitle: info.examGroupTitle,
+                questionNumber: info.questionNumber
             )
         }
         applyFilter()
@@ -798,6 +863,33 @@ struct NotesListView: View {
                 toks.allSatisfy { item.searchText.contains($0) }
             }
         }
+        examGroups = groupsExamNotes ? makeExamGroups(items) : []
+    }
+
+    /// 真题笔记按试卷分组：组顺序跟随最近更新时间，组内按题号升序。
+    private func makeExamGroups(_ list: [NoteListItem]) -> [NoteExamGroup] {
+        var order: [String] = []
+        var buckets: [String: [NoteListItem]] = [:]
+        for item in list {
+            let key = item.examGroupID ?? "unknown"
+            if buckets[key] == nil { order.append(key) }
+            buckets[key, default: []].append(item)
+        }
+        return order.compactMap { key in
+            guard let groupItems = buckets[key], let first = groupItems.first else { return nil }
+            let title = first.examGroupTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let sorted = groupItems.sorted { a, b in
+                let na = a.questionNumber ?? Int.max
+                let nb = b.questionNumber ?? Int.max
+                if na != nb { return na < nb }
+                return a.note.updatedAt > b.note.updatedAt
+            }
+            return NoteExamGroup(
+                id: key,
+                title: title.isEmpty ? "未知试卷" : title,
+                items: sorted
+            )
+        }
     }
 
     private func source(for key: String) -> NotesSourceFilter {
@@ -807,29 +899,98 @@ struct NotesListView: View {
         return .all
     }
 
-    private func title(for key: String) -> (kind: String, title: String, subtitle: String) {
+    private struct NoteTitleInfo {
+        let kind: String
+        let title: String
+        let subtitle: String
+        let examGroupID: String?
+        let examGroupTitle: String?
+        let questionNumber: Int?
+    }
+
+    private func title(for key: String) -> NoteTitleInfo {
         let parts = key.split(separator: ":", maxSplits: 1).map(String.init)
         let kind = parts.first ?? ""
         let id = parts.count > 1 ? parts[1] : ""
         switch kind {
         case "word":
             let w = VocabStore.shared.wordInAnyLibrary(id)
-            return ("单词", w?.w ?? id, w?.m ?? "")
+            return NoteTitleInfo(
+                kind: "单词",
+                title: w?.w ?? id,
+                subtitle: w?.m ?? "",
+                examGroupID: nil,
+                examGroupTitle: nil,
+                questionNumber: nil
+            )
         case "grammar":
             let g = GrammarStore.shared.point(id: id)
-            return ("语法", g?.pattern ?? id, g?.displayMeaning ?? "")
+            return NoteTitleInfo(
+                kind: "语法",
+                title: g?.pattern ?? id,
+                subtitle: g?.displayMeaning ?? "",
+                examGroupID: nil,
+                examGroupTitle: nil,
+                questionNumber: nil
+            )
         case "exam":
+            let parsed = ExamNoteResolver.parseKey(key)
             if let info = ExamNoteResolver.resolve(noteKey: key, store: store) {
                 let title = info.questionNumber.map { "第 \($0) 题 · \(info.examTitle)" } ?? info.examTitle
                 let subtitle = [info.categoryTitle, info.stem]
                     .compactMap { $0 }
                     .filter { !$0.isEmpty }
                     .joined(separator: " · ")
-                return ("真题", title, subtitle)
+                return NoteTitleInfo(
+                    kind: "真题",
+                    title: title,
+                    subtitle: subtitle,
+                    examGroupID: parsed?.examID,
+                    examGroupTitle: info.examTitle,
+                    questionNumber: info.questionNumber
+                )
             }
-            return ("真题", "真题题目", "")
+            return NoteTitleInfo(
+                kind: "真题",
+                title: "真题题目",
+                subtitle: "",
+                examGroupID: parsed?.examID,
+                examGroupTitle: "真题题目",
+                questionNumber: nil
+            )
         default:
-            return ("笔记", id, "")
+            return NoteTitleInfo(
+                kind: "笔记",
+                title: id,
+                subtitle: "",
+                examGroupID: nil,
+                examGroupTitle: nil,
+                questionNumber: nil
+            )
         }
+    }
+}
+
+private struct NoteExamGroupHeader: View {
+    let title: String
+    let count: Int
+    let isExpanded: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(.primary)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            Text("\(count) 条")
+                .font(.system(size: 12))
+                .foregroundColor(.secondary)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(.secondary)
+                .rotationEffect(.degrees(isExpanded ? 90 : 0))
+        }
+        .textCase(nil)
     }
 }

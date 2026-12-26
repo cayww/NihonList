@@ -9,12 +9,13 @@ private struct SavedGrammarSpellState {
     let tiles: [GrammarSpellTile]
     let picked: [String]
     let pickedTileIDs: [String]
+    let typedAnswer: String
     let solved: Bool
     let showHint: Bool
 }
 
 /// 拼句模式：使用内置润色题库，给出简短中文线索（有例句时显示挖空例句），
-/// 从打乱的假名卡片中按顺序拼出答案（与单词拼词模式一致）。
+/// 支持点选卡片或打字输入；可按纯假名读音或日式汉字写法拼出答案。
 struct GrammarSpellingView: View {
     @EnvironmentObject var store: AppStore
     @Environment(\.dismiss) private var dismiss
@@ -22,8 +23,19 @@ struct GrammarSpellingView: View {
     @Environment(\.appAnimationsEnabled) private var appAnimationsEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var tileNamespace
+    @AppStorage("grammarSpellingInputMode") private var inputModeRaw = SpellingInputMode.tiles.rawValue
+    @AppStorage("grammarSpellingForm") private var formRaw = SpellingForm.kana.rawValue
+    @FocusState private var answerFocused: Bool
 
     private var motionAllowed: Bool { appAnimationsEnabled && !reduceMotion }
+    private var inputMode: SpellingInputMode { SpellingInputMode(rawValue: inputModeRaw) ?? .tiles }
+    private var spellingForm: SpellingForm { SpellingForm(rawValue: formRaw) ?? .kana }
+    private var inputModeBinding: Binding<SpellingInputMode> {
+        Binding(get: { inputMode }, set: { inputModeRaw = $0.rawValue })
+    }
+    private var spellingFormBinding: Binding<SpellingForm> {
+        Binding(get: { spellingForm }, set: { formRaw = $0.rawValue })
+    }
 
     @State private var scope: GrammarQuizScope = .current
     @State private var queue: [GrammarSpellingItem] = []
@@ -34,6 +46,9 @@ struct GrammarSpellingView: View {
     @State private var wrongTileID: String?
     @State private var shakeCounts: [String: Int] = [:]
     @State private var solved = false
+    @State private var typedAnswer = ""
+    @State private var typedWrong = false
+    @State private var typedShakeCount: CGFloat = 0
     @State private var correctCount = 0
     @State private var wrongCount = 0
     @State private var showHint = false
@@ -71,10 +86,21 @@ struct GrammarSpellingView: View {
         index >= 0 && index < queue.count ? queue[index] : nil
     }
 
-    /// 需要用户拼出的假名序列（题库答案均为纯假名读音）。
+    /// 需要用户拼出的字符序列：纯假名取 answerKana，带日式汉字取 answer。
     private var target: [String] {
         guard let item = current else { return [] }
-        return item.answerKana.map(String.init)
+        return spellingForm.targetCharacters(kana: item.answerKana, japanese: item.answer)
+    }
+
+    private func answerDisplayText(_ item: GrammarSpellingItem) -> String {
+        item.answer == item.answerKana ? item.answer : "\(item.answer)（\(item.answerKana)）"
+    }
+
+    private var formExplanation: String {
+        switch spellingForm {
+        case .kana: return "按答案的假名读音作答。"
+        case .japanese: return "按日文书写形作答：纯假名词仍为假名，其余为汉字 + 假名。"
+        }
     }
 
     var body: some View {
@@ -134,6 +160,30 @@ struct GrammarSpellingView: View {
             }
 
             Section {
+                Picker("作答方式", selection: inputModeBinding) {
+                    ForEach(SpellingInputMode.allCases) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Picker("拼写形式", selection: spellingFormBinding) {
+                    ForEach(SpellingForm.allCases) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+                .pickerStyle(.segmented)
+                Text(formExplanation)
+                    .font(.system(size: 13))
+                    .foregroundColor(.secondary)
+            } header: {
+                Text("拼句设置")
+            } footer: {
+                Text(inputMode == .typing
+                     ? "打字输入支持日文输入法，输入后点「检查」或按回车核对。"
+                     : "点选拼句会给出打乱的字符卡片，按顺序拼出答案。")
+            }
+
+            Section {
                 Button {
                     startSpelling()
                 } label: {
@@ -175,64 +225,66 @@ struct GrammarSpellingView: View {
     }
 
     private func questionView(_ item: GrammarSpellingItem) -> some View {
-        let target = self.target
-        let userCount = target.count
-        let answerText = item.answer == item.answerKana ? item.answer : "\(item.answer)（\(item.answerKana)）"
-        return VStack(spacing: 0) {
-            VStack(spacing: 10) {
-                Text("第 \(index + 1) / \(queue.count) 题")
-                    .font(.system(size: 13))
-                    .foregroundColor(.secondary)
-                Text(item.question)
-                    .font(.system(size: 21, weight: .semibold))
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 24)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let patternPrompt = item.patternPrompt, !patternPrompt.isEmpty {
-                    contextText(patternPrompt)
-                        .font(.system(size: 17, weight: .medium))
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .frame(maxWidth: .infinity)
-                        .background(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(Color.softFill)
-                        )
-                        .padding(.horizontal, 20)
-                        .padding(.top, 2)
+        Group {
+            if inputMode == .typing {
+                ScrollView {
+                    questionContent(item)
                 }
-                HStack(spacing: 6) {
-                    Text(item.level)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(.brandAccent)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(Color.brandAccent.opacity(0.12)))
-                    if !item.category.isEmpty {
-                        Text(item.category)
-                            .font(.system(size: 13))
-                            .foregroundColor(.secondary)
-                    }
-                }
+                .scrollDismissesKeyboard(.interactively)
+            } else {
+                questionContent(item)
+            }
+        }
+        .frame(maxWidth: contentMaxWidth)
+        .frame(maxWidth: .infinity)
+        .onChange(of: typedAnswer) { _, _ in
+            typedWrong = false
+        }
+    }
 
-                if let context = item.context, !context.isEmpty {
-                    VStack(spacing: 4) {
-                        contextText(context)
-                            .font(.system(size: 16))
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if solved, let zh = item.contextZh, !zh.isEmpty {
-                            Text(zh)
-                                .font(.system(size: 14))
-                                .foregroundColor(.secondary)
-                                .multilineTextAlignment(.center)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
+    @ViewBuilder
+    private func questionContent(_ item: GrammarSpellingItem) -> some View {
+        VStack(spacing: 0) {
+            questionHeader(item)
+
+            if inputMode == .tiles {
+                tileSlots
+            } else {
+                typingInputArea(chars: target)
+            }
+
+            answerFeedback(item)
+
+            Spacer(minLength: 10)
+
+            if inputMode == .tiles {
+                tileGrid
+            }
+
+            bottomActions(item)
+                .padding(.top, 14)
+                .padding(.bottom, 16)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func questionHeader(_ item: GrammarSpellingItem) -> some View {
+        VStack(spacing: 10) {
+            Text("第 \(index + 1) / \(queue.count) 题")
+                .font(.system(size: 13))
+                .foregroundColor(.secondary)
+            Text(item.question)
+                .font(.system(size: 21, weight: .semibold))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
+                .fixedSize(horizontal: false, vertical: true)
+            if let patternPrompt = item.patternPrompt, !patternPrompt.isEmpty {
+                contextText(patternPrompt)
+                    .font(.system(size: 17, weight: .medium))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
                     .frame(maxWidth: .infinity)
                     .background(
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -240,146 +292,251 @@ struct GrammarSpellingView: View {
                     )
                     .padding(.horizontal, 20)
                     .padding(.top, 2)
+            }
+            HStack(spacing: 6) {
+                Text(item.level)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(.brandAccent)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Color.brandAccent.opacity(0.12)))
+                if !item.category.isEmpty {
+                    Text(item.category)
+                        .font(.system(size: 13))
+                        .foregroundColor(.secondary)
                 }
             }
-            .padding(.top, 22)
 
-            // 假名槽位
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    ForEach(Array(target.enumerated()), id: \.offset) { ordinal, ch in
-                        let isPicked = ordinal < picked.count
-                        let hint = showHint && ordinal == picked.count
-                        let hintChar = hint ? ch : ""
-                        let matchedID: String? = (isPicked && ordinal < pickedTileIDs.count)
-                            ? "spell-\(pickedTileIDs[ordinal])"
-                            : nil
-                        slotCell(
-                            text: isPicked ? picked[ordinal] : (hintChar.isEmpty ? " " : hintChar),
-                            isPicked: isPicked,
-                            isHint: hint,
-                            matchedID: matchedID
-                        )
-                    }
-                }
-                .padding(.horizontal, 16)
-            }
-            .padding(.top, 24)
-
-            if solved {
-                VStack(spacing: 8) {
-                    Text("✓ 正确：\(answerText)")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundColor(.doneGreen)
+            if let context = item.context, !context.isEmpty {
+                VStack(spacing: 4) {
+                    contextText(context)
+                        .font(.system(size: 16))
                         .multilineTextAlignment(.center)
-                        .padding(.horizontal, 20)
-
-                    if let point = GrammarStore.shared.point(id: item.id) {
-                        let connections = grammarConnections(for: point)
-                        if !connections.isEmpty {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("接续")
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundColor(.secondary)
-                                ForEach(connections, id: \.self) { conn in
-                                    Text(conn)
-                                        .font(.system(size: 15))
-                                        .foregroundColor(.primary)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .background(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(Color.softFill)
-                            )
-                            .padding(.horizontal, 20)
-                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                    if solved, let zh = item.contextZh, !zh.isEmpty {
+                        Text(zh)
+                            .font(.system(size: 14))
+                            .foregroundColor(.secondary)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .padding(.top, 14)
-            } else {
-                Text("点选假名拼出答案")
-                    .font(.system(size: 13))
-                    .foregroundColor(.secondary)
-                    .padding(.top, 14)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .frame(maxWidth: .infinity)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.softFill)
+                )
+                .padding(.horizontal, 20)
+                .padding(.top, 2)
             }
+        }
+        .padding(.top, 22)
+    }
 
-            Spacer(minLength: 10)
-
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: tileColumns), spacing: 10) {
-                ForEach(tiles) { tile in
-                    Button {
-                        handleTap(tile)
-                    } label: {
-                        Text(tile.ch)
-                            .font(.system(size: 22, weight: .medium))
-                            .foregroundColor(.primary)
-                            .frame(maxWidth: .infinity, minHeight: 50)
-                            .background(
-                                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .fill(wrongTileID == tile.id ? Color.red.opacity(0.22) : Color.softFill)
-                            )
-                            .matchedGeometryEffect(id: "spell-\(tile.id)", in: tileNamespace)
-                            .modifier(ShakeEffect(animatableData: CGFloat(shakeCounts[tile.id] ?? 0)))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(solved)
+    private var tileSlots: some View {
+        let chars = target
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(Array(chars.enumerated()), id: \.offset) { ordinal, ch in
+                    let isPicked = ordinal < picked.count
+                    let hint = showHint && ordinal == picked.count
+                    let hintChar = hint ? ch : ""
+                    let matchedID: String? = (isPicked && ordinal < pickedTileIDs.count)
+                        ? "spell-\(pickedTileIDs[ordinal])"
+                        : nil
+                    slotCell(
+                        text: isPicked ? picked[ordinal] : (hintChar.isEmpty ? " " : hintChar),
+                        isPicked: isPicked,
+                        isHint: hint,
+                        matchedID: matchedID
+                    )
                 }
             }
             .padding(.horizontal, 16)
-            .animation(motionAllowed ? MotionSpec.state : nil, value: tiles.count)
+        }
+        .padding(.top, 24)
+    }
 
-            HStack(spacing: 10) {
-                Button {
-                    goPrevious()
-                } label: {
-                    Label("上一题", systemImage: "chevron.left")
-                }
-                .buttonStyle(.bordered)
-                .disabled(index == 0)
-
-                if solved {
-                    if GrammarStore.shared.point(id: item.id) != nil {
-                        Button {
-                            detailPoint = GrammarStore.shared.point(id: item.id)
-                        } label: {
-                            Label("查看详情", systemImage: "text.magnifyingglass")
+    private func typingInputArea(chars: [String]) -> some View {
+        VStack(spacing: 8) {
+            TextField(typingPlaceholder, text: $typedAnswer)
+                .font(.system(size: 24, weight: .medium))
+                .multilineTextAlignment(.center)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled(true)
+                .submitLabel(.done)
+                .focused($answerFocused)
+                .disabled(solved)
+                .onSubmit { submitTypedAnswer() }
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .padding(.horizontal, 64)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color.softFill)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(
+                            solved ? Color.doneGreen.opacity(0.7) : (typedWrong ? Color.red.opacity(0.75) : Color.clear),
+                            lineWidth: 1.5
+                        )
+                )
+                .overlay(alignment: .trailing) {
+                    if solved {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundColor(.doneGreen)
+                            .padding(.trailing, 14)
+                    } else {
+                        Button("检查") {
+                            submitTypedAnswer()
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.borderedProminent)
+                        .tint(.accentFill)
+                        .disabled(typedAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .padding(.trailing, 8)
                     }
+                }
+                .modifier(ShakeEffect(animatableData: typedShakeCount))
+                .padding(.horizontal, 16)
 
-                    Button {
-                        advance()
-                    } label: {
-                        Label(index + 1 < queue.count ? "下一个" : "完成", systemImage: "chevron.right")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.accentFill)
-                } else {
-                    Button {
-                        showHint = true
-                    } label: {
-                        Label("提示", systemImage: "lightbulb")
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(picked.count >= userCount)
+            Text("\(spellingForm.title) · 共 \(chars.count) 个字符")
+                .font(.system(size: 13))
+                .foregroundColor(.secondary)
+        }
+        .padding(.top, 24)
+    }
 
-                    Button {
-                        advance()
-                    } label: {
-                        Label(index + 1 < queue.count ? "跳过" : "结束", systemImage: "forward.end")
+    private var typingPlaceholder: String {
+        switch spellingForm {
+        case .kana: return "输入假名读音"
+        case .japanese: return "输入日文书写形"
+        }
+    }
+
+    @ViewBuilder
+    private func answerFeedback(_ item: GrammarSpellingItem) -> some View {
+        if solved {
+            VStack(spacing: 8) {
+                Text("✓ 正确：\(answerDisplayText(item))")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(.doneGreen)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 20)
+
+                if let point = GrammarStore.shared.point(id: item.id) {
+                    let connections = grammarConnections(for: point)
+                    if !connections.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("接续")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundColor(.secondary)
+                            ForEach(connections, id: \.self) { conn in
+                                Text(conn)
+                                    .font(.system(size: 15))
+                                    .foregroundColor(.primary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(Color.softFill)
+                        )
+                        .padding(.horizontal, 20)
                     }
-                    .buttonStyle(.bordered)
                 }
             }
             .padding(.top, 14)
-            .padding(.bottom, 16)
+        } else {
+            Group {
+                if inputMode == .typing, showHint, let first = target.first {
+                    Text("提示：以「\(first)」开头，共 \(target.count) 个字符")
+                } else if inputMode == .typing {
+                    Text("输入答案后点「检查」或按回车")
+                } else {
+                    Text(spellingForm == .kana ? "点选假名拼出答案" : "点选字符拼出日文书写形")
+                }
+            }
+            .font(.system(size: 13))
+            .foregroundColor(.secondary)
+            .padding(.top, 14)
         }
-        .frame(maxWidth: contentMaxWidth)
-        .frame(maxWidth: .infinity)
+    }
+
+    private var tileGrid: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: tileColumns), spacing: 10) {
+            ForEach(tiles) { tile in
+                Button {
+                    handleTap(tile)
+                } label: {
+                    Text(tile.ch)
+                        .font(.system(size: 22, weight: .medium))
+                        .foregroundColor(.primary)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(wrongTileID == tile.id ? Color.red.opacity(0.22) : Color.softFill)
+                        )
+                        .matchedGeometryEffect(id: "spell-\(tile.id)", in: tileNamespace)
+                        .modifier(ShakeEffect(animatableData: CGFloat(shakeCounts[tile.id] ?? 0)))
+                }
+                .buttonStyle(.plain)
+                .disabled(solved)
+            }
+        }
+        .padding(.horizontal, 16)
+        .animation(motionAllowed ? MotionSpec.state : nil, value: tiles.count)
+    }
+
+    private func bottomActions(_ item: GrammarSpellingItem) -> some View {
+        HStack(spacing: 10) {
+            Button {
+                goPrevious()
+            } label: {
+                Label("上一题", systemImage: "chevron.left")
+            }
+            .buttonStyle(.bordered)
+            .disabled(index == 0)
+
+            if solved {
+                if GrammarStore.shared.point(id: item.id) != nil {
+                    Button {
+                        detailPoint = GrammarStore.shared.point(id: item.id)
+                    } label: {
+                        Label("查看详情", systemImage: "text.magnifyingglass")
+                    }
+                    .buttonStyle(.bordered)
+                }
+
+                Button {
+                    advance()
+                } label: {
+                    Label(index + 1 < queue.count ? "下一个" : "完成", systemImage: "chevron.right")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.accentFill)
+            } else {
+                Button {
+                    showHint = true
+                } label: {
+                    Label("提示", systemImage: "lightbulb")
+                }
+                .buttonStyle(.bordered)
+                .disabled(inputMode == .tiles && picked.count >= target.count)
+
+                Button {
+                    advance()
+                } label: {
+                    Label(index + 1 < queue.count ? "跳过" : "结束", systemImage: "forward.end")
+                }
+                .buttonStyle(.bordered)
+            }
+        }
     }
 
     @ViewBuilder
@@ -474,6 +631,10 @@ struct GrammarSpellingView: View {
         correctCount = 0
         wrongCount = 0
         savedStates = [:]
+        typedAnswer = ""
+        typedWrong = false
+        typedShakeCount = 0
+        answerFocused = false
         loadCurrent()
     }
 
@@ -481,29 +642,36 @@ struct GrammarSpellingView: View {
     private func loadCurrent() {
         wrongTileID = nil
         shakeCounts = [:]
+        typedWrong = false
         guard current != nil else {
             tiles = []
             picked = []
             pickedTileIDs = []
+            typedAnswer = ""
             solved = false
             showHint = false
+            answerFocused = false
             return
         }
         if let saved = savedStates[index] {
             tiles = saved.tiles
             picked = saved.picked
             pickedTileIDs = saved.pickedTileIDs
+            typedAnswer = saved.typedAnswer
             solved = saved.solved
             showHint = saved.showHint
+            focusTypingInputIfNeeded()
             return
         }
         picked = []
         pickedTileIDs = []
+        typedAnswer = ""
         solved = false
         showHint = false
         let chars = target
         guard !chars.isEmpty else {
             tiles = []
+            answerFocused = false
             return
         }
         var items: [GrammarSpellTile] = chars.enumerated().map { GrammarSpellTile(id: "t\($0.offset)", ch: $0.element) }
@@ -513,6 +681,15 @@ struct GrammarSpellingView: View {
             items.append(GrammarSpellTile(id: "x\(i)", ch: ch))
         }
         tiles = items.shuffled()
+        focusTypingInputIfNeeded()
+    }
+
+    private func focusTypingInputIfNeeded() {
+        guard inputMode == .typing, !solved else {
+            answerFocused = false
+            return
+        }
+        DispatchQueue.main.async { answerFocused = true }
     }
 
     private func saveCurrent() {
@@ -521,9 +698,39 @@ struct GrammarSpellingView: View {
             tiles: tiles,
             picked: picked,
             pickedTileIDs: pickedTileIDs,
+            typedAnswer: typedAnswer,
             solved: solved,
             showHint: showHint
         )
+    }
+
+    private func submitTypedAnswer() {
+        guard !solved, current != nil else { return }
+        let chars = target
+        guard !chars.isEmpty else { return }
+        let answer = typedAnswer.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !answer.isEmpty else { return }
+        let expected = spellingForm.normalizedAnswer(chars.joined())
+        if spellingForm.normalizedAnswer(answer) == expected {
+            answerFocused = false
+            withAnimation(motionAllowed ? MotionSpec.selection : nil) {
+                solved = true
+                correctCount += 1
+            }
+            ToolHaptic.success()
+        } else {
+            wrongCount += 1
+            ToolHaptic.warning()
+            if motionAllowed {
+                withAnimation(MotionSpec.quick) { typedWrong = true }
+                withAnimation(.linear(duration: 0.28)) { typedShakeCount += 1 }
+            } else {
+                typedWrong = true
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                typedWrong = false
+            }
+        }
     }
 
     private func handleTap(_ tile: GrammarSpellTile) {

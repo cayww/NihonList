@@ -48,25 +48,44 @@ enum SpellingForm: String, CaseIterable, Identifiable {
         }
     }
 
-    func targetText(for word: VocabWord) -> String {
+    func targetText(kana: String, japanese: String) -> String {
         switch self {
         case .kana:
-            return word.k
+            return kana
         case .japanese:
-            return word.w.isEmpty ? word.k : word.w
+            return japanese.isEmpty ? kana : japanese
         }
     }
 
-    func targetCharacters(for word: VocabWord) -> [String] {
-        targetText(for: word).filter { !$0.isWhitespace }.map { String($0) }
+    func targetText(for word: VocabWord) -> String {
+        targetText(kana: word.k, japanese: word.w)
     }
 
-    /// 打字输入归一化：全半角统一、去空白、片假名转平假名，并把波浪线/全角波浪号统一为词库使用的「〜」。
+    func targetCharacters(from text: String) -> [String] {
+        text.filter { !$0.isWhitespace }.map { String($0) }
+    }
+
+    func targetCharacters(for word: VocabWord) -> [String] {
+        targetCharacters(from: targetText(for: word))
+    }
+
+    func targetCharacters(kana: String, japanese: String) -> [String] {
+        targetCharacters(from: targetText(kana: kana, japanese: japanese))
+    }
+
+    /// 打字输入归一化：全半角统一、去空白、片假名转平假名、忽略大小写；
+    /// 同时把「〜 / ∼ / ~ / ～」「_」等占位符以及弯引号统一，避免用户被词库排版符号卡住。
     func normalizedAnswer(_ text: String) -> String {
         let compact = String(text.precomposedStringWithCompatibilityMapping.filter { !$0.isWhitespace })
         return Self.toHiragana(compact)
-            .replacingOccurrences(of: "~", with: "〜")
-            .replacingOccurrences(of: "～", with: "〜")
+            .lowercased()
+            .replacingOccurrences(of: "~", with: "")
+            .replacingOccurrences(of: "～", with: "")
+            .replacingOccurrences(of: "∼", with: "")
+            .replacingOccurrences(of: "〜", with: "")
+            .replacingOccurrences(of: "_", with: "")
+            .replacingOccurrences(of: "“", with: "\"")
+            .replacingOccurrences(of: "”", with: "\"")
     }
 
     private static func toHiragana(_ text: String) -> String {
@@ -374,44 +393,46 @@ struct SpellingView: View {
 
     private func typingInputArea(chars: [String]) -> some View {
         VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                TextField(typingPlaceholder, text: $typedAnswer)
-                    .font(.system(size: 24, weight: .medium))
-                    .multilineTextAlignment(.center)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled(true)
-                    .submitLabel(.done)
-                    .focused($answerFocused)
-                    .disabled(solved)
-                    .onSubmit { submitTypedAnswer() }
-                if solved {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundColor(.doneGreen)
-                } else {
-                    Button("检查") {
-                        submitTypedAnswer()
+            TextField(typingPlaceholder, text: $typedAnswer)
+                .font(.system(size: 24, weight: .medium))
+                .multilineTextAlignment(.center)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled(true)
+                .submitLabel(.done)
+                .focused($answerFocused)
+                .disabled(solved)
+                .onSubmit { submitTypedAnswer() }
+                .frame(maxWidth: .infinity, minHeight: 56)
+                .padding(.horizontal, 64)
+                .background(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color.softFill)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(
+                            solved ? Color.doneGreen.opacity(0.7) : (typedWrong ? Color.red.opacity(0.75) : Color.clear),
+                            lineWidth: 1.5
+                        )
+                )
+                .overlay(alignment: .trailing) {
+                    if solved {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundColor(.doneGreen)
+                            .padding(.trailing, 14)
+                    } else {
+                        Button("检查") {
+                            submitTypedAnswer()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.accentFill)
+                        .disabled(typedAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .padding(.trailing, 8)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.accentFill)
-                    .disabled(typedAnswer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-            }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 56)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.softFill)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(
-                        solved ? Color.doneGreen.opacity(0.7) : (typedWrong ? Color.red.opacity(0.75) : Color.clear),
-                        lineWidth: 1.5
-                    )
-            )
-            .modifier(ShakeEffect(animatableData: typedShakeCount))
-            .padding(.horizontal, 16)
+                .modifier(ShakeEffect(animatableData: typedShakeCount))
+                .padding(.horizontal, 16)
 
             Text("\(spellingForm.title) · 共 \(chars.count) 个字符")
                 .font(.system(size: 13))

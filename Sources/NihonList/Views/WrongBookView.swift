@@ -6,8 +6,11 @@ struct WrongBookView: View {
     let kind: WrongBookKind
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appAnimationsEnabled) private var appAnimationsEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var query = ""
     @State private var settledQuery = ""
+    @State private var expandedGroupIDs: Set<String> = []
 
     @State private var cachedEntries: [WrongBookCachedEntry] = []
     @State private var groups: [WrongBookGroup] = []
@@ -33,26 +36,37 @@ struct WrongBookView: View {
                         } else {
                             List {
                                 ForEach(groups) { group in
+                                    let isExpanded = expandedGroupIDs.contains(group.id)
                                     Section {
-                                        WrongBookGroupHeader(group: group)
-                                            .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
-                                            .listRowSeparator(.hidden)
-                                        ForEach(group.entries) { entry in
-                                            NavigationLink {
-                                                WrongBookDetailView(entry: entry, kind: kind)
-                                            } label: {
-                                                WrongBookRow(entry: entry)
-                                            }
-                                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                                Button(role: .destructive) {
-                                                    switch kind {
-                                                    case .favorite:
-                                                        store.toggleFavorite(entry)
-                                                    case .wrong:
-                                                        store.removeWrongBookKeepingFavorite(id: entry.id)
-                                                    }
+                                        Button {
+                                            toggleGroup(group.id)
+                                        } label: {
+                                            WrongBookGroupHeader(group: group, isExpanded: isExpanded)
+                                                .contentShape(Rectangle())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
+                                        .listRowSeparator(.hidden)
+                                        .accessibilityLabel("\(group.title)，\(group.entries.count) 题")
+                                        .accessibilityHint(isExpanded ? "收起题目" : "展开题目")
+                                        if isExpanded {
+                                            ForEach(group.entries) { entry in
+                                                NavigationLink {
+                                                    WrongBookDetailView(entry: entry, kind: kind)
                                                 } label: {
-                                                    Label(kind == .favorite ? "取消收藏" : "移出错题本", systemImage: "trash")
+                                                    WrongBookRow(entry: entry)
+                                                }
+                                                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                                                    Button(role: .destructive) {
+                                                        switch kind {
+                                                        case .favorite:
+                                                            store.toggleFavorite(entry)
+                                                        case .wrong:
+                                                            store.removeWrongBookKeepingFavorite(id: entry.id)
+                                                        }
+                                                    } label: {
+                                                        Label(kind == .favorite ? "取消收藏" : "移出错题本", systemImage: "trash")
+                                                    }
                                                 }
                                             }
                                         }
@@ -144,6 +158,20 @@ struct WrongBookView: View {
         .listStyle(.insetGrouped)
     }
 
+    private var motionAllowed: Bool { appAnimationsEnabled && !reduceMotion }
+
+    private func toggleGroup(_ id: String) {
+        let willExpand = !expandedGroupIDs.contains(id)
+        withAnimation(motionAllowed ? MotionSpec.state : nil) {
+            if willExpand {
+                expandedGroupIDs.insert(id)
+            } else {
+                expandedGroupIDs.remove(id)
+            }
+        }
+        ToolHaptic.tap()
+    }
+
     /// 读取条目并预计算每条搜索文本，只在错题 / 收藏数据变化时执行。
     private func reloadEntries() {
         let entries = store.wrongBookEntries(kind: kind)
@@ -233,6 +261,7 @@ private struct WrongBookGroup: Identifiable {
 
 private struct WrongBookGroupHeader: View {
     let group: WrongBookGroup
+    let isExpanded: Bool
 
     var body: some View {
         HStack(spacing: 6) {
@@ -249,6 +278,10 @@ private struct WrongBookGroupHeader: View {
             Text("\(group.entries.count) 题")
                 .font(.system(size: 12))
                 .foregroundColor(.secondary)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(.secondary)
+                .rotationEffect(.degrees(isExpanded ? 90 : 0))
         }
         .textCase(nil)
     }
