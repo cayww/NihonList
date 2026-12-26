@@ -208,7 +208,7 @@ struct ExamDetailView: View {
                     unanswered: max(0, (loader.paper?.totalQuestions ?? 0) - examAnswers.count),
                     onExpire: { finishExam(remaining: 0) },
                     onSubmit: { remaining in finishExam(remaining: remaining) },
-                    onRestart: { startExam() },
+                    onRestart: { startExam(paused: true) },
                     isPaused: audioPauseBinding,
                     timer: examTimer
                 )
@@ -822,13 +822,13 @@ struct ExamDetailView: View {
         return "\(m) 分钟"
     }
 
-    private func startExam() {
+    private func startExam(paused: Bool = false) {
         examAnswers = [:]
         examInitialRemaining = max(1, Int(examDurationSeconds))
         examTimer.remaining = examInitialRemaining
         examRunID = UUID()
         examTimeUp = false
-        examPaused = false
+        examPaused = paused
         examWasPlaying = false
         examResult = nil
         reviewFilter = .all
@@ -2531,7 +2531,7 @@ private struct ExamCountdownView: View {
             } label: {
                 Image(systemName: "arrow.counterclockwise")
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.secondary)
+                    .foregroundColor(.primary)
                     .frame(width: 30, height: 30)
                     .background(Circle().fill(Color.softFill))
             }
@@ -2551,7 +2551,7 @@ private struct ExamCountdownView: View {
             Button("重新开始", role: .destructive) { onRestart() }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("将清空已作答题目并重新开始计时。")
+            Text("将清空已作答题目并重置计时，重新开始后先处于暂停状态。")
         }
         .onAppear {
             timer.remaining = remaining
