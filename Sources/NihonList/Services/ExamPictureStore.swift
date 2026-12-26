@@ -6,7 +6,9 @@ import CryptoKit
 /// 真题试卷配图缓存。
 /// 通过 App 内置的 `exam_picture_map.json`（归一化 imageId 的 SHA256 → R2 相对路径）定位配图，
 /// 命中后下载并缓存到 `Application Support/NihonList/exam-pictures`，供离线查看。
-final class ExamPictureStore: ObservableObject, @unchecked Sendable {
+/// `@Published` 统计与内存缓存只在主 actor 更新；磁盘 / 网络 I/O 放在 nonisolated 辅助方法中。
+@MainActor
+final class ExamPictureStore: ObservableObject {
     static let shared = ExamPictureStore()
 
     @Published private(set) var cachedCount = 0
@@ -66,9 +68,17 @@ final class ExamPictureStore: ObservableObject, @unchecked Sendable {
         if let cached = memory.object(forKey: key) { return cached }
 
         let dest = cacheRoot.appendingPathComponent((relative as NSString).lastPathComponent)
-        if let data = try? Data(contentsOf: dest), let img = UIImage(data: data) {
-            memory.setObject(img, forKey: key)
-            return img
+        guard let data = await Self.loadImageData(url: url, dest: dest, session: session),
+              let img = UIImage(data: data) else { return nil }
+        memory.setObject(img, forKey: key)
+        refreshStats()
+        return img
+    }
+
+    /// 磁盘缓存读取、R2 下载与写盘都放到非主 actor 执行，避免阻塞主线程；只返回校验过的图片数据。
+    private nonisolated static func loadImageData(url: URL, dest: URL, session: URLSession) async -> Data? {
+        if let data = try? Data(contentsOf: dest), isImageData(data) {
+            return data
         }
 
         var request = URLRequest(url: url)
@@ -76,11 +86,9 @@ final class ExamPictureStore: ObservableObject, @unchecked Sendable {
         do {
             let (data, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                  Self.isImageData(data), let img = UIImage(data: data) else { return nil }
+                  isImageData(data) else { return nil }
             try? data.write(to: dest, options: .atomic)
-            memory.setObject(img, forKey: key)
-            DispatchQueue.main.async { [weak self] in self?.refreshStats() }
-            return img
+            return data
         } catch {
             return nil
         }
@@ -105,8 +113,8 @@ final class ExamPictureStore: ObservableObject, @unchecked Sendable {
             count += 1
             total += Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
         }
-        cachedCount = count
-        cachedBytes = total
+        if cachedCount != count { cachedCount = count }
+        if cachedBytes != total { cachedBytes = total }
     }
 
     func clearCache() {
@@ -117,7 +125,7 @@ final class ExamPictureStore: ObservableObject, @unchecked Sendable {
         refreshStats()
     }
 
-    private static func isImageData(_ data: Data) -> Bool {
+    private nonisolated static func isImageData(_ data: Data) -> Bool {
         let p = Data(data.prefix(8))
         return p.starts(with: Data([0xFF, 0xD8, 0xFF]))                    // JPEG
             || p.starts(with: Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])) // PNG

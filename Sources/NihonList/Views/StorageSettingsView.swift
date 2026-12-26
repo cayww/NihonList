@@ -499,7 +499,7 @@ struct StorageSettingsView: View {
     }
 
     /// 设置首页摘要用：本机已下载资源总占用。
-    static var totalCachedText: String {
+    @MainActor static var totalCachedText: String {
         let total = AudioCache.shared.cachedBytes + ExampleAudioCache.shared.cachedBytes
             + ExamPaperCache.shared.cachedBytes + ExamAudioCache.shared.cachedBytes
             + ExamClipCache.shared.cachedBytes + ExamPictureStore.shared.cachedBytes

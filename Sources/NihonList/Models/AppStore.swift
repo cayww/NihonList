@@ -10,8 +10,9 @@ private let appStoreLogger = Logger(
 
 typealias AppInitialLoadCompletion = @MainActor (PersistedState?, SQLiteDatabase?) async -> Void
 
-/// 以引用类型承载启动完成回调，避免闭包参数被后台任务逃逸捕获时的 non-escaping 限制。
-final class AppInitialLoadCompletionBox: @unchecked Sendable {
+/// 以主 actor 引用类型承载启动完成回调，避免闭包参数被后台任务逃逸捕获时的 non-escaping 限制。
+@MainActor
+final class AppInitialLoadCompletionBox {
     let call: AppInitialLoadCompletion
 
     init(_ call: @escaping AppInitialLoadCompletion) {

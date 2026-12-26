@@ -442,13 +442,14 @@ struct StudyDayRecord: Codable, Equatable {
     var grammarLearned: Int? = nil
     var grammarReviewed: Int? = nil
     /// 当日打卡是否成功：当天该模式的全部任务（新学 + 当天所有复习）都完成才为 true。
-    /// 只要当天产生过学习或测试记录就会先置为 false；nil 表示旧版记录，统计时回退到按学习量判断。
+    /// 只要当天产生过学习或测试记录就会先置为 false；nil 表示缺少该模块的打卡信息（按未打卡处理）。
     var wordCheckedIn: Bool? = nil
     var grammarCheckedIn: Bool? = nil
-    /// 当日打卡成功对应的计划键（可能一天内先后打卡多个计划，因此用数组）；旧数据为空。
+    /// 当日打卡成功对应的计划键（可能一天内先后打卡多个计划，因此用数组）；nil 表示尚未记录。
     var wordCheckedPlanKeys: [String]? = nil
     var grammarCheckedPlanKeys: [String]? = nil
     /// 当日整体计划是否全部完成：当天计划内的单词 / 语法模块都完成才为 true；真题不计入。
+    /// nil 表示缺少整体打卡信息（按未完成处理）。
     var planCheckedIn: Bool? = nil
 
     /// 任意学习 / 测试活动（不代表当天已打卡）。

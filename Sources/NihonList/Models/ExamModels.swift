@@ -836,6 +836,8 @@ final class ExamProgressStore: ObservableObject {
     private let persistenceQueue = DispatchQueue(label: "com.cay.nihonlist.examprogress", qos: .utility)
     private var initialLoadTask: Task<Void, Never>?
     private var pendingPersistence: [(action: String, work: (SQLiteDatabase) -> Bool)] = []
+    /// 首次加载完成前发生的作答变更：读取完成后按顺序重放到后台读出的结果上，避免覆盖早期修改。
+    private var pendingMemoryMutations: [(inout [String: [String: Int]]) -> Void] = []
 
     private init() {
         // 初始化器保持轻量：目录创建、SQLite 打开与作答读取都放到后台读取任务。
@@ -850,7 +852,12 @@ final class ExamProgressStore: ObservableObject {
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.database = database
-                self.answers = loadedAnswers
+                var merged = loadedAnswers
+                for mutation in self.pendingMemoryMutations {
+                    mutation(&merged)
+                }
+                self.pendingMemoryMutations.removeAll()
+                self.answers = merged
                 self.flushPendingPersistence()
             }
         }
@@ -878,7 +885,10 @@ final class ExamProgressStore: ObservableObject {
     func setAnswer(examID: String, questionID: String, option: Int) {
         guard answers[examID]?[questionID] != option else { return }
         answers[examID, default: [:]][questionID] = option
-        enqueuePersistence("保存单题作答") { db in
+        enqueuePersistence(
+            "保存单题作答",
+            applyToMemory: { $0[examID, default: [:]][questionID] = option }
+        ) { db in
             db.saveExamAnswer(examID: examID, questionID: questionID, option: option)
         }
     }
@@ -886,14 +896,14 @@ final class ExamProgressStore: ObservableObject {
     func reset(examID: String) {
         guard answers[examID] != nil else { return }
         answers[examID] = nil
-        enqueuePersistence("清空试卷作答") { db in
+        enqueuePersistence("清空试卷作答", applyToMemory: { $0[examID] = nil }) { db in
             db.deleteExamAnswers(examID: examID)
         }
     }
 
     func resetAll() {
         answers = [:]
-        enqueuePersistence("清空全部练习作答") { db in
+        enqueuePersistence("清空全部练习作答", applyToMemory: { $0 = [:] }) { db in
             db.deleteAllExamAnswers()
         }
     }
@@ -902,13 +912,18 @@ final class ExamProgressStore: ObservableObject {
     func replaceAll(_ newAnswers: [String: [String: Int]]) {
         guard answers != newAnswers else { return }
         answers = newAnswers
-        enqueuePersistence("替换全部练习作答") { db in
+        enqueuePersistence("替换全部练习作答", applyToMemory: { $0 = newAnswers }) { db in
             db.saveExamAnswers(newAnswers)
         }
     }
 
-    private func enqueuePersistence(_ action: String, _ work: @escaping (SQLiteDatabase) -> Bool) {
+    private func enqueuePersistence(
+        _ action: String,
+        applyToMemory: @escaping (inout [String: [String: Int]]) -> Void,
+        _ work: @escaping (SQLiteDatabase) -> Bool
+    ) {
         guard let database else {
+            pendingMemoryMutations.append(applyToMemory)
             pendingPersistence.append((action, work))
             return
         }
