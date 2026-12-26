@@ -838,26 +838,15 @@ final class ExamProgressStore: ObservableObject {
     private var pendingPersistence: [(action: String, work: (SQLiteDatabase) -> Bool)] = []
 
     private init() {
-        // 初始化器保持轻量：目录创建、SQLite 打开与历史迁移都放到后台读取任务。
+        // 初始化器保持轻量：目录创建、SQLite 打开与作答读取都放到后台读取任务。
         let fm = FileManager.default
         let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? fm.temporaryDirectory
         let dir = support.appendingPathComponent("NihonList", isDirectory: true)
-        let legacyURL = dir.appendingPathComponent("exam-answers.json")
 
         let loadTask = Task.detached(priority: .utility) { [weak self] in
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
             let database = SQLiteDatabase(url: dir.appendingPathComponent("state.sqlite"))
-            var loaded = database.loadExamAnswers()
-            // 旧版本把练习作答存在 JSON 文件里；升级后若数据库为空则迁移一次，避免丢失历史作答。
-            if loaded.isEmpty,
-               let data = try? Data(contentsOf: legacyURL),
-               let legacy = try? JSONDecoder().decode([String: [String: Int]].self, from: data),
-               !legacy.isEmpty,
-               database.saveExamAnswers(legacy) {
-                loaded = legacy
-                try? FileManager.default.removeItem(at: legacyURL)
-            }
-            let loadedAnswers = loaded
+            let loadedAnswers = database.loadExamAnswers()
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.database = database
