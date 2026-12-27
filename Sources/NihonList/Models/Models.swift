@@ -485,8 +485,6 @@ struct UserNote: Codable, Hashable {
     var inkData: Data? = nil
     /// 自定义笔记标题；旧笔记与关联合并笔记为 nil。
     var title: String? = nil
-    /// 自定义笔记标签（不带 #）；旧数据为 nil。
-    var tags: [String]? = nil
     /// 自定义笔记是否置顶；nil / false 表示未置顶。
     var isPinned: Bool? = nil
     /// 自定义笔记分组（单层文件夹）；nil 表示未分组。
@@ -496,17 +494,132 @@ struct UserNote: Codable, Hashable {
 
     var hasInk: Bool { !(inkData ?? Data()).isEmpty }
 
-    /// 列表与搜索展示用标题：优先自定义标题，其次正文第一行，最后回退为「未命名笔记」。
+    /// 列表与搜索展示用标题：优先自定义标题，其次正文第一行去掉 Markdown 标记后的纯文本，最后回退为「未命名笔记」。
     var displayTitle: String {
         let cleanTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !cleanTitle.isEmpty { return cleanTitle }
-        let firstLine = content
-            .split(whereSeparator: \.isNewline)
-            .map(String.init)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .first { !$0.isEmpty } ?? ""
-        guard !firstLine.isEmpty else { return "未命名笔记" }
-        return String(firstLine.prefix(30))
+        return Self.derivedTitle(from: content)
+    }
+
+    /// 从 Markdown 正文派生纯文本标题：剥掉标题井号、引用、列表、任务框与行内标记，再截取前 30 个字符。
+    static func derivedTitle(from content: String, fallback: String = "未命名笔记") -> String {
+        for rawLine in normalizedLines(content) {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let stripped = stripBlockMarkdown(trimmed)
+            guard !stripped.isEmpty else { continue }
+            let plain = inlinePlainText(stripped).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !plain.isEmpty else { continue }
+            return String(plain.prefix(30))
+        }
+        return fallback
+    }
+
+    /// 列表摘要用的 Markdown 纯文本：去掉块级标记与行内标记，保留可读内容。
+    static func plainText(from content: String, limit: Int? = nil) -> String {
+        var lines: [String] = []
+        for rawLine in normalizedLines(content) {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let stripped = stripBlockMarkdown(trimmed)
+            guard !stripped.isEmpty else { continue }
+            let plain = inlinePlainText(stripped).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !plain.isEmpty { lines.append(plain) }
+        }
+        var joined = lines.joined(separator: " ")
+        if let limit, limit > 0, joined.count > limit {
+            joined = String(joined.prefix(limit)) + "…"
+        }
+        return joined
+    }
+
+    private static func normalizedLines(_ content: String) -> [String] {
+        content
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+            .components(separatedBy: "\n")
+    }
+
+    /// 剥掉单行开头可重复出现的块级 Markdown 标记（标题 / 引用 / 列表 / 任务框 / 分隔线 / 代码围栏）。
+    private static func stripBlockMarkdown(_ original: String) -> String {
+        var current = original.trimmingCharacters(in: .whitespacesAndNewlines)
+        var didStrip = true
+        while didStrip {
+            didStrip = false
+            guard !current.isEmpty else { return "" }
+
+            let compact = current.replacingOccurrences(of: " ", with: "")
+            if compact.count >= 3,
+               let first = compact.first,
+               "-*_".contains(first),
+               Set(compact).count == 1 {
+                return ""
+            }
+            if current.hasPrefix("```") { return "" }
+
+            // 标题：1...6 个 #；去掉可选的闭合 # 串。
+            let hashes = current.prefix(while: { $0 == "#" }).count
+            if (1...6).contains(hashes) {
+                var rest = String(current.dropFirst(hashes)).trimmingCharacters(in: .whitespaces)
+                let trailingHashes = rest.reversed().prefix(while: { $0 == "#" }).count
+                if trailingHashes > 0, trailingHashes < rest.count {
+                    let beforeIndex = rest.index(rest.endIndex, offsetBy: -trailingHashes)
+                    let before = rest[rest.index(before: beforeIndex)]
+                    if before == " " || before == "\t" {
+                        rest = String(rest[..<beforeIndex]).trimmingCharacters(in: .whitespaces)
+                    }
+                }
+                if rest.isEmpty { return "" }
+                current = rest
+                didStrip = true
+                continue
+            }
+
+            if current.hasPrefix(">") {
+                current = String(current.dropFirst()).trimmingCharacters(in: .whitespaces)
+                didStrip = true
+                continue
+            }
+
+            if let first = current.first, "-*+".contains(first) {
+                let after = current.dropFirst()
+                if after.first == " " || after.first == "\t" {
+                    current = after.trimmingCharacters(in: .whitespaces)
+                    didStrip = true
+                    continue
+                }
+            }
+
+            let digits = current.prefix(while: { $0.isNumber })
+            if !digits.isEmpty, digits.count <= 3 {
+                let afterDigits = current.dropFirst(digits.count)
+                if let marker = afterDigits.first, marker == "." || marker == ")",
+                   afterDigits.dropFirst().first == " " {
+                    current = afterDigits.dropFirst().trimmingCharacters(in: .whitespaces)
+                    didStrip = true
+                    continue
+                }
+            }
+
+            for prefix in ["[ ] ", "[x] ", "[X] "] where current.hasPrefix(prefix) {
+                current = String(current.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
+                didStrip = true
+                break
+            }
+        }
+        return current
+    }
+
+    private static func inlinePlainText(_ text: String) -> String {
+        guard let attributed = try? AttributedString(
+            markdown: text,
+            options: AttributedString.MarkdownParsingOptions(
+                interpretedSyntax: .inlineOnlyPreservingWhitespace
+            )
+        ) else {
+            return text
+        }
+        return String(attributed.characters)
     }
 }
 

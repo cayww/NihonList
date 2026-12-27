@@ -13,6 +13,7 @@ struct StudySearchView: View {
     @State private var settledQuery = ""
     @State private var results = StudySearchResults()
     @State private var target: SearchTarget?
+    @State private var noteTarget: NoteEditorTarget?
     @State private var searchTask: Task<Void, Never>?
     @State private var filter: ResultFilter = .all
 
@@ -42,7 +43,6 @@ struct StudySearchView: View {
         case word(VocabWord)
         case grammar(GrammarPoint)
         case entry(WrongBookEntry)
-        case note(String)
         case exam(ExamQuestionHit)
 
         var id: String {
@@ -50,10 +50,14 @@ struct StudySearchView: View {
             case .word(let w): return "word:\(w.id)"
             case .grammar(let g): return "grammar:\(g.id)"
             case .entry(let e): return "entry:\(e.id)"
-            case .note(let k): return "note:\(k)"
             case .exam(let h): return "exam:\(h.id)"
             }
         }
+    }
+
+    private struct NoteEditorTarget: Identifiable {
+        let key: String
+        var id: String { key }
     }
 
     private var tokens: [String] { SearchIndex.tokens(from: settledQuery) }
@@ -99,6 +103,9 @@ struct StudySearchView: View {
             }
             .adaptiveFullScreen(item: $target) { item in
                 destination(for: item)
+            }
+            .fullScreenCover(item: $noteTarget) { item in
+                noteDestination(for: item.key)
             }
         }
         .presentationDragIndicator(.visible)
@@ -239,7 +246,7 @@ struct StudySearchView: View {
                 hintLine("book", .blue, "完整单词库与语法库：搜单词、假名、释义、句型与语法说明")
                 hintLine("character.book.closed", .orange, "生词本 \(store.starredWords().count) 个词 · 语法本 \(store.starredGrammarCount()) 条语法会优先展示并标记来源")
                 hintLine("bookmark.fill", .red, "错题本与收藏本 \(store.wrongBookEntries().count) 道题：题干、原文、选项、答案、解析都会命中")
-                hintLine("note.text", .purple, "笔记本 \(store.allNotes().count) 篇：打字内容、标题、标签与所属题目上下文")
+                hintLine("note.text", .purple, "笔记本 \(store.allNotes().count) 篇：打字内容、标题与所属题目上下文")
                 if let index = searchStore.examIndex {
                     hintLine("doc.text", .blue, "含本机已缓存试卷题目 \(index.questions.count) 道及其答案、解析")
                 } else {
@@ -410,7 +417,7 @@ struct StudySearchView: View {
 
     private func noteRow(_ hit: StudyNoteHit) -> some View {
         Button {
-            target = .note(hit.key)
+            noteTarget = NoteEditorTarget(key: hit.key)
         } label: {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
@@ -499,24 +506,27 @@ struct StudySearchView: View {
                     }
             }
             .presentationDragIndicator(.visible)
-        case .note(let key):
-            let info = StudySearchEngine.noteInfo(for: key, store: store)
-            let savedNote = store.state.notes?[key]
-            NoteEditorView(
-                noteKey: key,
-                title: info.title.isEmpty ? "笔记" : info.title,
-                subtitle: info.subtitle.isEmpty ? nil : info.subtitle,
-                initialText: store.note(for: key),
-                initialInkData: store.noteInk(for: key),
-                initialTitle: savedNote?.title ?? "",
-                initialTags: savedNote?.tags ?? [],
-                initialPinned: savedNote?.isPinned == true,
-                initialFolder: savedNote?.folder ?? "",
-                initialPaperStyle: savedNote?.paperStyle ?? .blank
-            )
         case .exam(let hit):
             StudyExamQuestionSheet(hit: hit)
         }
+    }
+
+    /// 笔记编辑页在手机端也始终全屏呈现，避免手写下滑手势与 sheet 下拉关闭冲突。
+    @ViewBuilder
+    private func noteDestination(for key: String) -> some View {
+        let info = StudySearchEngine.noteInfo(for: key, store: store)
+        let savedNote = store.state.notes?[key]
+        NoteEditorView(
+            noteKey: key,
+            title: info.title.isEmpty ? "笔记" : info.title,
+            subtitle: info.subtitle.isEmpty ? nil : info.subtitle,
+            initialText: store.note(for: key),
+            initialInkData: store.noteInk(for: key),
+            initialTitle: savedNote?.title ?? "",
+            initialPinned: savedNote?.isPinned == true,
+            initialFolder: savedNote?.folder ?? "",
+            initialPaperStyle: savedNote?.paperStyle ?? .blank
+        )
     }
 }
 
@@ -781,8 +791,6 @@ enum StudySearchEngine {
             if !content.isEmpty { fields.append(content) }
             if !info.title.isEmpty { fields.append(info.title) }
             if !info.subtitle.isEmpty { fields.append(info.subtitle) }
-            let tags = entry.note.tags ?? []
-            if !tags.isEmpty { fields.append(tags.joined(separator: " ")) }
             if !entry.folder.isEmpty { fields.append(entry.folder) }
             fields.append(info.kind)
             if entry.note.hasInk { fields.append("手写") }
@@ -912,8 +920,6 @@ enum StudySearchEngine {
             var parts: [String] = []
             let folder = (note?.folder ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             if !folder.isEmpty { parts.append("分组：\(folder)") }
-            let tags = (note?.tags ?? []).map { "#\($0)" }.joined(separator: " ")
-            if !tags.isEmpty { parts.append(tags) }
             return ("自定义", note?.displayTitle ?? "未命名笔记", parts.joined(separator: " · "))
         }
         let parts = key.split(separator: ":", maxSplits: 1).map(String.init)

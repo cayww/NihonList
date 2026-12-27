@@ -33,6 +33,21 @@ struct ExamStudyView: View {
 
     private var isWide: Bool { horizontalSizeClass == .regular }
 
+    /// 笔记列表在手机端也全屏呈现，避免内部推入的手写编辑页与 sheet 下拉手势冲突。
+    private var sheetBindingWithoutNotes: Binding<ExamSheet?> {
+        Binding(
+            get: { sheetItem == .notes ? nil : sheetItem },
+            set: { sheetItem = $0 }
+        )
+    }
+
+    private var notesFullScreenBinding: Binding<ExamSheet?> {
+        Binding(
+            get: { sheetItem == .notes ? sheetItem : nil },
+            set: { sheetItem = $0 }
+        )
+    }
+
     private var exams: [ExamIndexEntry] {
         let list = ExamStore.shared.exams(level: selectedLevel)
         return sortNewestFirst ? list : Array(list.reversed())
@@ -56,7 +71,10 @@ struct ExamStudyView: View {
             }
         }
         .background(AppBackground())
-        .adaptiveFullScreen(item: $sheetItem) { sheet in
+        .adaptiveFullScreen(item: sheetBindingWithoutNotes) { sheet in
+            sheetContent(for: sheet)
+        }
+        .fullScreenCover(item: notesFullScreenBinding) { sheet in
             sheetContent(for: sheet)
         }
     }

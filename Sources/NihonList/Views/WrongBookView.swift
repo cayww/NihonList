@@ -450,7 +450,7 @@ struct WrongBookDetailView: View {
         .task(id: entry.id) {
             noteContextLoader.prepare(noteKey: entry.id, store: store)
         }
-        .adaptiveFullScreen(isPresented: $showNote) {
+        .fullScreenCover(isPresented: $showNote) {
             NoteEditorView(
                 noteKey: noteKey,
                 title: entry.questionNumber.map { "第 \($0) 题 · \(entry.examTitle ?? "真题题目")" } ?? (entry.examTitle ?? "真题题目"),

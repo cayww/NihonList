@@ -82,7 +82,7 @@ struct StudyView: View {
         .adaptiveFullScreen(isPresented: $showStats) { StatsView(initialScope: .words) }
         .adaptiveFullScreen(isPresented: $showQuiz) { QuizView() }
         .adaptiveFullScreen(isPresented: $showWordbook) { WordbookView() }
-        .adaptiveFullScreen(isPresented: $showNotes) { NotesListView(scope: .word) }
+        .fullScreenCover(isPresented: $showNotes) { NotesListView(scope: .word) }
         .sheet(isPresented: $showPlanCenter) {
             PlanCenterView(subject: .words)
         }

@@ -173,7 +173,7 @@ struct GrammarPlanStudyView: View {
         .adaptiveFullScreen(isPresented: $showGrammarBook) {
             GrammarBookView()
         }
-        .adaptiveFullScreen(isPresented: $showNotes) {
+        .fullScreenCover(isPresented: $showNotes) {
             NotesListView(scope: .grammar)
         }
         .sheet(isPresented: $showPlanCenter) {

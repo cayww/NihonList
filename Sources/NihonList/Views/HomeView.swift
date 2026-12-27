@@ -66,6 +66,12 @@ struct HomeView: View {
         case kana
         case sentence
 
+        /// 笔记本内含可推入的手写编辑页，手机端也全屏呈现，避免手写下滑与 sheet 下拉关闭冲突。
+        var alwaysFullScreen: Bool {
+            if case .notes = self { return true }
+            return false
+        }
+
         /// 学习本与工具箱内容信息量较大，iPad 上改为全屏页面，避免默认 form sheet 过小。
         var usesFullScreenOnPad: Bool {
             switch self {
@@ -205,12 +211,13 @@ struct HomeView: View {
         }
     }
 
-    /// iPad（regular 宽度）上把学习本 / 工具箱内容交给全屏页面；设置与计划中心仍保留表单弹窗。
+    /// 笔记本始终全屏；iPad（regular 宽度）上其余学习本 / 工具箱内容也交给全屏页面；
+    /// 设置与计划中心仍保留表单弹窗。
     private var sheetBinding: Binding<HomeSheet?> {
         Binding(
             get: {
                 guard let sheetItem else { return nil }
-                return horizontalSizeClass == .regular && sheetItem.usesFullScreenOnPad ? nil : sheetItem
+                return presentsFullScreen(sheetItem) ? nil : sheetItem
             },
             set: { sheetItem = $0 }
         )
@@ -220,10 +227,14 @@ struct HomeView: View {
         Binding(
             get: {
                 guard let sheetItem else { return nil }
-                return horizontalSizeClass == .regular && sheetItem.usesFullScreenOnPad ? sheetItem : nil
+                return presentsFullScreen(sheetItem) ? sheetItem : nil
             },
             set: { sheetItem = $0 }
         )
+    }
+
+    private func presentsFullScreen(_ item: HomeSheet) -> Bool {
+        item.alwaysFullScreen || (horizontalSizeClass == .regular && item.usesFullScreenOnPad)
     }
 
     // MARK: - Header

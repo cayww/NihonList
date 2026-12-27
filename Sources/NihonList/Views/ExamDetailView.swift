@@ -2041,7 +2041,7 @@ private struct ExamQuestionCard: View {
         .onChange(of: selected) { _, _ in
             analysisExpanded = false
         }
-        .adaptiveFullScreen(isPresented: $showNote) {
+        .fullScreenCover(isPresented: $showNote) {
             NoteEditorView(
                 noteKey: entryID,
                 title: "第 \(question.number) 题 · \(exam.title)",
