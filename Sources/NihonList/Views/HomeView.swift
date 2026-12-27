@@ -614,10 +614,7 @@ struct HomeView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 }
-                // 始终保留同一个弹性间隔：自然布局下为 0，填满一屏时把主按钮推到底部，
-                // 同时保证自然高度与填满模式的最小高度一致。
-                Spacer(minLength: 0)
-                callToAction(plan)
+                heroActionArea(plan, expands: expands)
             } else if let notice = plan.deferredNotice {
                 GrowingProgressBar(
                     fraction: plan.todayCheckedIn ? 1 : 0,
@@ -655,6 +652,22 @@ struct HomeView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(maxHeight: expands ? .infinity : nil, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.card))
+    }
+
+    /// 填满主卡剩余空间，用柔和底色承托操作区，并把主按钮放在区域中央，避免按钮孤零零贴在卡片底部。
+    @ViewBuilder
+    private func heroActionArea(_ plan: TodayPlanSummary, expands: Bool) -> some View {
+        if expands {
+            callToAction(plan)
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                .background(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(Color.softFill)
+                )
+        } else {
+            callToAction(plan)
+        }
     }
 
     /// 没有任何学习计划时，主卡只显示简洁提示，不展示会让人误以为仍在加载的骨架占位。
