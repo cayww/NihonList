@@ -475,6 +475,25 @@ enum NotePaperStyle: String, Codable, CaseIterable, Identifiable, Hashable {
     }
 }
 
+/// 手写纸张线距密度：窄 / 标准 / 宽；旧数据缺省为标准。
+enum NotePaperDensity: String, Codable, CaseIterable, Identifiable, Hashable {
+    case narrow
+    case standard
+    case wide
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .narrow: return "窄"
+        case .standard: return "标准"
+        case .wide: return "宽"
+        }
+    }
+
+    var accessibilityTitle: String { "\(title)线距" }
+}
+
 /// 用户个人笔记（Markdown 文字 + 可选 Apple Pencil 手写墨迹）。
 /// 既挂在单词 / 语法 / 题目上，也支持 `custom:<UUID>` 的独立自定义笔记。
 struct UserNote: Codable, Hashable {
@@ -493,6 +512,8 @@ struct UserNote: Codable, Hashable {
     var folder: String? = nil
     /// 自定义笔记手写纸张样式；nil 表示空白，兼容旧数据。
     var paperStyle: NotePaperStyle? = nil
+    /// 自定义笔记手写纸张线距密度；nil 表示标准密度，兼容旧数据。
+    var paperDensity: NotePaperDensity? = nil
 
     var hasInk: Bool { !(inkData ?? Data()).isEmpty }
 

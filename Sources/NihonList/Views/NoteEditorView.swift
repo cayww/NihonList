@@ -22,6 +22,7 @@ struct NoteEditorView: View {
     @State private var customTitle: String
     @State private var customTagsText: String
     @State private var paperStyle: NotePaperStyle
+    @State private var paperDensity: NotePaperDensity
     @State private var isPinned: Bool
     @StateObject private var ink: NoteInkStore
     @StateObject private var markdownController = MarkdownTextController()
@@ -54,6 +55,7 @@ struct NoteEditorView: View {
         initialTags: [String] = [],
         initialPinned: Bool = false,
         initialPaperStyle: NotePaperStyle = .blank,
+        initialPaperDensity: NotePaperDensity = .standard,
         selectedOverride: Int? = nil,
         embeddedInNavigation: Bool = false
     ) {
@@ -66,6 +68,7 @@ struct NoteEditorView: View {
         _customTitle = State(initialValue: initialTitle)
         _customTagsText = State(initialValue: initialTags.joined(separator: " "))
         _paperStyle = State(initialValue: initialPaperStyle)
+        _paperDensity = State(initialValue: initialPaperDensity)
         _isPinned = State(initialValue: initialPinned)
         _ink = StateObject(wrappedValue: NoteInkStore(data: initialInkData))
         let hasText = !initialText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -298,14 +301,9 @@ struct NoteEditorView: View {
                     .foregroundColor(.brandAccent)
                     .frame(width: 28, height: 28)
                     .background(Circle().fill(Color.brandAccent.opacity(0.12)))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("含手写内容")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(.primary)
-                    Text("去手写查看，可缩放与翻页")
-                        .font(.system(size: 12))
-                        .foregroundColor(.secondary)
-                }
+                Text("含手写内容")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(.primary)
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 12, weight: .semibold))
@@ -434,7 +432,7 @@ struct NoteEditorView: View {
                                 ink.resetZoom()
                                 ToolHaptic.tap()
                             } label: {
-                                Label("还原默认缩放", systemImage: "arrow.counterclockwise")
+                                Label("还原缩放", systemImage: "arrow.counterclockwise")
                             }
                         } label: {
                             Text("\(ink.currentPage)/\(ink.totalPages) 页")
@@ -475,15 +473,33 @@ struct NoteEditorView: View {
 
     private var paperStyleMenu: some View {
         Menu {
-            ForEach(NotePaperStyle.allCases) { style in
-                Button {
-                    paperStyle = style
-                    ToolHaptic.tap()
-                } label: {
-                    if style == paperStyle {
-                        Label(style.title, systemImage: "checkmark")
-                    } else {
-                        Label(style.title, systemImage: style.systemImage)
+            Section("纸张") {
+                ForEach(NotePaperStyle.allCases) { style in
+                    Button {
+                        paperStyle = style
+                        ToolHaptic.tap()
+                    } label: {
+                        if style == paperStyle {
+                            Label(style.title, systemImage: "checkmark")
+                        } else {
+                            Label(style.title, systemImage: style.systemImage)
+                        }
+                    }
+                }
+            }
+            if paperStyle != .blank {
+                Section("线距") {
+                    ForEach(NotePaperDensity.allCases) { density in
+                        Button {
+                            paperDensity = density
+                            ToolHaptic.tap()
+                        } label: {
+                            if density == paperDensity {
+                                Label(density.title, systemImage: "checkmark")
+                            } else {
+                                Text(density.title)
+                            }
+                        }
                     }
                 }
             }
@@ -491,12 +507,13 @@ struct NoteEditorView: View {
             Label(paperStyle.title, systemImage: paperStyle.systemImage)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundColor(.primary)
+                .lineLimit(1)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
                 .background(Capsule().fill(Color.softFill))
         }
-        .accessibilityLabel("纸张样式：\(paperStyle.title)")
-        .accessibilityHint("选择手写纸张背景")
+        .accessibilityLabel(paperStyle == .blank ? "纸张样式：空白" : "纸张样式：\(paperStyle.title)，\(paperDensity.accessibilityTitle)")
+        .accessibilityHint("选择手写纸张样式与线距")
     }
 
     // MARK: - 题目上下文（像错题详情一样带题干、材料、选项与解析）
@@ -694,7 +711,7 @@ struct NoteEditorView: View {
         ZStack {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Color.white)
-            HandwritingCanvasView(ink: ink, paperStyle: paperStyle)
+            HandwritingCanvasView(ink: ink, paperStyle: paperStyle, paperDensity: paperDensity)
         }
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
@@ -719,7 +736,8 @@ struct NoteEditorView: View {
                 inkData: inkData,
                 tags: parsedTags,
                 isPinned: isPinned,
-                paperStyle: paperStyle
+                paperStyle: paperStyle,
+                paperDensity: paperDensity
             )
         } else {
             store.setNote(text, inkData: inkData, for: noteKey)
@@ -748,7 +766,8 @@ struct NoteEditorView: View {
             subtitle: displaySubtitle,
             body: text,
             inkData: ink.data,
-            paperStyle: paperStyle
+            paperStyle: paperStyle,
+            paperDensity: paperDensity
         ), let url = NoteExportService.makeTemporaryFile(
             fileName: displayTitle,
             fileExtension: "pdf",
@@ -764,6 +783,7 @@ struct NoteEditorView: View {
         customTitle = ""
         customTagsText = ""
         paperStyle = .blank
+        paperDensity = .standard
         isPinned = false
         dismiss()
     }
@@ -1048,6 +1068,7 @@ struct NotesListView: View {
                 initialTags: item.note.effectiveTags,
                 initialPinned: item.note.isPinned == true,
                 initialPaperStyle: item.note.paperStyle ?? .blank,
+                initialPaperDensity: item.note.paperDensity ?? .standard,
                 embeddedInNavigation: true
             )
         } label: {

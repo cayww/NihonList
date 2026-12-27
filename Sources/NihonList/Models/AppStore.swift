@@ -586,7 +586,8 @@ final class AppStore: ObservableObject {
         inkData: Data?,
         tags: [String],
         isPinned: Bool,
-        paperStyle: NotePaperStyle
+        paperStyle: NotePaperStyle,
+        paperDensity: NotePaperDensity = .standard
     ) {
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanContent = content.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -604,13 +605,15 @@ final class AppStore: ObservableObject {
             let existingPinned = existing.isPinned ?? false
             let existingTags = existing.effectiveTags
             let existingPaperStyle = existing.paperStyle ?? .blank
+            let existingPaperDensity = existing.paperDensity ?? .standard
             if (existing.title ?? "") == cleanTitle,
                existing.content == content,
                existingInk == ink,
                existingPinned == isPinned,
                existingTags == cleanTags,
                existing.folder == nil,
-               existingPaperStyle == paperStyle {
+               existingPaperStyle == paperStyle,
+               existingPaperDensity == paperDensity {
                 return
             }
         }
@@ -625,6 +628,7 @@ final class AppStore: ObservableObject {
         // 旧分组已迁移为标签，保存时清掉旧字段，避免后续再次被当作标签读入。
         updated.folder = nil
         updated.paperStyle = paperStyle == .blank ? nil : paperStyle
+        updated.paperDensity = paperDensity == .standard ? nil : paperDensity
         map[key] = updated
         state.notes = map.isEmpty ? nil : map
         scheduleSave()

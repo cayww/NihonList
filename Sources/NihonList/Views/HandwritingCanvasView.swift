@@ -87,7 +87,8 @@ enum HandwritingImageRenderer {
         data: Data,
         width: CGFloat,
         scale: CGFloat,
-        paperStyle: NotePaperStyle = .blank
+        paperStyle: NotePaperStyle = .blank,
+        paperDensity: NotePaperDensity = .standard
     ) -> UIImage? {
         guard !data.isEmpty,
               let drawing = try? PKDrawing(data: data),
@@ -126,6 +127,7 @@ enum HandwritingImageRenderer {
             let context = output.cgContext
             NotePaperRenderer.drawPage(
                 style: paperStyle,
+                density: paperDensity,
                 in: CGRect(origin: .zero, size: pageSize),
                 context: context
             )
@@ -136,52 +138,17 @@ enum HandwritingImageRenderer {
 
 /// 可纵向扩展、支持双指缩放的 PencilKit 画布：按屏幕可见高度分页，追加页面后继续向下滚动书写。
 final class PagingCanvasView: PKCanvasView {
-    /// 进入手写画布的默认缩放：1× 时横线纸行距只有 28pt，略显局促；默认放大到 1.2× 让行距更舒展。
-    static let defaultZoomScale: CGFloat = 1.2
     private var minimumContentHeight: CGFloat = 0
     private var isEnforcingContentSize = false
-    private var didApplyInitialZoom = false
     private var lastReportedPageInfo: (current: Int, total: Int)?
     var onPageInfoChange: ((Int, Int) -> Void)?
     weak var paperBackground: NotePaperBackgroundView?
 
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        if window != nil { setNeedsLayout() }
-    }
-
     override func layoutSubviews() {
         super.layoutSubviews()
         enforceContentSize()
-        applyInitialZoomIfNeeded()
         notifyPageInfoIfNeeded()
         syncPaperBackground()
-    }
-
-    /// 首次获得有效尺寸并挂到窗口后应用默认缩放，避免在 bounds 为 0 时设置 zoomScale 无效。
-    private func applyInitialZoomIfNeeded() {
-        guard !didApplyInitialZoom, bounds.width > 1, bounds.height > 1, window != nil else { return }
-        didApplyInitialZoom = true
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.window != nil else { return }
-            self.applyDefaultZoom(animated: false)
-            self.setContentOffset(.zero, animated: false)
-            self.reportPageInfo()
-            self.syncPaperBackground()
-        }
-    }
-
-    /// 还原/应用默认缩放（不是 1×），供「还原缩放」、清空与追加页面共用。
-    private func applyDefaultZoom(animated: Bool) {
-        let target = min(max(Self.defaultZoomScale, minimumZoomScale), maximumZoomScale)
-        guard abs(zoomScale - target) > 0.001 else {
-            syncPaperBackground()
-            reportPageInfo()
-            return
-        }
-        setZoomScale(target, animated: animated)
-        syncPaperBackground()
-        reportPageInfo()
     }
 
     /// 把当前滚动偏移与缩放传给背景纸张，让横线/网格与墨迹一起移动。
@@ -213,7 +180,7 @@ final class PagingCanvasView: PKCanvasView {
         return min(max(raw, 1), pageCount)
     }
 
-    /// 向下追加一页，并滚动到新页面。追加前先还原到 1× 改写 contentSize，再回到默认缩放。
+    /// 向下追加一页，并滚动到新页面。追加前先还原缩放，避免在缩放状态下改写 contentSize。
     func appendPage(animated: Bool = true) {
         guard bounds.width > 0, bounds.height > 0 else { return }
         if abs(zoomScale - 1) > 0.01 {
@@ -222,8 +189,6 @@ final class PagingCanvasView: PKCanvasView {
         let targetPage = pageCount + 1
         minimumContentHeight = CGFloat(targetPage) * bounds.height
         enforceContentSize(force: true)
-        layoutIfNeeded()
-        applyDefaultZoom(animated: false)
         layoutIfNeeded()
         scrollToPage(targetPage, animated: animated)
     }
@@ -245,7 +210,9 @@ final class PagingCanvasView: PKCanvasView {
     }
 
     func resetZoom(animated: Bool = true) {
-        applyDefaultZoom(animated: animated)
+        setZoomScale(1, animated: animated)
+        reportPageInfo()
+        syncPaperBackground()
         DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.35 : 0)) { [weak self] in
             self?.reportPageInfo()
             self?.syncPaperBackground()
@@ -258,8 +225,6 @@ final class PagingCanvasView: PKCanvasView {
         }
         minimumContentHeight = 0
         enforceContentSize(force: true)
-        setContentOffset(.zero, animated: false)
-        applyDefaultZoom(animated: false)
         setContentOffset(.zero, animated: false)
         reportPageInfo()
         syncPaperBackground()
@@ -324,6 +289,14 @@ final class NoteHandwritingContainerView: UIView {
         }
     }
 
+    var paperDensity: NotePaperDensity {
+        get { paperView.paperDensity }
+        set {
+            paperView.setDensity(newValue)
+            canvas.syncPaperBackground()
+        }
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         let target = CGRect(origin: .zero, size: bounds.size)
@@ -337,6 +310,7 @@ final class NoteHandwritingContainerView: UIView {
 struct HandwritingCanvasView: UIViewRepresentable {
     let ink: NoteInkStore
     let paperStyle: NotePaperStyle
+    var paperDensity: NotePaperDensity = .standard
 
     /// iPad 上禁用手指落笔：手指只负责滚动、缩放与选择，Apple Pencil 负责书写，
     /// 从根源避免双指手势起笔时在画布上留下误画；iPhone 没有 Pencil，仍保留手指书写。
@@ -366,6 +340,7 @@ struct HandwritingCanvasView: UIViewRepresentable {
             ink?.updatePageInfo(current: current, total: total)
         }
         container.paperStyle = paperStyle
+        container.paperDensity = paperDensity
         if !ink.data.isEmpty,
            let drawing = try? PKDrawing(data: ink.data),
            !drawing.strokes.isEmpty {
@@ -388,6 +363,7 @@ struct HandwritingCanvasView: UIViewRepresentable {
     func updateUIView(_ uiView: NoteHandwritingContainerView, context: Context) {
         context.coordinator.ink.canvas = uiView.canvas
         uiView.paperStyle = paperStyle
+        uiView.paperDensity = paperDensity
     }
 
     static func dismantleUIView(_ uiView: NoteHandwritingContainerView, coordinator: Coordinator) {

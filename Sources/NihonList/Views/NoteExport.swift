@@ -96,7 +96,8 @@ enum NoteExportService {
         subtitle: String?,
         body: String,
         inkData: Data,
-        paperStyle: NotePaperStyle
+        paperStyle: NotePaperStyle,
+        paperDensity: NotePaperDensity = .standard
     ) -> Data? {
         let pageSize = CGSize(width: 595.28, height: 841.89)
         let margin: CGFloat = 36
@@ -107,7 +108,8 @@ enum NoteExportService {
             data: inkData,
             width: contentWidth,
             scale: 2,
-            paperStyle: paperStyle
+            paperStyle: paperStyle,
+            paperDensity: paperDensity
         )
         let document = NoteExportDocumentView(
             title: title,

@@ -525,7 +525,8 @@ struct StudySearchView: View {
             initialTitle: savedNote?.title ?? "",
             initialTags: savedNote?.effectiveTags ?? [],
             initialPinned: savedNote?.isPinned == true,
-            initialPaperStyle: savedNote?.paperStyle ?? .blank
+            initialPaperStyle: savedNote?.paperStyle ?? .blank,
+            initialPaperDensity: savedNote?.paperDensity ?? .standard
         )
     }
 }

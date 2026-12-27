@@ -1,12 +1,32 @@
 import UIKit
 
+extension NotePaperDensity {
+    /// 横线行距（页面坐标，pt）；标准档参考常见 7mm 笔记本行距并略放宽。
+    var ruledSpacing: CGFloat {
+        switch self {
+        case .narrow: return 28
+        case .standard: return 36
+        case .wide: return 44
+        }
+    }
+
+    /// 方格 / 点阵格子跨度（页面坐标，pt）。
+    var gridSpacing: CGFloat {
+        switch self {
+        case .narrow: return 24
+        case .standard: return 28
+        case .wide: return 34
+        }
+    }
+}
+
 extension NotePaperStyle {
     /// 纸张线距（页面坐标中点）；空白纸张不绘制。
-    var spacing: CGFloat {
+    func spacing(for density: NotePaperDensity) -> CGFloat {
         switch self {
         case .blank: return 0
-        case .ruled: return 28
-        case .grid, .dotted: return 24
+        case .ruled: return density.ruledSpacing
+        case .grid, .dotted: return density.gridSpacing
         }
     }
 }
@@ -18,13 +38,19 @@ enum NotePaperRenderer {
     private static let dotMark = UIColor(red: 0.52, green: 0.64, blue: 0.78, alpha: 0.65)
 
     /// 按页面原点绘制，供预览图与导出图复用。
-    static func drawPage(style: NotePaperStyle, in rect: CGRect, context: CGContext) {
-        draw(style: style, zoom: 1, offset: .zero, in: rect, context: context)
+    static func drawPage(
+        style: NotePaperStyle,
+        density: NotePaperDensity,
+        in rect: CGRect,
+        context: CGContext
+    ) {
+        draw(style: style, density: density, zoom: 1, offset: .zero, in: rect, context: context)
     }
 
     /// 绘制一张白底纸张；`offset` 为 UIScrollView 的屏幕坐标偏移，`zoom` 为当前缩放倍数。
     static func draw(
         style: NotePaperStyle,
+        density: NotePaperDensity,
         zoom: CGFloat,
         offset: CGPoint,
         in rect: CGRect,
@@ -37,7 +63,7 @@ enum NotePaperRenderer {
         guard style != .blank else { return }
 
         let safeZoom = max(zoom, 0.01)
-        let step = style.spacing * safeZoom
+        let step = style.spacing(for: density) * safeZoom
         guard step > 2, rect.width > 0, rect.height > 0 else { return }
 
         context.clip(to: rect)
@@ -101,6 +127,7 @@ enum NotePaperRenderer {
 /// 位于 PencilKit 画布后方的纸张背景；随画布滚动与缩放同步重绘。
 final class NotePaperBackgroundView: UIView {
     private(set) var paperStyle: NotePaperStyle = .blank
+    private(set) var paperDensity: NotePaperDensity = .standard
     private var zoom: CGFloat = 1
     private var offset: CGPoint = .zero
     private var lastBoundsSize: CGSize = .zero
@@ -119,6 +146,13 @@ final class NotePaperBackgroundView: UIView {
     func setStyle(_ style: NotePaperStyle) {
         guard paperStyle != style else { return }
         paperStyle = style
+        dotTile = nil
+        setNeedsDisplay()
+    }
+
+    func setDensity(_ density: NotePaperDensity) {
+        guard paperDensity != density else { return }
+        paperDensity = density
         dotTile = nil
         setNeedsDisplay()
     }
@@ -147,6 +181,7 @@ final class NotePaperBackgroundView: UIView {
         guard paperStyle == .dotted else {
             NotePaperRenderer.draw(
                 style: paperStyle,
+                density: paperDensity,
                 zoom: zoom,
                 offset: offset,
                 in: bounds,
@@ -161,7 +196,7 @@ final class NotePaperBackgroundView: UIView {
     private func drawDottedPaper(in context: CGContext) {
         context.setFillColor(UIColor.white.cgColor)
         context.fill(bounds)
-        let step = paperStyle.spacing * zoom
+        let step = paperStyle.spacing(for: paperDensity) * zoom
         guard step > 2, bounds.width > 0, bounds.height > 0 else { return }
         let scale = max(contentScaleFactor, 1)
         if dotTile == nil || abs((dotTile?.step ?? 0) - step) > 0.01 || dotTile?.scale != scale {
