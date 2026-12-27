@@ -35,22 +35,93 @@ final class RootTabRouter: ObservableObject {
     @Published var selection: RootTab = .home
 }
 
-private struct HomeHeaderHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 85
+private struct HomeDashboardHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())
     }
 }
 
-/// 入口式首页：今日计划主卡 + 打卡日历 + 学习本 / 工具箱两组入口。
-/// iPhone 单列；iPad 竖屏主卡通栏、学习本与工具并排；iPad 横屏三栏：左侧主卡与本月打卡、中栏学习本、右栏工具箱。
+/// 首页按可用宽度和 Dynamic Type 选择布局，不按具体设备或方向分支。
+/// 紧凑宽度单列；regular 宽度两栏；更宽时三栏。辅助功能字号一律回退单列，优先保证可读性。
+private struct HomeLayoutSpec {
+    enum Mode {
+        case compact
+        case twoColumn
+        case threeColumn
+    }
+
+    let mode: Mode
+    let horizontalPadding: CGFloat
+    let topPadding: CGFloat
+    let bottomPadding: CGFloat
+    let contentMaxWidth: CGFloat
+    let columnSpacing: CGFloat
+    let sectionSpacing: CGFloat
+    let gridColumnCount: Int
+
+    static func make(
+        width: CGFloat,
+        sizeClass: UserInterfaceSizeClass?,
+        dynamicTypeSize: DynamicTypeSize
+    ) -> HomeLayoutSpec {
+        let canUseColumns = sizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
+        if canUseColumns && width >= 960 {
+            return HomeLayoutSpec(
+                mode: .threeColumn,
+                horizontalPadding: 28,
+                topPadding: 12,
+                bottomPadding: 12,
+                contentMaxWidth: 1180,
+                columnSpacing: 16,
+                sectionSpacing: 16,
+                gridColumnCount: 5
+            )
+        }
+        if canUseColumns && width >= 680 {
+            return HomeLayoutSpec(
+                mode: .twoColumn,
+                horizontalPadding: 24,
+                topPadding: 12,
+                bottomPadding: 12,
+                contentMaxWidth: 920,
+                columnSpacing: 16,
+                sectionSpacing: 16,
+                gridColumnCount: 5
+            )
+        }
+        let gridColumnCount: Int
+        if dynamicTypeSize.isAccessibilitySize {
+            gridColumnCount = 2
+        } else if dynamicTypeSize >= .xLarge {
+            gridColumnCount = 4
+        } else {
+            gridColumnCount = 5
+        }
+        return HomeLayoutSpec(
+            mode: .compact,
+            horizontalPadding: 16,
+            topPadding: 8,
+            bottomPadding: 12,
+            contentMaxWidth: .infinity,
+            columnSpacing: 0,
+            sectionSpacing: 12,
+            gridColumnCount: gridColumnCount
+        )
+    }
+}
+
+/// 入口式首页：固定紧凑页头 + 今日计划主卡 + 打卡日历 + 学习本 / 工具箱两组入口。
+/// 内容区按可用宽高自适应：紧凑宽度单列并优先一屏填满；regular 宽度两栏、宽屏三栏；
+/// 只有最小内容高度超过可用高度（小屏 / 大字号）时才回退为内容区滚动，Header 始终固定。
 struct HomeView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var router: RootTabRouter
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @State private var sheetItem: HomeSheet?
-    @State private var headerHeight: CGFloat = 85
+    @State private var requiredDashboardHeight: CGFloat = 0
 
     private enum HomeSheet: Identifiable {
         case settings
@@ -123,11 +194,6 @@ struct HomeView: View {
         let status: WeekDayStatus
     }
 
-    /// iPad 横屏三栏看板的高度，让左栏主卡 + 月历、中栏学习本、右栏工具箱上下对齐并填满一屏。
-    private static let wideDashboardHeight: CGFloat = 622
-    private static let wideHeroHeight: CGFloat = 278
-    private static let wideMonthHeight: CGFloat = 328
-
     private static let monthFormatter: DateFormatter = {
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .gregorian)
@@ -138,69 +204,18 @@ struct HomeView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let width = proxy.size.width
-            let isPadLayout = horizontalSizeClass == .regular && width >= 700
-            let isPadWide = isPadLayout && width >= 900
-            let contentMaxWidth: CGFloat = isPadWide ? 1120 : (isPadLayout ? 780 : .infinity)
-            let wideTopPadding: CGFloat = -8
-            let wideBottomPadding: CGFloat = 12
-            let wideDashboardHeight = max(
-                Self.wideDashboardHeight,
-                proxy.size.height - headerHeight - 18 - wideTopPadding - wideBottomPadding
+            let spec = HomeLayoutSpec.make(
+                width: proxy.size.width,
+                sizeClass: horizontalSizeClass,
+                dynamicTypeSize: dynamicTypeSize
             )
-            let wideMonthHeight = max(
-                Self.wideMonthHeight,
-                wideDashboardHeight - 16 - Self.wideHeroHeight
-            )
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: isPadWide ? 18 : (isPadLayout ? 16 : 12)) {
-                    header
-                        .background(
-                            GeometryReader { geo in
-                                Color.clear.preference(key: HomeHeaderHeightKey.self, value: geo.size.height)
-                            }
-                        )
-                    if isPadWide {
-                        // iPad 横屏：左栏主卡与本月打卡，中栏学习本、右栏工具箱放大为纵向入口列表，三栏等高。
-                        HStack(alignment: .top, spacing: 16) {
-                            VStack(spacing: 16) {
-                                heroCard(isWide: true)
-                                monthCard(fixedHeight: true, height: wideMonthHeight)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .top)
-
-                            booksCard(isWide: true, boardHeight: wideDashboardHeight)
-                                .frame(maxWidth: .infinity, alignment: .top)
-
-                            toolsCard(isWide: true, boardHeight: wideDashboardHeight)
-                                .frame(maxWidth: .infinity, alignment: .top)
-                        }
-                    } else if isPadLayout {
-                        // iPad 竖屏：主卡通栏，学习本与工具并排，本月打卡在底部通栏。
-                        heroCard()
-                        HStack(alignment: .top, spacing: 16) {
-                            booksCard()
-                                .frame(maxWidth: .infinity, alignment: .top)
-                            toolsCard()
-                                .frame(maxWidth: .infinity, alignment: .top)
-                        }
-                        monthCard()
-                    } else {
-                        heroCard()
-                        weekCard
-                        booksCard()
-                        toolsCard()
-                    }
+            VStack(spacing: 0) {
+                header(spec: spec)
+                GeometryReader { contentProxy in
+                    contentArea(width: contentProxy.size.width, height: contentProxy.size.height, spec: spec)
                 }
-                .frame(maxWidth: contentMaxWidth)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, isPadLayout ? (isPadWide ? 28 : 24) : 16)
-                .padding(.top, isPadWide ? wideTopPadding : 8)
-                .padding(.bottom, isPadWide ? wideBottomPadding : 24)
             }
-            .onPreferenceChange(HomeHeaderHeightKey.self) { headerHeight = $0 }
-            .background(AppBackground())
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
         }
         .background(AppBackground())
         .sheet(item: sheetBinding) { item in
@@ -209,6 +224,120 @@ struct HomeView: View {
         .fullScreenCover(item: fullScreenBinding) { item in
             sheetContent(for: item)
         }
+    }
+
+    // MARK: - Content area
+
+    /// Header 固定在顶部；内容区独占剩余高度。正常字号优先用弹性栈填满整屏且不创建 ScrollView；
+    /// 只有内容最小高度超过可用高度（小屏、横屏矮窗口、大字号）时才回退到仅内容区滚动。
+    private func contentArea(width: CGFloat, height: CGFloat, spec: HomeLayoutSpec) -> some View {
+        let contentWidth = min(width, spec.contentMaxWidth)
+        let innerWidth = max(0, contentWidth - spec.horizontalPadding * 2)
+        let availableHeight = max(0, height - spec.topPadding - spec.bottomPadding)
+        let fillsHeight = requiredDashboardHeight <= 0 || requiredDashboardHeight <= availableHeight + 0.5
+
+        return ZStack(alignment: .top) {
+            if fillsHeight {
+                dashboard(spec: spec, fillsHeight: true)
+                    .frame(width: innerWidth, height: availableHeight, alignment: .topLeading)
+                    .padding(.top, spec.topPadding)
+                    .frame(width: width, height: height, alignment: .top)
+            } else {
+                ScrollView(.vertical, showsIndicators: true) {
+                    dashboard(spec: spec, fillsHeight: false)
+                        .frame(width: innerWidth, alignment: .leading)
+                        .padding(.top, spec.topPadding)
+                        .padding(.bottom, spec.bottomPadding)
+                        .frame(maxWidth: .infinity)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(width: width, height: height)
+            }
+        }
+        .frame(width: width, height: height, alignment: .top)
+        .background(alignment: .top) {
+            // 隐藏副本只负责测量自然最小高度；按钮不可点、不进入无障碍树。
+            dashboard(spec: spec, fillsHeight: false)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: innerWidth, alignment: .leading)
+                .padding(.top, spec.topPadding)
+                .padding(.bottom, spec.bottomPadding)
+                .opacity(0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+                .background(
+                    GeometryReader { geo in
+                        Color.clear.preference(key: HomeDashboardHeightKey.self, value: geo.size.height)
+                    }
+                )
+        }
+        .onPreferenceChange(HomeDashboardHeightKey.self) { requiredDashboardHeight = $0 }
+    }
+
+    @ViewBuilder
+    private func dashboard(spec: HomeLayoutSpec, fillsHeight: Bool) -> some View {
+        VStack(alignment: .leading, spacing: spec.sectionSpacing) {
+            if hasPlanLinks {
+                planSelector
+            }
+            switch spec.mode {
+            case .compact:
+                compactDashboard(spec: spec, fillsHeight: fillsHeight)
+            case .twoColumn:
+                twoColumnDashboard(spec: spec, fillsHeight: fillsHeight)
+            case .threeColumn:
+                threeColumnDashboard(spec: spec, fillsHeight: fillsHeight)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .topLeading)
+    }
+
+    private var hasPlanLinks: Bool {
+        planLinkText != nil || grammarPlanLinkText != nil
+    }
+
+    private func compactDashboard(spec: HomeLayoutSpec, fillsHeight: Bool) -> some View {
+        VStack(alignment: .leading, spacing: spec.sectionSpacing) {
+            heroCard(expands: fillsHeight)
+            weekCard
+            booksCard(usesList: false, fillsHeight: false, columnCount: spec.gridColumnCount)
+            toolsCard(usesList: false, fillsHeight: false, columnCount: spec.gridColumnCount)
+        }
+        .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .topLeading)
+    }
+
+    private func twoColumnDashboard(spec: HomeLayoutSpec, fillsHeight: Bool) -> some View {
+        HStack(alignment: .top, spacing: spec.columnSpacing) {
+            VStack(spacing: spec.sectionSpacing) {
+                heroCard(expands: fillsHeight)
+                monthCard(expands: fillsHeight)
+            }
+            .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
+
+            VStack(spacing: spec.sectionSpacing) {
+                booksCard(usesList: true, fillsHeight: fillsHeight)
+                toolsCard(usesList: true, fillsHeight: fillsHeight)
+            }
+            .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
+        }
+        .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
+    }
+
+    private func threeColumnDashboard(spec: HomeLayoutSpec, fillsHeight: Bool) -> some View {
+        HStack(alignment: .top, spacing: spec.columnSpacing) {
+            VStack(spacing: spec.sectionSpacing) {
+                heroCard(expands: fillsHeight)
+                monthCard(expands: fillsHeight)
+            }
+            .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
+
+            booksCard(usesList: true, fillsHeight: fillsHeight)
+                .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
+
+            toolsCard(usesList: true, fillsHeight: fillsHeight)
+                .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
+        }
+        .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
     }
 
     /// 笔记本始终全屏；iPad（regular 宽度）上其余学习本 / 工具箱内容也交给全屏页面；
@@ -239,28 +368,73 @@ struct HomeView: View {
 
     // MARK: - Header
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 10) {
-                Text(dayTitle)
-                    .font(.system(size: 34, weight: .bold))
-                    .foregroundColor(.primary)
-                Spacer(minLength: 8)
-                Text(jlptCountdownText)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                settingsButton
+    /// 固定紧凑页头：标题、倒计时、设置按钮始终留在顶部，不随内容滚动。
+    /// 较大字号时倒计时换到标题下方；原生大标题的滚动收起行为不满足首页固定入口的需求。
+    private func header(spec: HomeLayoutSpec) -> some View {
+        Group {
+            if dynamicTypeSize >= .xxLarge {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .center, spacing: 10) {
+                        headerTitle
+                        Spacer(minLength: 8)
+                        settingsButton
+                    }
+                    countdownLabel
+                }
+            } else {
+                HStack(alignment: .center, spacing: 10) {
+                    headerTitle
+                    Spacer(minLength: 8)
+                    countdownLabel
+                    settingsButton
+                }
             }
-            if planLinkText != nil || grammarPlanLinkText != nil {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) {
-                        planChips
-                    }
-                    VStack(alignment: .leading, spacing: 6) {
-                        planChips
-                    }
+        }
+        .frame(minHeight: 56)
+        .padding(.horizontal, spec.horizontalPadding)
+        .frame(maxWidth: spec.contentMaxWidth)
+        .frame(maxWidth: .infinity)
+        .background(alignment: .top) {
+            Rectangle()
+                .fill(.bar)
+                .ignoresSafeArea(edges: .top)
+        }
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(Color.hairline)
+                .frame(height: 0.5)
+        }
+    }
+
+    private var headerTitle: some View {
+        Text(dayTitle)
+            .font(.title.weight(.bold))
+            .foregroundStyle(.primary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .layoutPriority(1)
+    }
+
+    private var countdownLabel: some View {
+        Text(jlptCountdownText)
+            .font(.footnote.weight(.medium))
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+    }
+
+    @ViewBuilder
+    private var planSelector: some View {
+        if hasPlanLinks {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 8) {
+                    planChips
+                }
+                .fixedSize(horizontal: true, vertical: false)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    planChips
                 }
             }
         }
@@ -310,32 +484,33 @@ struct HomeView: View {
         return "\(store.grammarLibrary.title) \(shortTitle) · \(p.lists.count) 组"
     }
 
+    /// 计划切换胶囊：视觉高度约 34pt，外层保留 44pt 触控区域；文字可随 Dynamic Type 换行。
     private func planChip(text: String, subject: PlanSubject) -> some View {
         Button {
             sheetItem = .planCenter(subject)
         } label: {
-            HStack(spacing: 5) {
+            HStack(alignment: .center, spacing: 5) {
                 Text(text)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(.brandAccent)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(.brandAccent)
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
             }
-            .fixedSize(horizontal: true, vertical: false)
-            .padding(.horizontal, 12)
-            .frame(height: 32)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 9)
             .background(
                 Capsule(style: .continuous)
                     .fill(Color.card)
             )
             .overlay(
                 Capsule(style: .continuous)
-                    .stroke(Color.brandAccent.opacity(0.16), lineWidth: 1)
+                    .stroke(Color.primary.opacity(0.08), lineWidth: 1)
             )
-            .contentShape(Capsule(style: .continuous))
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
         .buttonStyle(PressableButtonStyle(pressedScale: 0.97))
         .accessibilityLabel("切换\(subject.title)学习计划")
@@ -347,10 +522,10 @@ struct HomeView: View {
         } label: {
             Image(systemName: "gearshape")
                 .font(.system(size: 17, weight: .medium))
-                .foregroundColor(.primary)
-                .frame(width: StudyTopBarMetrics.glassButtonSize, height: StudyTopBarMetrics.glassButtonSize)
+                .foregroundStyle(.primary)
+                .frame(width: 44, height: 44)
                 .contentShape(Circle())
-                .liquidGlassCircle()
+                .homeHeaderGlassCircle(diameter: 44)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("设置")
@@ -358,35 +533,14 @@ struct HomeView: View {
 
     // MARK: - 今日计划主卡
 
-    private func heroCard(isWide: Bool = false) -> some View {
+    private func heroCard(expands: Bool = false) -> some View {
         let plan = store.todayPlanSummary()
         let fraction: Double = {
             guard plan.totalTasks > 0 else { return 0 }
             return min(max(Double(plan.completedTasks) / Double(plan.totalTasks), 0), 1)
         }()
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("今日计划")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.primary)
-                Spacer(minLength: 8)
-                if plan.hasTasks {
-                    HStack(spacing: 6) {
-                        if plan.todayCheckedIn && !plan.allDone {
-                            Text("今日已打卡")
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundColor(.doneGreen)
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 2)
-                                .background(Capsule(style: .continuous).fill(Color.doneGreen.opacity(0.12)))
-                        }
-                        Text("已完成 \(plan.completedTasks) / \(plan.totalTasks) 组")
-                            .font(.system(size: 13))
-                            .monospacedDigit()
-                            .foregroundColor(.secondary)
-                    }
-                }
-            }
+        return VStack(alignment: .leading, spacing: 10) {
+            heroHeader(plan)
             if plan.hasTasks {
                 GrowingProgressBar(
                     fraction: fraction,
@@ -409,12 +563,12 @@ struct HomeView: View {
                         Image(systemName: "calendar.badge.clock")
                         Text(notice)
                     }
-                    .font(.system(size: 13))
-                    .foregroundColor(.secondary)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
                 }
-                if isWide {
-                    Spacer(minLength: 0)
-                }
+                // 始终保留同一个弹性间隔：自然布局下为 0，填满一屏时把主按钮推到底部，
+                // 同时保证自然高度与填满模式的最小高度一致。
+                Spacer(minLength: 0)
                 callToAction(plan)
             } else if let notice = plan.deferredNotice {
                 GrowingProgressBar(
@@ -426,35 +580,98 @@ struct HomeView: View {
                     if plan.todayCheckedIn {
                         CompletionStamp()
                         Text("今日计划已完成")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundColor(.doneGreen)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Color.doneGreen)
                     } else {
                         Image(systemName: "calendar.badge.clock")
-                            .font(.system(size: 24))
-                            .foregroundColor(.brandAccent)
+                            .font(.title2)
+                            .foregroundStyle(Color.brandAccent)
                         Text("今天暂无学习任务")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundColor(.secondary)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.secondary)
                     }
                     Text(notice)
-                        .font(.system(size: 13))
-                        .foregroundColor(.secondary)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 4)
-                if isWide {
-                    Spacer(minLength: 0)
-                }
+                Spacer(minLength: 0)
             } else {
                 Text("今天没有需要新学或复习的内容")
-                    .font(.system(size: 14))
-                    .foregroundColor(.secondary)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: isWide ? Self.wideHeroHeight : nil, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.card))
+        .frame(maxHeight: expands ? .infinity : nil, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.card))
+    }
+
+    @ViewBuilder
+    private func heroHeader(_ plan: TodayPlanSummary) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 6) {
+                heroTitle
+                if plan.hasTasks {
+                    heroStatus(plan, alignment: .leading)
+                }
+            }
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                heroTitle
+                Spacer(minLength: 4)
+                if plan.hasTasks {
+                    heroStatus(plan, alignment: .trailing)
+                }
+            }
+        }
+    }
+
+    private var heroTitle: some View {
+        Text("今日计划")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.primary)
+    }
+
+    private func heroStatus(_ plan: TodayPlanSummary, alignment: HorizontalAlignment) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                if plan.todayCheckedIn && !plan.allDone {
+                    checkedInTodayBadge
+                }
+                completionCount(plan)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+
+            VStack(alignment: alignment, spacing: 4) {
+                if plan.todayCheckedIn && !plan.allDone {
+                    checkedInTodayBadge
+                }
+                completionCount(plan)
+            }
+        }
+    }
+
+    private var checkedInTodayBadge: some View {
+        Text("今日已打卡")
+            .font(.caption.weight(.medium))
+            .foregroundStyle(Color.doneGreen)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(Capsule(style: .continuous).fill(Color.doneGreen.opacity(0.12)))
+            .lineLimit(1)
+    }
+
+    private func completionCount(_ plan: TodayPlanSummary) -> some View {
+        Text("已完成 \(plan.completedTasks) / \(plan.totalTasks) 组")
+            .font(.footnote)
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
     }
 
     private func moduleRow(title: String, module: TodayPlanModule, tab: RootTab) -> some View {
@@ -466,28 +683,29 @@ struct HomeView: View {
                     CompletionStamp()
                 } else {
                     Image(systemName: module.doneTasks > 0 ? "circle.lefthalf.filled" : "circle")
-                        .font(.system(size: 20, weight: .regular))
-                        .foregroundColor(module.doneTasks > 0 ? .brandAccent : Color.secondary.opacity(0.6))
-                        .frame(width: 34, height: 34)
+                        .font(.title3)
+                        .foregroundStyle(module.doneTasks > 0 ? Color.brandAccent : Color.secondary.opacity(0.6))
+                        .frame(minWidth: 34, minHeight: 34)
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundColor(.primary)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
                     Text(module.itemsText)
-                        .font(.system(size: 13))
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
                 }
                 Spacer(minLength: 8)
                 Text(module.isDone ? "已完成" : (module.doneTasks > 0 ? "进行中" : "待学"))
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(module.isDone ? .doneGreen : .secondary)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(module.isDone ? Color.doneGreen : Color.secondary)
+                    .lineLimit(1)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(Color.secondary.opacity(0.5))
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color.secondary.opacity(0.5))
             }
-            .padding(.vertical, 8)
+            .padding(.vertical, 6)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -500,8 +718,8 @@ struct HomeView: View {
                 Spacer(minLength: 0)
                 CompletionStamp()
                 Text("今日计划已完成")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundColor(.doneGreen)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(Color.doneGreen)
                 Spacer(minLength: 0)
             }
             .padding(.top, 2)
@@ -510,15 +728,15 @@ struct HomeView: View {
                 router.selection = next.tab
             } label: {
                 Text("开始学\(next.name)")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 50)
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .padding(.vertical, 14)
+                    .frame(maxWidth: .infinity, minHeight: 50)
                     .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.accentFill))
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressableButtonStyle())
-            // iPad 上主卡通栏时，主按钮保持舒适的点击宽度，并在卡片内居中。
+            // 主卡通栏时按钮保持舒适宽度并居中。
             .frame(maxWidth: 440)
             .frame(maxWidth: .infinity, alignment: .center)
         }
@@ -536,30 +754,34 @@ struct HomeView: View {
         Array(repeating: GridItem(.flexible(minimum: 0, maximum: .infinity), spacing: 0), count: 7)
     }
 
-    private func monthCard(fixedHeight: Bool = false, height: CGFloat = Self.wideMonthHeight) -> some View {
+    private func monthCard(expands: Bool = false) -> some View {
         let month = monthCalendar()
         let doneCount = month.cells.filter { $0.status == .done }.count
         let weekdays = ["一", "二", "三", "四", "五", "六", "日"]
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("本月打卡")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.primary)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
                 Text(month.title)
-                    .font(.system(size: 12))
-                    .foregroundColor(.secondary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 Spacer(minLength: 8)
                 Text("已打卡 \(doneCount) 天")
-                    .font(.system(size: 13))
+                    .font(.footnote)
                     .monospacedDigit()
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
             VStack(spacing: 6) {
                 HStack(spacing: 0) {
                     ForEach(weekdays, id: \.self) { symbol in
                         Text(symbol)
-                            .font(.system(size: 11))
-                            .foregroundColor(.secondary)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity)
                     }
                 }
@@ -569,12 +791,12 @@ struct HomeView: View {
                     }
                 }
             }
-            // 横屏固定高度时，把月历在剩余空间内垂直居中：上方多一点留白，下方不再空一大截。
-            .frame(maxHeight: fixedHeight ? .infinity : nil, alignment: .center)
+            // 卡片被拉高时让月历在剩余空间内垂直居中。
+            .frame(maxHeight: expands ? .infinity : nil, alignment: .center)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .frame(height: fixedHeight ? height : nil, alignment: .topLeading)
+        .frame(maxHeight: expands ? .infinity : nil, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.card))
     }
 
@@ -583,24 +805,24 @@ struct HomeView: View {
         if let day = cell.day {
             VStack(spacing: 0) {
                 Text("\(day)")
-                    .font(.system(size: 13, weight: cell.isToday ? .bold : .medium))
+                    .font(.footnote.weight(cell.isToday ? .bold : .medium))
                     .monospacedDigit()
-                    .foregroundColor(cell.isToday ? .brandAccent : (cell.isFuture ? Color.secondary.opacity(0.45) : .primary))
-                    .frame(width: 25, height: 25)
+                    .foregroundStyle(cell.isToday ? Color.brandAccent : (cell.isFuture ? Color.secondary.opacity(0.45) : Color.primary))
+                    .frame(minWidth: 25, minHeight: 25)
                     .background(
                         Circle()
                             .stroke(Color.brandAccent, lineWidth: 1.5)
                             .opacity(cell.isToday ? 1 : 0)
                     )
                 monthMark(for: cell.status)
-                    .frame(height: 14)
+                    .frame(minHeight: 14)
                     .opacity(cell.isFuture ? 0 : 1)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 39)
+            .frame(minHeight: 39)
         } else {
             Color.clear
-                .frame(height: 39)
+                .frame(minHeight: 39)
         }
     }
 
@@ -609,9 +831,9 @@ struct HomeView: View {
         switch status {
         case .done:
             Text("済")
-                .font(.system(size: 9, weight: .bold))
-                .foregroundColor(.brandAccent)
-                .frame(width: 16, height: 16)
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(Color.brandAccent)
+                .frame(minWidth: 16, minHeight: 16)
                 .overlay(
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
                         .stroke(Color.brandAccent, lineWidth: 1)
@@ -666,40 +888,19 @@ struct HomeView: View {
         let days = weekDays()
         let doneCount = days.filter { $0.status == .done }.count
         return VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            HStack(alignment: .firstTextBaseline) {
                 Text("本周打卡")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.primary)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
                 Spacer(minLength: 8)
                 Text("已打卡 \(doneCount) 天")
-                    .font(.system(size: 13))
+                    .font(.footnote)
                     .monospacedDigit()
-                    .foregroundColor(.secondary)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
-            HStack(spacing: 0) {
-                ForEach(days) { day in
-                    VStack(spacing: 5) {
-                        Text(day.weekday)
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                        Text("\(day.day)")
-                            .font(.system(size: 15, weight: day.isToday ? .bold : .medium))
-                            .monospacedDigit()
-                            .foregroundColor(day.isToday ? .brandAccent : .primary)
-                            .frame(width: 30, height: 30)
-                            .background(
-                                Circle()
-                                    .stroke(Color.brandAccent, lineWidth: 1.5)
-                                    .opacity(day.isToday ? 1 : 0)
-                            )
-                        if day.status != .none {
-                            weekMark(for: day.status)
-                                .frame(height: 18)
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-            }
+            weekDaysLayout(days)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -707,13 +908,54 @@ struct HomeView: View {
     }
 
     @ViewBuilder
+    private func weekDaysLayout(_ days: [WeekDay]) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            // 辅助功能字号下 7 列会挤到不可读，改为自动换行的网格，卡片随内容增高。
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 68), spacing: 8)], spacing: 12) {
+                ForEach(days) { day in
+                    weekDayCell(day)
+                }
+            }
+        } else {
+            HStack(spacing: 0) {
+                ForEach(days) { day in
+                    weekDayCell(day)
+                }
+            }
+        }
+    }
+
+    private func weekDayCell(_ day: WeekDay) -> some View {
+        VStack(spacing: 5) {
+            Text(day.weekday)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text("\(day.day)")
+                .font(.subheadline.weight(day.isToday ? .bold : .medium))
+                .monospacedDigit()
+                .foregroundStyle(day.isToday ? Color.brandAccent : Color.primary)
+                .frame(minWidth: 30, minHeight: 30)
+                .background(
+                    Circle()
+                        .stroke(Color.brandAccent, lineWidth: 1.5)
+                        .opacity(day.isToday ? 1 : 0)
+                )
+            if day.status != .none {
+                weekMark(for: day.status)
+                    .frame(minHeight: 18)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
     private func weekMark(for status: WeekDayStatus) -> some View {
         switch status {
         case .done:
             Text("済")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundColor(.brandAccent)
-                .frame(width: 22, height: 22)
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(Color.brandAccent)
+                .frame(minWidth: 22, minHeight: 22)
                 .overlay(
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .stroke(Color.brandAccent, lineWidth: 1.2)
@@ -763,39 +1005,72 @@ struct HomeView: View {
 
     // MARK: - 学习本 / 工具箱入口
 
-    private var compactColumns: [GridItem] {
-        Array(repeating: GridItem(.flexible(minimum: 0, maximum: .infinity), spacing: 4), count: 5)
+    private func gridColumns(_ count: Int) -> [GridItem] {
+        Array(
+            repeating: GridItem(.flexible(minimum: 0, maximum: .infinity), spacing: 4),
+            count: max(1, count)
+        )
     }
 
     @ViewBuilder
-    private func booksCard(isWide: Bool = false, boardHeight: CGFloat = Self.wideDashboardHeight) -> some View {
-        if isWide {
-            wideSectionCard("学习本", height: boardHeight) {
+    private func booksCard(usesList: Bool, fillsHeight: Bool, columnCount: Int = 5) -> some View {
+        if usesList {
+            wideSectionCard("学习本", fillsHeight: fillsHeight) {
                 VStack(spacing: 0) {
-                    wideEntry(icon: "character.book.closed", title: "生词本", count: store.starredWords().count, unit: "个生词") {
+                    wideEntry(
+                        icon: "character.book.closed",
+                        title: "生词本",
+                        count: store.starredWords().count,
+                        unit: "个生词",
+                        fillsHeight: fillsHeight
+                    ) {
                         sheetItem = .wordbook
                     }
                     wideDivider
-                    wideEntry(icon: "text.book.closed", title: "语法本", count: store.starredGrammarCount(), unit: "条语法") {
+                    wideEntry(
+                        icon: "text.book.closed",
+                        title: "语法本",
+                        count: store.starredGrammarCount(),
+                        unit: "条语法",
+                        fillsHeight: fillsHeight
+                    ) {
                         sheetItem = .grammarBook
                     }
                     wideDivider
-                    wideEntry(icon: "bookmark", title: "错题本", count: store.wrongBookEntries(kind: .wrong).count, unit: "道错题") {
+                    wideEntry(
+                        icon: "bookmark",
+                        title: "错题本",
+                        count: store.wrongBookEntries(kind: .wrong).count,
+                        unit: "道错题",
+                        fillsHeight: fillsHeight
+                    ) {
                         sheetItem = .wrongBook
                     }
                     wideDivider
-                    wideEntry(icon: "heart", title: "收藏本", count: store.favoriteCount(), unit: "道收藏") {
+                    wideEntry(
+                        icon: "heart",
+                        title: "收藏本",
+                        count: store.favoriteCount(),
+                        unit: "道收藏",
+                        fillsHeight: fillsHeight
+                    ) {
                         sheetItem = .favoriteBook
                     }
                     wideDivider
-                    wideEntry(icon: "note.text", title: "笔记本", count: store.allNotes().count, unit: "篇笔记") {
+                    wideEntry(
+                        icon: "note.text",
+                        title: "笔记本",
+                        count: store.allNotes().count,
+                        unit: "篇笔记",
+                        fillsHeight: fillsHeight
+                    ) {
                         sheetItem = .notes
                     }
                 }
             }
         } else {
             sectionCard("学习本") {
-                LazyVGrid(columns: compactColumns, spacing: 6) {
+                LazyVGrid(columns: gridColumns(columnCount), spacing: 6) {
                     compactEntry(icon: "character.book.closed", title: "生词本", count: store.starredWords().count, unit: "个生词") {
                         sheetItem = .wordbook
                     }
@@ -817,34 +1092,64 @@ struct HomeView: View {
     }
 
     @ViewBuilder
-    private func toolsCard(isWide: Bool = false, boardHeight: CGFloat = Self.wideDashboardHeight) -> some View {
-        if isWide {
-            wideSectionCard("工具箱", height: boardHeight) {
+    private func toolsCard(usesList: Bool, fillsHeight: Bool, columnCount: Int = 5) -> some View {
+        if usesList {
+            wideSectionCard("工具箱", fillsHeight: fillsHeight) {
                 VStack(spacing: 0) {
-                    wideEntry(icon: "magnifyingglass", title: "全部搜索", count: nil, unit: nil) {
+                    wideEntry(
+                        icon: "magnifyingglass",
+                        title: "全部搜索",
+                        count: nil,
+                        unit: nil,
+                        fillsHeight: fillsHeight
+                    ) {
                         sheetItem = .search
                     }
                     wideDivider
-                    wideEntry(icon: "chart.bar", title: "学习统计", count: nil, unit: nil) {
+                    wideEntry(
+                        icon: "chart.bar",
+                        title: "学习统计",
+                        count: nil,
+                        unit: nil,
+                        fillsHeight: fillsHeight
+                    ) {
                         sheetItem = .stats
                     }
                     wideDivider
-                    wideEntry(icon: "checkmark.seal", title: "真题成绩", count: nil, unit: nil) {
+                    wideEntry(
+                        icon: "checkmark.seal",
+                        title: "真题成绩",
+                        count: nil,
+                        unit: nil,
+                        fillsHeight: fillsHeight
+                    ) {
                         sheetItem = .examRecords
                     }
                     wideDivider
-                    wideEntry(icon: "a.square", title: "五十音表", count: nil, unit: nil) {
+                    wideEntry(
+                        icon: "a.square",
+                        title: "五十音表",
+                        count: nil,
+                        unit: nil,
+                        fillsHeight: fillsHeight
+                    ) {
                         sheetItem = .kana
                     }
                     wideDivider
-                    wideEntry(icon: "list.bullet.indent", title: "句法解析", count: nil, unit: nil) {
+                    wideEntry(
+                        icon: "list.bullet.indent",
+                        title: "句法解析",
+                        count: nil,
+                        unit: nil,
+                        fillsHeight: fillsHeight
+                    ) {
                         sheetItem = .sentence
                     }
                 }
             }
         } else {
             sectionCard("工具箱") {
-                LazyVGrid(columns: compactColumns, spacing: 6) {
+                LazyVGrid(columns: gridColumns(columnCount), spacing: 6) {
                     compactEntry(icon: "magnifyingglass", title: "全部搜索", count: nil, unit: nil) {
                         sheetItem = .search
                     }
@@ -870,37 +1175,36 @@ struct HomeView: View {
             sectionTitle(title)
             content()
                 .padding(.horizontal, 8)
-                .padding(.vertical, 10)
+                .padding(.vertical, 12)
                 .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.card))
         }
     }
 
     private func wideSectionCard<Content: View>(
         _ title: String,
-        height: CGFloat,
+        fillsHeight: Bool,
         @ViewBuilder content: () -> Content
     ) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(.secondary)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
                 .padding(.top, 14)
                 .padding(.bottom, 6)
             content()
                 .padding(.horizontal, 10)
                 .padding(.bottom, 12)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
         .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.card))
-        .frame(height: height, alignment: .top)
     }
 
     private func sectionTitle(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 14, weight: .semibold))
-            .foregroundColor(.secondary)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.secondary)
             .padding(.leading, 6)
     }
 
@@ -913,42 +1217,44 @@ struct HomeView: View {
         title: String,
         count: Int?,
         unit: String?,
+        fillsHeight: Bool,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: icon)
-                    .font(.system(size: 21, weight: .medium))
-                    .foregroundColor(.brandAccent)
-                    .frame(width: 46, height: 46)
+                    .font(.title3.weight(.medium))
+                    .foregroundStyle(Color.brandAccent)
+                    .frame(minWidth: 46, minHeight: 46)
                     .background(
                         RoundedRectangle(cornerRadius: 13, style: .continuous)
                             .fill(Color.brandAccent.opacity(0.10))
                     )
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.primary)
-                        .lineLimit(1)
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
                     if let count {
                         Text(unit.map { "\(count) \($0)" } ?? "\(count)")
-                            .font(.system(size: 13))
+                            .font(.footnote)
                             .monospacedDigit()
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
                     }
                 }
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(Color.secondary.opacity(0.4))
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color.secondary.opacity(0.4))
             }
             .padding(.horizontal, 10)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: 54, maxHeight: fillsHeight ? .infinity : nil)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableButtonStyle())
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil)
         .accessibilityLabel(count.map { "\(title)，\($0) \(unit ?? "")" } ?? title)
     }
 
@@ -962,25 +1268,26 @@ struct HomeView: View {
         Button(action: action) {
             VStack(spacing: 4) {
                 Image(systemName: icon)
-                    .font(.system(size: 18, weight: .regular))
-                    .foregroundColor(.primary)
-                    .frame(height: 22)
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                    .frame(minHeight: 22)
                 Text(title)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                 if let count {
                     Text(unit.map { "\(count) \($0)" } ?? "\(count)")
-                        .font(.system(size: 10))
+                        .font(.caption)
                         .monospacedDigit()
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: 58)
+            .frame(maxWidth: .infinity, minHeight: 64)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableButtonStyle())
@@ -1016,6 +1323,25 @@ struct HomeView: View {
             KanaTableView()
         case .sentence:
             SentenceAnalysisView()
+        }
+    }
+}
+
+
+private extension View {
+    /// 首页固定页头里的 44pt 圆形设置按钮；iOS 26+ 使用系统液态玻璃，旧系统退回卡片语义底色。
+    @ViewBuilder
+    func homeHeaderGlassCircle(diameter: CGFloat) -> some View {
+        if #available(iOS 26.0, *) {
+            self
+                .padding(16)
+                .glassEffect(.regular.interactive(), in: InsetCircle(diameter: diameter))
+                .frame(width: diameter, height: diameter)
+                .contentShape(Circle())
+        } else {
+            self
+                .background(Circle().fill(Color.card))
+                .overlay(Circle().stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
         }
     }
 }
