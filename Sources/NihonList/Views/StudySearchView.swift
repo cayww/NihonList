@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 全部搜索：一次检索完整单词库、语法库、错题本、收藏本、笔记本与已缓存试卷题目。
+/// 全局搜索：一次检索完整单词库、语法库、错题本、收藏本、笔记本与已缓存试卷题目。
 /// 中文、日文都能搜；结果可按单词、语法、错题与收藏、笔记、真题分类筛选。
 struct StudySearchView: View {
     @EnvironmentObject private var store: AppStore
@@ -77,7 +77,7 @@ struct StudySearchView: View {
             .frame(maxWidth: PadContentWidth.regular)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(AppBackground())
-            .navigationTitle("全部搜索")
+            .navigationTitle("全局搜索")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

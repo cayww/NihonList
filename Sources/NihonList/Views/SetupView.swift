@@ -182,27 +182,31 @@ struct SetupView: View {
 
     private func start() {
         guard canStartNow else { return }
-        setupSkipped = true
         let wordOn = wordEnabled
         let grammarOn = grammarEnabled
+        var startedAnyPlan = false
         withAnimation(setupAnimation) {
             if wordOn {
-                _ = store.startPlan(
+                startedAnyPlan = store.startPlan(
                     from: effectiveWordSource,
                     totalLists: wordListCount,
                     sequential: wordSequential,
                     reviewOffsets: wordReviewPreset.offsets
-                )
+                ) || startedAnyPlan
             }
             if grammarOn {
-                _ = store.startPlan(
+                startedAnyPlan = store.startPlan(
                     from: effectiveGrammarSource,
                     totalLists: grammarListCount,
                     sequential: grammarSequential,
                     reviewOffsets: grammarReviewPreset.offsets
-                )
+                ) || startedAnyPlan
+            }
+            if startedAnyPlan {
+                setupSkipped = true
             }
         }
+        guard startedAnyPlan else { return }
         store.updateSettings { $0.studyModeRaw = (wordOn ? StudyMode.words : .grammar).rawValue }
         ToolHaptic.success()
     }

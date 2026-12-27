@@ -206,6 +206,7 @@ struct ExamStudyView: View {
         } label: {
             Label("学习统计", systemImage: "chart.bar")
         }
+        Divider()
         Button {
             sheetItem = .wrongBook
         } label: {

@@ -96,4 +96,37 @@ final class AppStoreTests: XCTestCase {
         XCTAssertNil(store.state.notes?[key])
         XCTAssertNil(store.state.notes)
     }
+
+    func testPlanKeysUseLibraryPrefixAndRoundTrip() {
+        XCTAssertEqual(AppStore.levelPlanKey(level: .n5, library: .standard), "standard:N5")
+        XCTAssertEqual(AppStore.levelPlanKey(level: .n5, library: .extended), "extended:N5")
+        XCTAssertEqual(AppStore.levelPlanKey(level: .unleveled, library: .extended), "extended:未分级")
+        XCTAssertEqual(AppStore.collectionPlanKey(collectionID: "book:kaoyan", library: .extended), "extended:collection:book:kaoyan")
+
+        let standard = AppStore.parseLevelPlanKey("standard:N5")
+        XCTAssertEqual(standard?.library, .standard)
+        XCTAssertEqual(standard?.level, .n5)
+        let extended = AppStore.parseLevelPlanKey("extended:N1")
+        XCTAssertEqual(extended?.library, .extended)
+        XCTAssertEqual(extended?.level, .n1)
+        let unleveled = AppStore.parseLevelPlanKey("extended:未分级")
+        XCTAssertEqual(unleveled?.library, .extended)
+        XCTAssertEqual(unleveled?.level, .unleveled)
+
+        XCTAssertNil(AppStore.parseLevelPlanKey("N5"))
+        XCTAssertNil(AppStore.parseLevelPlanKey("extended:unknown"))
+        XCTAssertEqual(AppStore.library(forPlanKey: "extended:N5"), .extended)
+        XCTAssertEqual(AppStore.grammarLibrary(forPlanKey: "extended:collection:c"), .extended)
+        XCTAssertEqual(AppStore.grammarCollectionPlanKey(collectionID: "c", library: .extended), "extended:collection:c")
+    }
+
+    func testTodayPlanSummaryDistinguishesNoPlanFromNoTasks() {
+        let noPlan = TodayPlanSummary(word: nil, grammar: nil, hasPlan: false)
+        XCTAssertFalse(noPlan.hasPlan)
+        XCTAssertFalse(noPlan.hasTasks)
+
+        let planWithoutTodayTasks = TodayPlanSummary(word: nil, grammar: nil)
+        XCTAssertTrue(planWithoutTodayTasks.hasPlan)
+        XCTAssertFalse(planWithoutTodayTasks.hasTasks)
+    }
 }

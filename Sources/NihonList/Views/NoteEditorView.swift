@@ -1533,9 +1533,7 @@ struct NotesListView: View {
     }
 
     private var showsCustomFilterBar: Bool {
-        guard scope == .all, sourceFilter == .custom else { return false }
-        guard cachedNotes.contains(where: { $0.source == .custom }) else { return false }
-        return !availableTags.isEmpty
+        scope == .all && sourceFilter == .custom && !availableTags.isEmpty
     }
 
     /// 标签筛选条：点一下即按标签过滤，再点一次取消；标签按使用数量排序并显示笔记数。
@@ -1685,7 +1683,10 @@ struct NotesListView: View {
                     Image(systemName: "pencil.tip")
                         .font(.system(size: 11))
                         .foregroundColor(.brandAccent)
-                    Text("手写命中：\(handwritingPreview)")
+                    Text(MatchText.highlighted(
+                        "手写命中：\(handwritingPreview)",
+                        tokens: SearchIndex.tokens(from: settledQuery)
+                    ))
                         .font(.system(size: 13))
                         .foregroundColor(.secondary)
                         .lineLimit(2)
@@ -1796,7 +1797,7 @@ struct NotesListView: View {
             : cachedNotes.filter { $0.source == source }
         scopedCount = baseScoped.count
         var scoped = baseScoped
-        let customFilterActive = scope == .all && (source == .all || source == .custom)
+        let customFilterActive = scope == .all && source == .custom
         if customFilterActive, let selectedTag {
             let needle = selectedTag.lowercased()
             scoped = scoped.filter { item in

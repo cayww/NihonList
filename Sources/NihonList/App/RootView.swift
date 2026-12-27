@@ -18,6 +18,10 @@ struct RootView: View {
         case main
     }
 
+    static func shouldMarkSetupCompleted(hasWordPlan: Bool, hasGrammarPlan: Bool) -> Bool {
+        hasWordPlan || hasGrammarPlan
+    }
+
     static func phase(isReady: Bool, hasAnyPlan: Bool, setupSkipped: Bool) -> RootPhase {
         guard isReady else { return .launching }
         if !hasAnyPlan && !setupSkipped { return .setup }
@@ -80,8 +84,8 @@ struct RootView: View {
     /// 启动加载完成后再触发提醒 / 同步 / 打卡，避免用空的初始状态执行副作用。
     private func bootstrapIfReady() {
         guard store.isReady else { return }
-        // 已有计划的旧安装也标记引导已结束，避免后续删除全部计划时被送回首次引导。
-        if store.plan != nil || store.grammarPlan != nil {
+        // 已有计划时标记引导已结束，避免后续删除全部计划时被送回首次引导。
+        if Self.shouldMarkSetupCompleted(hasWordPlan: store.plan != nil, hasGrammarPlan: store.grammarPlan != nil) {
             setupSkipped = true
         }
         let s = store.settings

@@ -9,6 +9,7 @@ struct PlanCenterView: View {
     let subject: PlanSubject
 
     @State private var showNewPlan = false
+    @State private var pendingDeleteKey: String?
 
     var body: some View {
         NavigationStack {
@@ -93,13 +94,32 @@ struct PlanCenterView: View {
                     )
                 }
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    SettingsConfirmButton(
-                        action: .delete(key: entry.key, title: entry.title),
-                        role: .destructive,
-                        perform: handleConfirm
-                    ) {
+                    Button(role: .destructive) {
+                        pendingDeleteKey = entry.key
+                    } label: {
                         Label("删除", systemImage: "trash")
                     }
+                }
+                .confirmationDialog(
+                    PlanCenterAction.delete(key: entry.key, title: entry.title).title,
+                    isPresented: Binding(
+                        get: { pendingDeleteKey == entry.key },
+                        set: { isPresented in
+                            if !isPresented, pendingDeleteKey == entry.key {
+                                pendingDeleteKey = nil
+                            }
+                        }
+                    ),
+                    titleVisibility: .visible,
+                    presenting: entry
+                ) { target in
+                    let action = PlanCenterAction.delete(key: target.key, title: target.title)
+                    Button(action.confirmLabel, role: action.confirmRole) {
+                        handleConfirm(action)
+                    }
+                    Button("取消", role: .cancel) {}
+                } message: { target in
+                    Text(PlanCenterAction.delete(key: target.key, title: target.title).message)
                 }
             }
             Button {
@@ -266,14 +286,6 @@ enum PlanCenterAction: SettingsConfirmAction {
     case restart
     case clear
     case delete(key: String, title: String)
-
-    var id: String {
-        switch self {
-        case .restart: return "restart"
-        case .clear: return "clear"
-        case .delete(let key, _): return "delete:\(key)"
-        }
-    }
 
     var title: String {
         switch self {

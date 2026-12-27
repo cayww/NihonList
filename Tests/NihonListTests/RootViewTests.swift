@@ -33,4 +33,11 @@ final class RootViewTests: XCTestCase {
             .main
         )
     }
+
+    func testBootstrapMarksSetupCompletedOnlyWhenAnyPlanExists() {
+        XCTAssertFalse(RootView.shouldMarkSetupCompleted(hasWordPlan: false, hasGrammarPlan: false))
+        XCTAssertTrue(RootView.shouldMarkSetupCompleted(hasWordPlan: true, hasGrammarPlan: false))
+        XCTAssertTrue(RootView.shouldMarkSetupCompleted(hasWordPlan: false, hasGrammarPlan: true))
+        XCTAssertTrue(RootView.shouldMarkSetupCompleted(hasWordPlan: true, hasGrammarPlan: true))
+    }
 }

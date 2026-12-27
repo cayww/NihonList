@@ -96,19 +96,6 @@ enum LearningDataAction: SettingsConfirmAction {
     case answers
     case notes
 
-    var id: String {
-        switch self {
-        case .masteredWords: return "masteredWords"
-        case .wordbook: return "wordbook"
-        case .masteredGrammar: return "masteredGrammar"
-        case .grammarBook: return "grammarBook"
-        case .wrongBook: return "wrongBook"
-        case .favorites: return "favorites"
-        case .answers: return "answers"
-        case .notes: return "notes"
-        }
-    }
-
     var title: String {
         switch self {
         case .masteredWords: return "清除已掌握单词记录？"

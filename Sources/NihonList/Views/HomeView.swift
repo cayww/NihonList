@@ -1250,7 +1250,7 @@ struct HomeView: View {
                 VStack(spacing: 0) {
                     wideEntry(
                         icon: "magnifyingglass",
-                        title: "全部搜索",
+                        title: "全局搜索",
                         count: nil,
                         unit: nil,
                         fillsHeight: fillsHeight
@@ -1302,7 +1302,7 @@ struct HomeView: View {
         } else {
             sectionCard("工具箱", density: density) {
                 LazyVGrid(columns: gridColumns(columnCount), spacing: 6) {
-                    compactEntry(icon: "magnifyingglass", title: "全部搜索", count: nil, unit: nil, density: density) {
+                    compactEntry(icon: "magnifyingglass", title: "全局搜索", count: nil, unit: nil, density: density) {
                         sheetItem = .search
                     }
                     compactEntry(icon: "chart.bar", title: "学习统计", count: nil, unit: nil, density: density) {

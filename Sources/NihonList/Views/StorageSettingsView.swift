@@ -5,14 +5,6 @@ private enum StorageDownloadAction: SettingsConfirmAction {
     case examples(count: Int, sizeText: String)
     case grammar(count: Int, sizeText: String)
 
-    var id: String {
-        switch self {
-        case .library(let library): return "download-\(library.rawValue)"
-        case .examples: return "download-examples"
-        case .grammar: return "download-grammar"
-        }
-    }
-
     var title: String {
         switch self {
         case .library(let library):
@@ -51,21 +43,6 @@ private enum StorageClear: SettingsConfirmAction {
     case clipLevel(level: String, examIDs: [String])
     case pictures
 
-    var id: String {
-        switch self {
-        case .audio(let library): return "audio-\(library.rawValue)"
-        case .exampleAudio: return "exampleAudio"
-        case .grammarAudio: return "grammarAudio"
-        case .paper: return "paper"
-        case .paperLevel(let level, _): return "paper-\(level)"
-        case .examAudio: return "examAudio"
-        case .examAudioLevel(let level, _): return "examAudio-\(level)"
-        case .clip: return "clip"
-        case .clipLevel(let level, _): return "clip-\(level)"
-        case .pictures: return "pictures"
-        }
-    }
-
     var title: String {
         switch self {
         case .audio(let library): return "删除\(library == .standard ? "标准词" : "扩展词")发音缓存？"
@@ -76,7 +53,7 @@ private enum StorageClear: SettingsConfirmAction {
         case .examAudio: return "删除整套听力缓存？"
         case .examAudioLevel(let level, _): return "删除 \(level) 整套听力缓存？"
         case .clip: return "删除逐题听力片段缓存？"
-        case .clipLevel(let level, _): return "删除 \(level) 逐题听力片段？"
+        case .clipLevel(let level, _): return "删除 \(level) 逐题听力片段缓存？"
         case .pictures: return "删除真题配图缓存？"
         }
     }

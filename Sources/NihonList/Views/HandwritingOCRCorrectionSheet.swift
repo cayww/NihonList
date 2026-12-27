@@ -12,6 +12,7 @@ struct HandwritingOCRCorrectionSheet: View {
     @State private var fullText = ""
     @State private var usesFullText = false
     @State private var loaded = false
+    @State private var isCorrectionListExpanded = false
     @State private var showRerecognizeConfirm = false
 
     var body: some View {
@@ -19,32 +20,35 @@ struct HandwritingOCRCorrectionSheet: View {
             Form {
                 if !lines.isEmpty {
                     Section {
-                        ForEach($lines) { $line in
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack(spacing: 8) {
-                                    Text("第 \(line.original.page) 页")
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundColor(.brandAccent)
-                                    Spacer(minLength: 8)
-                                    if line.original.confidence > 0 {
-                                        Text("置信度 \(Int((line.original.confidence * 100).rounded()))%")
-                                            .font(.system(size: 11))
-                                            .foregroundColor(.secondary)
-                                            .monospacedDigit()
+                        SettingsDisclosureHeader(
+                            title: "逐行校正",
+                            summary: "\(lines.count) 行",
+                            isExpanded: $isCorrectionListExpanded
+                        )
+                        if isCorrectionListExpanded {
+                            ForEach($lines) { $line in
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack(spacing: 8) {
+                                        Text("第 \(line.original.page) 页")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundColor(.brandAccent)
+                                        Spacer(minLength: 8)
+                                        if line.original.confidence > 0 {
+                                            Text("置信度 \(Int((line.original.confidence * 100).rounded()))%")
+                                                .font(.system(size: 11))
+                                                .foregroundColor(.secondary)
+                                                .monospacedDigit()
+                                        }
                                     }
+                                    TextField("识别文本", text: $line.text, axis: .vertical)
+                                        .font(.system(size: 15))
+                                        .lineLimit(1...4)
+                                        .textInputAutocapitalization(.never)
+                                        .autocorrectionDisabled()
                                 }
-                                TextField("识别文本", text: $line.text, axis: .vertical)
-                                    .font(.system(size: 15))
-                                    .lineLimit(1...4)
-                                    .textInputAutocapitalization(.never)
-                                    .autocorrectionDisabled()
+                                .padding(.vertical, 2)
                             }
-                            .padding(.vertical, 2)
                         }
-                    } header: {
-                        Text("逐行校正")
-                    } footer: {
-                        Text("修改后点保存，新文本会立即用于本笔记搜索；纠正过的词会加入自定义词库，帮助后续识别。清空某一行可把它从搜索中移除。")
                     }
                 } else if usesFullText {
                     Section {
@@ -55,8 +59,6 @@ struct HandwritingOCRCorrectionSheet: View {
                             .autocorrectionDisabled()
                     } header: {
                         Text("识别文本")
-                    } footer: {
-                        Text("当前没有逐行位置信息，直接修改整段识别文本；保存后用于搜索，纠正过的词会加入自定义词库。")
                     }
                 } else {
                     Section {
@@ -85,8 +87,6 @@ struct HandwritingOCRCorrectionSheet: View {
                     } message: {
                         Text("现有识别文本和手动校正会被替换为按当前墨迹重新识别的结果。")
                     }
-                } footer: {
-                    Text("保留当前墨迹，丢弃现有识别文本和稳定基线，按最新识别结果重新生成，可能覆盖手动校正。")
                 }
             }
             .navigationTitle("校正手写识别")

@@ -88,7 +88,7 @@ struct SettingsDisclosureHeader: View {
 }
 
 /// 设置页危险操作的统一确认弹窗协议。
-protocol SettingsConfirmAction: Identifiable {
+protocol SettingsConfirmAction {
     var title: String { get }
     var message: String { get }
     var confirmLabel: String { get }
@@ -141,7 +141,8 @@ struct SettingsConfirmButton<A: SettingsConfirmAction, Label: View>: View {
 struct ReminderSettingsSection: View {
     @EnvironmentObject var store: AppStore
     @Environment(\.openURL) private var openURL
-    @State private var showDenied = false
+    @State private var showReminderDenied = false
+    @State private var showBadgeDenied = false
 
     var body: some View {
         Section {
@@ -152,6 +153,7 @@ struct ReminderSettingsSection: View {
                     syncReminder()
                 }
             ))
+            .deniedNotificationAlert(isPresented: $showReminderDenied, openURL: openURL)
             if store.settings.reminderEnabled {
                 DatePicker("提醒时间", selection: Binding(
                     get: { reminderDate },
@@ -172,7 +174,7 @@ struct ReminderSettingsSection: View {
                         store.setAppBadgeEnabled(true) { granted in
                             if !granted {
                                 store.setAppBadgeEnabled(false)
-                                showDenied = true
+                                showBadgeDenied = true
                             }
                         }
                     } else {
@@ -180,16 +182,7 @@ struct ReminderSettingsSection: View {
                     }
                 }
             ))
-            .alert("无法开启提醒", isPresented: $showDenied) {
-                Button("取消", role: .cancel) {}
-                Button("前往设置") {
-                    if let url = URL(string: UIApplication.openSettingsURLString) {
-                        openURL(url)
-                    }
-                }
-            } message: {
-                Text("请在系统设置中允许 NihonList 发送通知，再开启每日提醒或桌面角标。")
-            }
+            .deniedNotificationAlert(isPresented: $showBadgeDenied, openURL: openURL)
         } header: {
             Text("每日计划提醒")
         } footer: {
@@ -200,7 +193,7 @@ struct ReminderSettingsSection: View {
             store.syncAppBadge(requestPermission: true) { granted in
                 guard !granted else { return }
                 store.setAppBadgeEnabled(false)
-                showDenied = true
+                showBadgeDenied = true
             }
         }
     }
@@ -217,11 +210,28 @@ struct ReminderSettingsSection: View {
         NotificationService.shared.sync(enabled: s.reminderEnabled, hour: s.reminderHour, minute: s.reminderMinute) { granted in
             if !granted && s.reminderEnabled {
                 store.updateSettings { $0.reminderEnabled = false }
-                showDenied = true
+                showReminderDenied = true
             } else if granted && s.reminderEnabled && s.appBadgeEnabledValue {
                 // 刚授予通知权限（含 badge），顺手把今日剩余任务角标显示出来。
                 store.syncAppBadge(requestPermission: false)
             }
+        }
+    }
+}
+
+
+private extension View {
+    /// 把通知权限被拒的提示挂到实际触发它的开关上，保证 iPad / iOS 26 从正确位置展开。
+    func deniedNotificationAlert(isPresented: Binding<Bool>, openURL: OpenURLAction) -> some View {
+        alert("无法开启提醒", isPresented: isPresented) {
+            Button("取消", role: .cancel) {}
+            Button("前往设置") {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    openURL(url)
+                }
+            }
+        } message: {
+            Text("请在系统设置中允许 NihonList 发送通知，再开启每日提醒或桌面角标。")
         }
     }
 }
