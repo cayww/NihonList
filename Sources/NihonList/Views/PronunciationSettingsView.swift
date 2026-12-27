@@ -28,7 +28,7 @@ struct PronunciationSettingsView: View {
             } header: {
                 Text("系统发音")
             } footer: {
-                Text("发音包含 NHK 真人发音、TTS 合成发音与系统 TTS 发音；TTS 合成发音可能不准。本页语速只影响系统 TTS 朗读。")
+                Text("发音包含 NHK 真人发音、TTS 合成发音与系统 TTS 发音；TTS 合成发音受语音合成技术限制，可能存在偏差。本页语速仅影响系统 TTS 朗读。")
             }
         }
         .navigationTitle("发音")
