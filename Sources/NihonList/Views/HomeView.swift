@@ -66,6 +66,17 @@ struct HomeView: View {
         case kana
         case sentence
 
+        /// 学习本与工具箱内容信息量较大，iPad 上改为全屏页面，避免默认 form sheet 过小。
+        var usesFullScreenOnPad: Bool {
+            switch self {
+            case .wordbook, .grammarBook, .wrongBook, .favoriteBook, .notes,
+                 .search, .stats, .examRecords, .kana, .sentence:
+                return true
+            case .settings, .planCenter:
+                return false
+            }
+        }
+
         var id: String {
             switch self {
             case .planCenter(let subject): return "planCenter-\(subject.rawValue)"
@@ -186,9 +197,33 @@ struct HomeView: View {
             .background(AppBackground())
         }
         .background(AppBackground())
-        .sheet(item: $sheetItem) { item in
+        .sheet(item: sheetBinding) { item in
             sheetContent(for: item)
         }
+        .fullScreenCover(item: fullScreenBinding) { item in
+            sheetContent(for: item)
+        }
+    }
+
+    /// iPad（regular 宽度）上把学习本 / 工具箱内容交给全屏页面；设置与计划中心仍保留表单弹窗。
+    private var sheetBinding: Binding<HomeSheet?> {
+        Binding(
+            get: {
+                guard let sheetItem else { return nil }
+                return horizontalSizeClass == .regular && sheetItem.usesFullScreenOnPad ? nil : sheetItem
+            },
+            set: { sheetItem = $0 }
+        )
+    }
+
+    private var fullScreenBinding: Binding<HomeSheet?> {
+        Binding(
+            get: {
+                guard let sheetItem else { return nil }
+                return horizontalSizeClass == .regular && sheetItem.usesFullScreenOnPad ? sheetItem : nil
+            },
+            set: { sheetItem = $0 }
+        )
     }
 
     // MARK: - Header
