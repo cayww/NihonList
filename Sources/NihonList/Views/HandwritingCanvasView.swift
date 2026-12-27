@@ -99,9 +99,19 @@ enum HandwritingImageRenderer {
         let drawing: PKDrawing
         let pageOrigin: CGPoint
         let pageWidth: CGFloat
+        let pageHeight: CGFloat
         /// 画布坐标换算到导出显示宽度的比例；不超过 1，用于把画布坐标等比缩放到导出页宽。
         let displayScale: CGFloat
         let totalDisplayHeight: CGFloat
+
+        /// 把 OCR 保存的整篇文档归一化行坐标映射回 PencilKit 画布坐标。
+        func drawingRect(for line: NoteHandwritingLine) -> CGRect {
+            let x = pageOrigin.x + CGFloat(line.x) * pageWidth
+            let y = pageOrigin.y + CGFloat(line.y) * pageHeight
+            let width = max(CGFloat(line.width) * pageWidth, 4)
+            let height = max(CGFloat(line.height) * pageHeight, 4)
+            return CGRect(x: x, y: y, width: width, height: height)
+        }
     }
 
     static func layout(data: Data, width: CGFloat) -> Layout? {
@@ -130,6 +140,7 @@ enum HandwritingImageRenderer {
             drawing: drawing,
             pageOrigin: CGPoint(x: pageOriginX, y: pageOriginY),
             pageWidth: pageWidth,
+            pageHeight: pageHeight,
             displayScale: displayScale,
             totalDisplayHeight: pageHeight * displayScale
         )
@@ -187,6 +198,8 @@ final class PagingCanvasView: PKCanvasView {
     private var lastReportedPageInfo: (current: Int, total: Int)?
     var onPageInfoChange: ((Int, Int) -> Void)?
     weak var paperBackground: NotePaperBackgroundView?
+    weak var highlightView: HandwritingHighlightView?
+    private var highlightRect: CGRect?
 
     /// 恢复已保存的手写页数；空白页没有笔迹坐标，必须单独持久化页数才能保留。
     func ensureMinimumPageCount(_ count: Int) {
@@ -204,9 +217,70 @@ final class PagingCanvasView: PKCanvasView {
         syncPaperBackground()
     }
 
-    /// 把当前滚动偏移与缩放传给背景纸张，让横线/网格与墨迹一起移动。
+    /// 把当前滚动偏移与缩放传给背景纸张和高亮层，让它们与墨迹一起移动。
     func syncPaperBackground() {
         paperBackground?.sync(zoom: zoomScale, offset: contentOffset)
+        syncHighlightOverlay()
+    }
+
+    /// 设置手写搜索命中的画布坐标区域；传 nil 隐藏高亮。
+    func setHighlightRect(_ rect: CGRect?) {
+        let changed = highlightRect != rect
+        highlightRect = rect
+        syncHighlightOverlay()
+        if changed, rect != nil {
+            highlightView?.pulseHighlight()
+        }
+    }
+
+    private func syncHighlightOverlay() {
+        guard let highlightView else { return }
+        guard let rect = highlightRect else {
+            highlightView.isHidden = true
+            return
+        }
+        let scale = max(zoomScale, 0.01)
+        let visibleRect = CGRect(
+            x: rect.minX * scale - contentOffset.x,
+            y: rect.minY * scale - contentOffset.y,
+            width: rect.width * scale,
+            height: rect.height * scale
+        )
+        guard visibleRect.maxX >= -24,
+              visibleRect.minX <= bounds.width + 24,
+              visibleRect.maxY >= -24,
+              visibleRect.minY <= bounds.height + 24 else {
+            highlightView.isHidden = true
+            return
+        }
+        highlightView.isHidden = false
+        highlightView.frame = visibleRect
+    }
+
+    /// 滚动到某个画布坐标区域，并保证目标不会贴近屏幕底边。
+    func scrollToDrawingRect(_ rect: CGRect, animated: Bool = true) {
+        guard bounds.height > 1, bounds.width > 1, rect.width > 0, rect.height > 0 else { return }
+        if abs(zoomScale - 1) > 0.01 {
+            setZoomScale(1, animated: false)
+        }
+        let safeBottom = rect.maxY + 32
+        if safeBottom.isFinite, safeBottom > 0 {
+            ensureContentIncludes(bottom: safeBottom)
+        }
+        let targetPage = max(1, Int(ceil(max(rect.maxY, 1) / bounds.height)))
+        ensureMinimumPageCount(targetPage)
+        let scale = max(zoomScale, 0.01)
+        let desiredOffsetY = rect.midY * scale - bounds.height * 0.38
+        let scaledMinimum = max(minimumContentHeight, CGFloat(minimumPageCount) * bounds.height) * scale
+        let maxOffsetY = max(0, max(contentSize.height, scaledMinimum) - bounds.height)
+        let targetOffsetY = min(max(desiredOffsetY, 0), maxOffsetY)
+        setContentOffset(CGPoint(x: contentOffset.x, y: targetOffsetY), animated: animated)
+        syncPaperBackground()
+        reportPageInfo()
+        DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.35 : 0)) { [weak self] in
+            self?.reportPageInfo()
+            self?.syncPaperBackground()
+        }
     }
 
     /// 重新载入已有墨迹时，保证画布高度包含墨迹最低点，避免滚动区域装不下旧笔迹。
@@ -327,17 +401,53 @@ final class PagingCanvasView: PKCanvasView {
     }
 }
 
+/// 手写搜索命中高亮：位于画布上方、不接收触摸，位置随滚动与缩放同步。
+final class HandwritingHighlightView: UIView {
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        isHidden = true
+        backgroundColor = UIColor.systemOrange.withAlphaComponent(0.22)
+        layer.borderColor = UIColor.systemOrange.withAlphaComponent(0.95).cgColor
+        layer.borderWidth = 1.5
+        layer.cornerRadius = 6
+        layer.shadowColor = UIColor.systemOrange.cgColor
+        layer.shadowOpacity = 0.28
+        layer.shadowRadius = 6
+        layer.shadowOffset = .zero
+    }
+
+    required init?(coder: NSCoder) { fatalError("No storyboard") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layer.cornerRadius = min(6, max(bounds.height, bounds.width) * 0.25)
+    }
+
+    func pulseHighlight() {
+        guard !isHidden else { return }
+        let animation = CABasicAnimation(keyPath: "opacity")
+        animation.fromValue = 0.35
+        animation.toValue = 1.0
+        animation.duration = 0.32
+        layer.add(animation, forKey: "highlightPulse")
+    }
+}
+
 /// 容器：纸张背景固定铺在可见视口，PencilKit 画布透明叠在上方，滚动/缩放时同步重绘纸张。
 final class NoteHandwritingContainerView: UIView {
     let paperView = NotePaperBackgroundView()
     let canvas = PagingCanvasView()
+    let highlightView = HandwritingHighlightView()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
         addSubview(paperView)
         addSubview(canvas)
+        addSubview(highlightView)
         canvas.paperBackground = paperView
+        canvas.highlightView = highlightView
     }
 
     required init?(coder: NSCoder) { fatalError("No storyboard") }
@@ -373,6 +483,7 @@ struct HandwritingCanvasView: UIViewRepresentable {
     let paperStyle: NotePaperStyle
     var paperDensity: NotePaperDensity = .standard
     var initialPageCount: Int = 1
+    var highlightRect: CGRect? = nil
 
     /// iPad 上禁用手指落笔：手指只负责滚动、缩放与选择，Apple Pencil 负责书写，
     /// 从根源避免双指手势起笔时在画布上留下误画；iPhone 没有 Pencil，仍保留手指书写。
@@ -427,6 +538,7 @@ struct HandwritingCanvasView: UIViewRepresentable {
         context.coordinator.ink.canvas = uiView.canvas
         uiView.paperStyle = paperStyle
         uiView.paperDensity = paperDensity
+        context.coordinator.updateHighlight(rect: highlightRect, canvas: uiView.canvas)
     }
 
     static func dismantleUIView(_ uiView: NoteHandwritingContainerView, coordinator: Coordinator) {
@@ -436,6 +548,7 @@ struct HandwritingCanvasView: UIViewRepresentable {
         coordinator.toolPicker.removeObserver(canvas)
         canvas.onPageInfoChange = nil
         canvas.paperBackground = nil
+        canvas.highlightView = nil
         if coordinator.ink.canvas === canvas {
             coordinator.ink.canvas = nil
         }
@@ -446,10 +559,33 @@ struct HandwritingCanvasView: UIViewRepresentable {
         let toolPicker = PKToolPicker()
         var lastSyncedData = Data()
         private var pendingFlush: DispatchWorkItem?
+        private var lastScrolledHighlightRect: CGRect?
 
         init(ink: NoteInkStore) {
             self.ink = ink
             super.init()
+        }
+
+        /// 高亮目标变化时滚动到该区域；画布尚未完成首轮布局时延后重试。
+        func updateHighlight(rect: CGRect?, canvas: PagingCanvasView) {
+            canvas.setHighlightRect(rect)
+            guard let rect else {
+                lastScrolledHighlightRect = nil
+                return
+            }
+            guard rect != lastScrolledHighlightRect else { return }
+            guard canvas.bounds.height > 1, canvas.bounds.width > 1 else {
+                DispatchQueue.main.async { [weak self, weak canvas] in
+                    guard let self, let canvas,
+                          canvas.bounds.height > 1, canvas.bounds.width > 1,
+                          self.lastScrolledHighlightRect != rect else { return }
+                    self.lastScrolledHighlightRect = rect
+                    canvas.scrollToDrawingRect(rect, animated: false)
+                }
+                return
+            }
+            lastScrolledHighlightRect = rect
+            canvas.scrollToDrawingRect(rect, animated: true)
         }
 
         func attachToolPicker(to canvas: PKCanvasView) {

@@ -32,6 +32,9 @@ struct NoteEditorView: View {
     /// 顶层只有预览 / 编辑两种状态；编辑时再选择文字或手写输入。
     @State private var isEditing: Bool
     @State private var editMode: NoteEditMode
+    @State private var showHandwritingSearch: Bool
+    @State private var handwritingSearchQuery: String
+    @State private var handwritingMatchIndex = 0
     @State private var showDeleteConfirm = false
     @State private var showClearInkConfirm = false
     @State private var isDeleted = false
@@ -57,6 +60,7 @@ struct NoteEditorView: View {
         initialPaperStyle: NotePaperStyle = .blank,
         initialPaperDensity: NotePaperDensity = .standard,
         initialHandwritingPageCount: Int = 1,
+        initialHandwritingSearchQuery: String = "",
         selectedOverride: Int? = nil,
         embeddedInNavigation: Bool = false
     ) {
@@ -65,22 +69,27 @@ struct NoteEditorView: View {
         self.subtitle = subtitle
         self.selectedOverride = selectedOverride
         self.embeddedInNavigation = embeddedInNavigation
+        let hasText = !initialText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let normalizedInk = NoteInkStore.normalizedInkData(initialInkData)
+        let hasInk = !normalizedInk.isEmpty
+        let searchQuery = initialHandwritingSearchQuery
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasHandwritingSearch = hasInk && !searchQuery.isEmpty
         _text = State(initialValue: initialText)
         _customTitle = State(initialValue: initialTitle)
         _customTagsText = State(initialValue: initialTags.joined(separator: " "))
         _paperStyle = State(initialValue: initialPaperStyle)
         _paperDensity = State(initialValue: initialPaperDensity)
         _isPinned = State(initialValue: initialPinned)
-        let hasText = !initialText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let normalizedInk = NoteInkStore.normalizedInkData(initialInkData)
-        let hasInk = !normalizedInk.isEmpty
         _ink = StateObject(wrappedValue: NoteInkStore(
             data: normalizedInk,
             pageCount: hasInk ? initialHandwritingPageCount : 1
         ))
-        // 只有「已有文字内容」时才默认进入只读排版预览；纯手写、仅标题与空笔记直接编辑。
-        _isEditing = State(initialValue: !hasText)
-        _editMode = State(initialValue: hasInk && !hasText ? .ink : .text)
+        // 从手写搜索结果进入时直接定位到手写模式；否则沿用文字优先、纯手写直接编辑的规则。
+        _isEditing = State(initialValue: hasHandwritingSearch || !hasText)
+        _editMode = State(initialValue: hasHandwritingSearch ? .ink : (hasInk && !hasText ? .ink : .text))
+        _showHandwritingSearch = State(initialValue: hasHandwritingSearch)
+        _handwritingSearchQuery = State(initialValue: hasHandwritingSearch ? searchQuery : "")
     }
 
     private var isCustomNote: Bool {
@@ -168,10 +177,21 @@ struct NoteEditorView: View {
             clipPlayer.stop()
         }
         .task(id: noteKey) {
+            HandwritingOCRService.shared.scheduleRecognition(for: noteKey, store: store)
             guard !isCustomNote else { return }
             noteContextLoader.prepare(noteKey: noteKey, store: store)
         }
         .presentationDragIndicator(.visible)
+        .onChange(of: handwritingSearchQuery) { _, _ in
+            handwritingMatchIndex = 0
+        }
+        .onChange(of: handwritingSearchMatches.count) { _, count in
+            if count == 0 {
+                handwritingMatchIndex = 0
+            } else if handwritingMatchIndex >= count {
+                handwritingMatchIndex = count - 1
+            }
+        }
     }
 
     private var content: some View {
@@ -437,6 +457,24 @@ struct NoteEditorView: View {
                     }
                     Spacer(minLength: 8)
                     if editMode == .ink {
+                        if !ink.isEmpty {
+                            Button {
+                                showHandwritingSearch.toggle()
+                                if !showHandwritingSearch {
+                                    handwritingSearchQuery = ""
+                                }
+                                ToolHaptic.tap()
+                            } label: {
+                                Image(systemName: showHandwritingSearch ? "magnifyingglass.circle.fill" : "magnifyingglass")
+                                    .font(.system(size: 15, weight: .medium))
+                                    .foregroundColor(showHandwritingSearch ? .brandAccent : .primary)
+                                    .frame(width: 28, height: 28)
+                                    .background(Circle().fill(Color.softFill))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("搜索手写内容")
+                            .accessibilityHint("在当前笔记的手写识别文本中查找并定位")
+                        }
                         paperStyleMenu
                     }
                     if editMode == .ink {
@@ -489,11 +527,117 @@ struct NoteEditorView: View {
                     }
                 }
             }
+            if isEditing && editMode == .ink && showHandwritingSearch {
+                handwritingSearchBar
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(AppBackground())
+    }
+
+    private var handwritingSearchBar: some View {
+        let matches = handwritingSearchMatches
+        let count = matches.count
+        let index = count > 0 ? min(max(handwritingMatchIndex, 0), count - 1) : 0
+        let trimmedQuery = handwritingSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let status: String
+        if trimmedQuery.isEmpty {
+            status = ""
+        } else if count > 0 {
+            status = "\(index + 1)/\(count)"
+        } else if hasHandwritingOCROutput {
+            status = "无匹配"
+        } else {
+            status = "识别中"
+        }
+        return HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(.secondary)
+            TextField("搜索本条手写内容", text: $handwritingSearchQuery)
+                .font(.system(size: 13))
+                .foregroundColor(.primary)
+                .textFieldStyle(.plain)
+                .submitLabel(.search)
+                .onSubmit { advanceHandwritingMatch(step: 1) }
+                .accessibilityLabel("搜索手写内容")
+            if !status.isEmpty {
+                Text(status)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(count > 0 ? .brandAccent : .secondary)
+                    .monospacedDigit()
+            }
+            if count > 0 {
+                Button {
+                    advanceHandwritingMatch(step: -1)
+                } label: {
+                    Image(systemName: "chevron.up")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(.plain)
+                .foregroundColor(.primary)
+                .accessibilityLabel("上一处手写匹配")
+
+                Button {
+                    advanceHandwritingMatch(step: 1)
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(width: 24, height: 24)
+                }
+                .buttonStyle(.plain)
+                .foregroundColor(.primary)
+                .accessibilityLabel("下一处手写匹配")
+            }
+            Button {
+                showHandwritingSearch = false
+                handwritingSearchQuery = ""
+                ToolHaptic.tap()
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 14))
+                    .foregroundColor(.secondary)
+                    .frame(width: 24, height: 24)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("关闭手写搜索")
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 34)
+        .background(Capsule().fill(Color.softFill))
+    }
+
+    private var handwritingSearchMatches: [NoteHandwritingLine] {
+        let lines = store.state.notes?[noteKey]?.handwritingOCRLines ?? []
+        return HandwritingOCRSearch.matchingLines(in: lines, query: handwritingSearchQuery)
+    }
+
+    private var hasHandwritingOCROutput: Bool {
+        store.state.notes?[noteKey]?.handwritingOCRText != nil
+    }
+
+    private var currentHandwritingHighlightRect: CGRect? {
+        guard isEditing, editMode == .ink, !ink.data.isEmpty else { return nil }
+        let matches = handwritingSearchMatches
+        guard !matches.isEmpty else { return nil }
+        let index = min(max(handwritingMatchIndex, 0), matches.count - 1)
+        guard let layout = HandwritingImageRenderer.layout(
+            data: ink.data,
+            width: HandwritingOCRService.renderWidth
+        ) else { return nil }
+        let rect = layout.drawingRect(for: matches[index])
+        return rect.insetBy(dx: -8, dy: -5)
+    }
+
+    private func advanceHandwritingMatch(step: Int) {
+        let matches = handwritingSearchMatches
+        guard !matches.isEmpty else { return }
+        let current = min(max(handwritingMatchIndex, 0), matches.count - 1)
+        handwritingMatchIndex = (current + step + matches.count) % matches.count
+        ToolHaptic.tap()
     }
 
     private var paperStyleMenu: some View {
@@ -740,7 +884,8 @@ struct NoteEditorView: View {
                 ink: ink,
                 paperStyle: paperStyle,
                 paperDensity: paperDensity,
-                initialPageCount: ink.totalPages
+                initialPageCount: ink.totalPages,
+                highlightRect: currentHandwritingHighlightRect
             )
         }
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -1110,6 +1255,7 @@ struct NotesListView: View {
                 initialPaperStyle: item.note.paperStyle ?? .blank,
                 initialPaperDensity: item.note.paperDensity ?? .standard,
                 initialHandwritingPageCount: item.note.handwritingPageCount ?? 1,
+                initialHandwritingSearchQuery: handwritingMatchPreview(for: item) != nil ? settledQuery : "",
                 embeddedInNavigation: true
             )
         } label: {

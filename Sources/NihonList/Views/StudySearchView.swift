@@ -57,6 +57,7 @@ struct StudySearchView: View {
 
     private struct NoteEditorTarget: Identifiable {
         let key: String
+        let handwritingQuery: String?
         var id: String { key }
     }
 
@@ -109,7 +110,7 @@ struct StudySearchView: View {
                 destination(for: item)
             }
             .fullScreenCover(item: $noteTarget) { item in
-                noteDestination(for: item.key)
+                noteDestination(for: item)
             }
         }
         .presentationDragIndicator(.visible)
@@ -421,7 +422,10 @@ struct StudySearchView: View {
 
     private func noteRow(_ hit: StudyNoteHit) -> some View {
         Button {
-            noteTarget = NoteEditorTarget(key: hit.key)
+            noteTarget = NoteEditorTarget(
+                key: hit.key,
+                handwritingQuery: hit.matchedHandwriting ? settledQuery : nil
+            )
         } label: {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 6) {
@@ -518,7 +522,8 @@ struct StudySearchView: View {
 
     /// 笔记编辑页在手机端也始终全屏呈现，避免手写下滑手势与 sheet 下拉关闭冲突。
     @ViewBuilder
-    private func noteDestination(for key: String) -> some View {
+    private func noteDestination(for target: NoteEditorTarget) -> some View {
+        let key = target.key
         let info = StudySearchEngine.noteInfo(for: key, store: store)
         let savedNote = store.state.notes?[key]
         NoteEditorView(
@@ -532,7 +537,8 @@ struct StudySearchView: View {
             initialPinned: savedNote?.isPinned == true,
             initialPaperStyle: savedNote?.paperStyle ?? .blank,
             initialPaperDensity: savedNote?.paperDensity ?? .standard,
-            initialHandwritingPageCount: savedNote?.handwritingPageCount ?? 1
+            initialHandwritingPageCount: savedNote?.handwritingPageCount ?? 1,
+            initialHandwritingSearchQuery: target.handwritingQuery ?? ""
         )
     }
 }

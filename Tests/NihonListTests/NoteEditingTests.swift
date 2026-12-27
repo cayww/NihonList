@@ -1,4 +1,5 @@
 import Foundation
+import PencilKit
 import UIKit
 import XCTest
 @testable import NihonList
@@ -181,6 +182,48 @@ final class NoteEditingTests: XCTestCase {
         )
         store.applyHandwritingOCRResult(stale, for: key)
         XCTAssertNil(store.state.notes?[key]?.handwritingOCRText)
+    }
+
+    func testHandwritingOCRLineMapsBackToDrawingRect() {
+        let layout = HandwritingImageRenderer.Layout(
+            drawing: PKDrawing(),
+            pageOrigin: CGPoint(x: -10, y: -5),
+            pageWidth: 200,
+            pageHeight: 300,
+            displayScale: 0.5,
+            totalDisplayHeight: 150
+        )
+        let line = NoteHandwritingLine(
+            text: "にほんご",
+            page: 1,
+            x: 0.1,
+            y: 0.2,
+            width: 0.3,
+            height: 0.1,
+            confidence: 0.9
+        )
+
+        let rect = layout.drawingRect(for: line)
+
+        XCTAssertEqual(rect.minX, 10, accuracy: 0.001)
+        XCTAssertEqual(rect.minY, 55, accuracy: 0.001)
+        XCTAssertEqual(rect.width, 60, accuracy: 0.001)
+        XCTAssertEqual(rect.height, 30, accuracy: 0.001)
+    }
+
+    func testHandwritingSearchPrioritizesLinesWithAllTokens() {
+        let line1 = NoteHandwritingLine(text: "にほんご", page: 1, x: 0, y: 0, width: 0.2, height: 0.05, confidence: 0.9)
+        let line2 = NoteHandwritingLine(text: "べんきょう", page: 1, x: 0, y: 0.1, width: 0.2, height: 0.05, confidence: 0.9)
+
+        XCTAssertEqual(
+            HandwritingOCRSearch.matchingLines(in: [line1, line2], query: "にほんご"),
+            [line1]
+        )
+        XCTAssertEqual(
+            HandwritingOCRSearch.matchingLines(in: [line1, line2], query: "にほん べんきょう"),
+            [line1, line2]
+        )
+        XCTAssertTrue(HandwritingOCRSearch.matchingLines(in: [line1, line2], query: "").isEmpty)
     }
 
     @MainActor

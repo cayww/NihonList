@@ -14,7 +14,7 @@ final class HandwritingOCRService {
     nonisolated static let recognitionVersion = 1
 
     /// 识别渲染宽度（点）。2x 输出约 2048px 宽，接近 A4 200dpi，兼顾小字识别与内存占用。
-    nonisolated private static let renderWidth: CGFloat = 1024
+    nonisolated static let renderWidth: CGFloat = 1024
     /// 单次送入 Vision 的最大页面高度（点），配合 2x 输出约 2900px 高。
     nonisolated private static let chunkHeight: CGFloat = 1448
     /// 相邻分块重叠高度（点），避免行文字被分块边界切断。
@@ -266,4 +266,23 @@ private struct OCRLineCandidate {
     let line: NoteHandwritingLine
     let globalRect: CGRect
     let normalizedText: String
+}
+
+/// 按搜索关键词筛选手写识别行：优先返回同时包含全部关键词的行；多词跨行时退回包含任一关键词的行。
+enum HandwritingOCRSearch {
+    nonisolated static func matchingLines(
+        in lines: [NoteHandwritingLine],
+        query: String
+    ) -> [NoteHandwritingLine] {
+        let tokens = SearchIndex.tokens(from: query)
+        guard !tokens.isEmpty, !lines.isEmpty else { return [] }
+        let normalized = lines.map { ($0, SearchTextNormalizer.normalize($0.text)) }
+        let strong = normalized
+            .filter { _, text in tokens.allSatisfy { text.contains($0) } }
+            .map { $0.0 }
+        if !strong.isEmpty { return strong }
+        return normalized
+            .filter { _, text in tokens.contains { text.contains($0) } }
+            .map { $0.0 }
+    }
 }
