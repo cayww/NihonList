@@ -1,5 +1,103 @@
 import SwiftUI
 
+private enum StorageDownloadAction: SettingsConfirmAction {
+    case library(VocabLibrary)
+    case examples(count: Int, sizeText: String)
+    case grammar(count: Int, sizeText: String)
+
+    var id: String {
+        switch self {
+        case .library(let library): return "download-\(library.rawValue)"
+        case .examples: return "download-examples"
+        case .grammar: return "download-grammar"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .library(let library):
+            return "下载\(library == .standard ? "标准词" : "扩展词")发音？"
+        case .examples:
+            return "下载例句发音？"
+        case .grammar:
+            return "下载语法发音？"
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .library(let library):
+            return "共 \(VocabStore.shared.wordIDs(for: library).count) 个\(library.title)发音，建议使用 Wi-Fi。"
+        case .examples(let count, let sizeText):
+            return "共 \(count) 个例句发音，\(sizeText)，建议使用 Wi-Fi。"
+        case .grammar(let count, let sizeText):
+            return "共 \(count) 个语法发音，\(sizeText)，建议使用 Wi-Fi。"
+        }
+    }
+
+    var confirmLabel: String { "下载" }
+    var confirmRole: ButtonRole? { nil }
+}
+
+private enum StorageClear: SettingsConfirmAction {
+    case audio(VocabLibrary)
+    case exampleAudio
+    case grammarAudio
+    case paper
+    case paperLevel(level: String, examIDs: [String])
+    case examAudio
+    case examAudioLevel(level: String, examIDs: [String])
+    case clip
+    case clipLevel(level: String, examIDs: [String])
+    case pictures
+
+    var id: String {
+        switch self {
+        case .audio(let library): return "audio-\(library.rawValue)"
+        case .exampleAudio: return "exampleAudio"
+        case .grammarAudio: return "grammarAudio"
+        case .paper: return "paper"
+        case .paperLevel(let level, _): return "paper-\(level)"
+        case .examAudio: return "examAudio"
+        case .examAudioLevel(let level, _): return "examAudio-\(level)"
+        case .clip: return "clip"
+        case .clipLevel(let level, _): return "clip-\(level)"
+        case .pictures: return "pictures"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .audio(let library): return "删除\(library == .standard ? "标准词" : "扩展词")发音缓存？"
+        case .exampleAudio: return "删除例句发音缓存？"
+        case .grammarAudio: return "删除语法发音缓存？"
+        case .paper: return "删除试卷缓存？"
+        case .paperLevel(let level, _): return "删除 \(level) 试卷缓存？"
+        case .examAudio: return "删除整套听力缓存？"
+        case .examAudioLevel(let level, _): return "删除 \(level) 整套听力缓存？"
+        case .clip: return "删除逐题听力片段缓存？"
+        case .clipLevel(let level, _): return "删除 \(level) 逐题听力片段？"
+        case .pictures: return "删除真题配图缓存？"
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .paperLevel(let level, let examIDs):
+            return "将删除已下载的 \(examIDs.count) 套 \(level) 真题试卷，不影响其他级别与学习记录；再次用到时可重新下载。"
+        case .examAudioLevel(let level, let examIDs):
+            return "将删除已下载的 \(examIDs.count) 套 \(level) 整套听力，不影响其他级别与学习记录；再次用到时可重新下载。"
+        case .clipLevel(let level, let examIDs):
+            return "将删除已下载的 \(examIDs.count) 套 \(level) 逐题听力片段，不影响其他级别与学习记录；再次用到时可重新下载。"
+        default:
+            return "删除后不影响学习计划与记录；再次用到时会自动按需重新下载。"
+        }
+    }
+
+    var confirmLabel: String { "删除" }
+    var confirmRole: ButtonRole? { .destructive }
+}
+
 /// 存储空间：一页管理所有离线资源与缓存（预下载 / 占用 / 删除）。
 /// 单词发音按词库区分：标准词为 NHK 真人发音，扩展词为 TTS 合成音频。
 struct StorageSettingsView: View {
@@ -17,66 +115,6 @@ struct StorageSettingsView: View {
 
     /// 发音缓存数量与字节数不是 @Published，用刷新计数触发重算。
     @State private var audioStatVersion = 0
-    @State private var confirmDownloadLibrary: VocabLibrary?
-    @State private var confirmDownloadExamples = false
-    @State private var confirmDownloadGrammar = false
-    @State private var pendingClear: StorageClear?
-
-    private enum StorageClear: Identifiable {
-        case audio(VocabLibrary)
-        case exampleAudio
-        case grammarAudio
-        case paper
-        case paperLevel(level: String, examIDs: [String])
-        case examAudio
-        case examAudioLevel(level: String, examIDs: [String])
-        case clip
-        case clipLevel(level: String, examIDs: [String])
-        case pictures
-
-        var id: String {
-            switch self {
-            case .audio(let library): return "audio-\(library.rawValue)"
-            case .exampleAudio: return "exampleAudio"
-            case .grammarAudio: return "grammarAudio"
-            case .paper: return "paper"
-            case .paperLevel(let level, _): return "paper-\(level)"
-            case .examAudio: return "examAudio"
-            case .examAudioLevel(let level, _): return "examAudio-\(level)"
-            case .clip: return "clip"
-            case .clipLevel(let level, _): return "clip-\(level)"
-            case .pictures: return "pictures"
-            }
-        }
-
-        var title: String {
-            switch self {
-            case .audio(let library): return "删除\(library == .standard ? "标准词" : "扩展词")发音缓存？"
-            case .exampleAudio: return "删除例句发音缓存？"
-            case .grammarAudio: return "删除语法发音缓存？"
-            case .paper: return "删除试卷缓存？"
-            case .paperLevel(let level, _): return "删除 \(level) 试卷缓存？"
-            case .examAudio: return "删除整套听力缓存？"
-            case .examAudioLevel(let level, _): return "删除 \(level) 整套听力缓存？"
-            case .clip: return "删除逐题听力片段缓存？"
-            case .clipLevel(let level, _): return "删除 \(level) 逐题听力片段？"
-            case .pictures: return "删除真题配图缓存？"
-            }
-        }
-
-        var message: String {
-            switch self {
-            case .paperLevel(let level, let examIDs):
-                return "将删除已下载的 \(examIDs.count) 套 \(level) 真题试卷，不影响其他级别与学习记录；再次用到时可重新下载。"
-            case .examAudioLevel(let level, let examIDs):
-                return "将删除已下载的 \(examIDs.count) 套 \(level) 整套听力，不影响其他级别与学习记录；再次用到时可重新下载。"
-            case .clipLevel(let level, let examIDs):
-                return "将删除已下载的 \(examIDs.count) 套 \(level) 逐题听力片段，不影响其他级别与学习记录；再次用到时可重新下载。"
-            default:
-                return "删除后不影响学习计划与记录；再次用到时会自动按需重新下载。"
-            }
-        }
-    }
 
     private let levels = ["N5", "N4", "N3", "N2", "N1"]
     private var allExams: [ExamIndexEntry] { ExamStore.shared.allExams }
@@ -125,64 +163,6 @@ struct StorageSettingsView: View {
         .task {
             await exampleAudioCache.load(.grammar)
         }
-        .confirmationDialog(
-            downloadDialogTitle,
-            isPresented: Binding(
-                get: { confirmDownloadLibrary != nil },
-                set: { if !$0 { confirmDownloadLibrary = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: confirmDownloadLibrary
-        ) { library in
-            Button("下载") {
-                let ids = VocabStore.shared.wordIDs(for: library)
-                audioCache.downloadAll(ids: ids, library: library)
-            }
-            Button("取消", role: .cancel) { confirmDownloadLibrary = nil }
-        } message: { library in
-            Text("共 \(VocabStore.shared.wordIDs(for: library).count) 个\(library.title)发音，建议使用 Wi-Fi。")
-        }
-        .confirmationDialog(
-            "下载例句发音？",
-            isPresented: $confirmDownloadExamples,
-            titleVisibility: .visible
-        ) {
-            Button("下载") {
-                exampleAudioCache.downloadAllExamples()
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("共 \(exampleAudioCache.exampleTotalCount) 个例句发音，\(approxSizeText(exampleAudioPackageBytes))，建议使用 Wi-Fi。")
-        }
-        .confirmationDialog(
-            "下载语法发音？",
-            isPresented: $confirmDownloadGrammar,
-            titleVisibility: .visible
-        ) {
-            Button("下载") {
-                exampleAudioCache.downloadAllGrammar()
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("共 \(exampleAudioCache.grammarTotalCount) 个语法发音，\(approxSizeText(grammarAudioPackageBytes))，建议使用 Wi-Fi。")
-        }
-        .confirmationDialog(
-            pendingClear?.title ?? "",
-            isPresented: Binding(
-                get: { pendingClear != nil },
-                set: { if !$0 { pendingClear = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: pendingClear
-        ) { item in
-            Button("删除", role: .destructive) {
-                performClear(item)
-                pendingClear = nil
-            }
-            Button("取消", role: .cancel) { pendingClear = nil }
-        } message: { item in
-            Text(item.message)
-        }
     }
 
     @ViewBuilder
@@ -222,12 +202,18 @@ struct StorageSettingsView: View {
             .pickerStyle(.segmented)
 
             paperRow
-            ExamAudioPreloadRow(level: selectedLevel, items: audioItems, batchID: audioBatchID) { ids in
-                pendingClear = .examAudioLevel(level: selectedLevel, examIDs: ids)
-            }
-            ExamClipPreloadRow(level: selectedLevel, items: clipItems, batchID: clipBatchID) { ids in
-                pendingClear = .clipLevel(level: selectedLevel, examIDs: ids)
-            }
+            ExamAudioPreloadRow(
+                level: selectedLevel,
+                items: audioItems,
+                batchID: audioBatchID,
+                performClear: { performClear($0) }
+            )
+            ExamClipPreloadRow(
+                level: selectedLevel,
+                items: clipItems,
+                batchID: clipBatchID,
+                performClear: { performClear($0) }
+            )
         } header: {
             Text("真题资源")
         }
@@ -242,8 +228,8 @@ struct StorageSettingsView: View {
             cachedRow(icon: "quote.bubble", title: "例句发音", value: byteText(exampleAudioCache.exampleCachedBytes), clear: .exampleAudio, disabled: exampleAudioCache.exampleCachedCount == 0 || exampleAudioCache.isDownloadingExamples)
             cachedRow(icon: "text.book.closed", title: "语法发音", value: byteText(exampleAudioCache.grammarCachedBytes), clear: .grammarAudio, disabled: exampleAudioCache.grammarCachedCount == 0 || exampleAudioCache.isDownloadingGrammar)
             cachedRow(icon: "doc.text", title: "试卷", value: byteText(paperCache.cachedBytes), clear: .paper, disabled: paperCache.cachedBytes == 0)
-            ExamAudioCachedRow { pendingClear = .examAudio }
-            ExamClipCachedRow { pendingClear = .clip }
+            ExamAudioCachedRow { performClear($0) }
+            ExamClipCachedRow { performClear($0) }
             cachedRow(icon: "photo", title: "真题配图", value: byteText(pictureStore.cachedBytes), clear: .pictures, disabled: pictureStore.cachedBytes == 0)
         }
     }
@@ -261,14 +247,21 @@ struct StorageSettingsView: View {
 
     private func cachedRow(icon: String, title: String, value: String, clear: StorageClear, disabled: Bool) -> some View {
         StorageRow(icon: icon, title: title, value: value) {
-            actionButton("删除") { pendingClear = clear }
+            StorageConfirmButton(title: "删除", action: clear, perform: performClear, isDestructive: true)
                 .disabled(disabled)
         }
     }
 
-    private var downloadDialogTitle: String {
-        guard let library = confirmDownloadLibrary else { return "" }
-        return "下载\(library == .standard ? "标准词" : "扩展词")发音？"
+    private func performDownload(_ item: StorageDownloadAction) {
+        switch item {
+        case .library(let library):
+            let ids = VocabStore.shared.wordIDs(for: library)
+            audioCache.downloadAll(ids: ids, library: library)
+        case .examples:
+            exampleAudioCache.downloadAllExamples()
+        case .grammar:
+            exampleAudioCache.downloadAllGrammar()
+        }
     }
 
     private func performClear(_ item: StorageClear) {
@@ -331,9 +324,11 @@ struct StorageSettingsView: View {
                         .disabled(audioCache.isCancellingDownload)
                     }
                 } else {
-                    actionButton(total > 0 && cached >= total ? "已下载" : "下载") {
-                        confirmDownloadLibrary = library
-                    }
+                    StorageConfirmButton(
+                        title: total > 0 && cached >= total ? "已下载" : "下载",
+                        action: StorageDownloadAction.library(library),
+                        perform: performDownload
+                    )
                     .disabled(audioCache.isDownloadingAll || (total > 0 && cached >= total))
                 }
             }
@@ -369,9 +364,14 @@ struct StorageSettingsView: View {
                         .disabled(exampleAudioCache.isCancellingDownload)
                     }
                 } else {
-                    actionButton(total > 0 && cached >= total ? "已下载" : "下载") {
-                        confirmDownloadExamples = true
-                    }
+                    StorageConfirmButton(
+                        title: total > 0 && cached >= total ? "已下载" : "下载",
+                        action: StorageDownloadAction.examples(
+                            count: total,
+                            sizeText: approxSizeText(exampleAudioPackageBytes)
+                        ),
+                        perform: performDownload
+                    )
                     .disabled(total == 0 || cached >= total || exampleAudioCache.downloadKind != nil || exampleAudioCache.isPreparingDownload)
                 }
             }
@@ -407,9 +407,14 @@ struct StorageSettingsView: View {
                         .disabled(exampleAudioCache.isCancellingDownload)
                     }
                 } else {
-                    actionButton(total > 0 && cached >= total ? "已下载" : "下载") {
-                        confirmDownloadGrammar = true
-                    }
+                    StorageConfirmButton(
+                        title: total > 0 && cached >= total ? "已下载" : "下载",
+                        action: StorageDownloadAction.grammar(
+                            count: total,
+                            sizeText: approxSizeText(grammarAudioPackageBytes)
+                        ),
+                        perform: performDownload
+                    )
                     .disabled(total == 0 || cached >= total || exampleAudioCache.downloadKind != nil || exampleAudioCache.isPreparingDownload)
                 }
             }
@@ -439,10 +444,13 @@ struct StorageSettingsView: View {
                         actionButton("取消") { paperCache.cancelBatch() }
                     }
                 } else if !exams.isEmpty && cached == exams.count {
-                    actionButton("删除", isDestructive: true) {
-                        let ids = exams.compactMap { $0.examID }.filter { !$0.isEmpty }
-                        pendingClear = .paperLevel(level: selectedLevel, examIDs: ids)
-                    }
+                    let ids = exams.compactMap { $0.examID }.filter { !$0.isEmpty }
+                    StorageConfirmButton(
+                        title: "删除",
+                        action: StorageClear.paperLevel(level: selectedLevel, examIDs: ids),
+                        perform: performClear,
+                        isDestructive: true
+                    )
                 } else {
                     actionButton("下载") {
                         paperCache.startBatch(id: paperBatchID, exams: exams)
@@ -548,24 +556,34 @@ private struct StorageTotalCachedRow: View {
 
 private struct ExamAudioCachedRow: View {
     @ObservedObject var cache = ExamAudioCache.shared
-    let onClear: () -> Void
+    let performClear: (StorageClear) -> Void
 
     var body: some View {
         StorageRow(icon: "headphones", title: "整套听力", value: storageByteText(cache.cachedBytes)) {
-            StorageActionButton(title: "删除", action: onClear)
-                .disabled(cache.cachedBytes == 0)
+            StorageConfirmButton(
+                title: "删除",
+                action: StorageClear.examAudio,
+                perform: performClear,
+                isDestructive: true
+            )
+            .disabled(cache.cachedBytes == 0)
         }
     }
 }
 
 private struct ExamClipCachedRow: View {
     @ObservedObject var cache = ExamClipCache.shared
-    let onClear: () -> Void
+    let performClear: (StorageClear) -> Void
 
     var body: some View {
         StorageRow(icon: "waveform.path.ecg", title: "逐题听力片段", value: storageByteText(cache.cachedBytes)) {
-            StorageActionButton(title: "删除", action: onClear)
-                .disabled(cache.cachedBytes == 0)
+            StorageConfirmButton(
+                title: "删除",
+                action: StorageClear.clip,
+                perform: performClear,
+                isDestructive: true
+            )
+            .disabled(cache.cachedBytes == 0)
         }
     }
 }
@@ -575,7 +593,7 @@ private struct ExamAudioPreloadRow: View {
     let level: String
     let items: [(examID: String, url: URL, bytes: Int64)]
     let batchID: String
-    let onDelete: ([String]) -> Void
+    let performClear: (StorageClear) -> Void
     @ObservedObject private var cache = ExamAudioCache.shared
 
     var body: some View {
@@ -587,6 +605,7 @@ private struct ExamAudioPreloadRow: View {
             : 0
         let totalBytes = items.reduce(Int64(0)) { $0 + $1.bytes }
         let packageBytes = totalBytes > 0 ? totalBytes : Int64(items.count) * 20_000_000
+        let examIDs = items.map { $0.examID }
         StorageRow(
             icon: "headphones.circle",
             title: "整套听力",
@@ -603,9 +622,12 @@ private struct ExamAudioPreloadRow: View {
                         StorageActionButton(title: "取消") { cache.cancelBatch() }
                     }
                 } else if !items.isEmpty && downloaded == items.count {
-                    StorageActionButton(title: "删除", isDestructive: true) {
-                        onDelete(items.map { $0.examID })
-                    }
+                    StorageConfirmButton(
+                        title: "删除",
+                        action: StorageClear.examAudioLevel(level: level, examIDs: examIDs),
+                        perform: performClear,
+                        isDestructive: true
+                    )
                 } else {
                     StorageActionButton(title: "下载") {
                         cache.startBatch(id: batchID, items)
@@ -622,7 +644,7 @@ private struct ExamClipPreloadRow: View {
     let level: String
     let items: [(examID: String, url: URL, bytes: Int64)]
     let batchID: String
-    let onDelete: ([String]) -> Void
+    let performClear: (StorageClear) -> Void
     @ObservedObject private var cache = ExamClipCache.shared
 
     var body: some View {
@@ -634,6 +656,7 @@ private struct ExamClipPreloadRow: View {
             : 0
         let totalBytes = items.reduce(Int64(0)) { $0 + $1.bytes }
         let packageBytes = totalBytes > 0 ? totalBytes : Int64(items.count) * 18_000_000
+        let examIDs = items.map { $0.examID }
         StorageRow(
             icon: "waveform.path.ecg",
             title: "逐题听力片段",
@@ -650,9 +673,12 @@ private struct ExamClipPreloadRow: View {
                         StorageActionButton(title: "取消") { cache.cancelBatch() }
                     }
                 } else if !items.isEmpty && downloaded == items.count {
-                    StorageActionButton(title: "删除", isDestructive: true) {
-                        onDelete(items.map { $0.examID })
-                    }
+                    StorageConfirmButton(
+                        title: "删除",
+                        action: StorageClear.clipLevel(level: level, examIDs: examIDs),
+                        perform: performClear,
+                        isDestructive: true
+                    )
                 } else {
                     StorageActionButton(title: "下载") {
                         cache.startBatch(id: batchID, items)
@@ -661,6 +687,22 @@ private struct ExamClipPreloadRow: View {
                 }
             }
         )
+    }
+}
+
+private struct StorageConfirmButton<A: SettingsConfirmAction>: View {
+    let title: String
+    let action: A
+    let perform: (A) -> Void
+    var isDestructive: Bool = false
+
+    var body: some View {
+        SettingsConfirmButton(action: action, perform: perform) {
+            Text(title)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundColor(isDestructive ? .red : .brandAccent)
+        }
+        .buttonStyle(.plain)
     }
 }
 

@@ -71,6 +71,20 @@ struct HandwritingOCRCorrectionSheet: View {
                     } label: {
                         Label("重新识别整篇", systemImage: "arrow.clockwise")
                     }
+                    .confirmationDialog(
+                        "重新识别整篇？",
+                        isPresented: $showRerecognizeConfirm,
+                        titleVisibility: .visible
+                    ) {
+                        Button("重新识别", role: .destructive) {
+                            store.resetHandwritingOCRForFreshRecognition(for: noteKey)
+                            HandwritingOCRService.shared.scheduleRecognition(for: noteKey, store: store, force: true)
+                            dismiss()
+                        }
+                        Button("取消", role: .cancel) {}
+                    } message: {
+                        Text("现有识别文本和手动校正会被替换为按当前墨迹重新识别的结果。")
+                    }
                 } footer: {
                     Text("保留当前墨迹，丢弃现有识别文本和稳定基线，按最新识别结果重新生成，可能覆盖手动校正。")
                 }
@@ -90,20 +104,6 @@ struct HandwritingOCRCorrectionSheet: View {
                         }
                     }
                 }
-            }
-            .confirmationDialog(
-                "重新识别整篇？",
-                isPresented: $showRerecognizeConfirm,
-                titleVisibility: .visible
-            ) {
-                Button("重新识别", role: .destructive) {
-                    store.resetHandwritingOCRForFreshRecognition(for: noteKey)
-                    HandwritingOCRService.shared.scheduleRecognition(for: noteKey, store: store, force: true)
-                    dismiss()
-                }
-                Button("取消", role: .cancel) {}
-            } message: {
-                Text("现有识别文本和手动校正会被替换为按当前墨迹重新识别的结果。")
             }
             .onAppear(perform: load)
         }

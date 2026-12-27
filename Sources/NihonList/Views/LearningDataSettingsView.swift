@@ -5,8 +5,6 @@ struct LearningDataSettingsView: View {
     @EnvironmentObject var store: AppStore
     @ObservedObject private var progress = ExamProgressStore.shared
 
-    @State private var pendingAction: LearningDataAction?
-
     private var knownWordCount: Int { store.knownWordIDs().count }
     private var wordbookCount: Int { store.starredWords().count }
     private var masteredGrammarCount: Int { store.masteredGrammarCount() }
@@ -18,57 +16,42 @@ struct LearningDataSettingsView: View {
     var body: some View {
         Form {
             Section("单词") {
-                DataClearRow(title: "已掌握单词", value: "\(knownWordCount) 词", disabled: knownWordCount == 0) {
-                    pendingAction = .masteredWords
-                }
-                DataClearRow(title: "生词本", value: "\(wordbookCount) 词", disabled: wordbookCount == 0) {
-                    pendingAction = .wordbook
-                }
+                DataClearRow(title: "已掌握单词", value: "\(knownWordCount) 词", disabled: knownWordCount == 0, action: .masteredWords, perform: perform)
+                DataClearRow(title: "生词本", value: "\(wordbookCount) 词", disabled: wordbookCount == 0, action: .wordbook, perform: perform)
             }
 
             Section("语法") {
-                DataClearRow(title: "已掌握语法", value: "\(masteredGrammarCount) 条", disabled: masteredGrammarCount == 0) {
-                    pendingAction = .masteredGrammar
-                }
-                DataClearRow(title: "语法本", value: "\(grammarBookCount) 条", disabled: grammarBookCount == 0) {
-                    pendingAction = .grammarBook
-                }
+                DataClearRow(title: "已掌握语法", value: "\(masteredGrammarCount) 条", disabled: masteredGrammarCount == 0, action: .masteredGrammar, perform: perform)
+                DataClearRow(title: "语法本", value: "\(grammarBookCount) 条", disabled: grammarBookCount == 0, action: .grammarBook, perform: perform)
             }
 
             Section("题目") {
-                DataClearRow(title: "错题本", value: "\(wrongCount) 道", disabled: wrongCount == 0) {
-                    pendingAction = .wrongBook
-                }
-                DataClearRow(title: "收藏本", value: "\(favoriteCount) 道", disabled: favoriteCount == 0) {
-                    pendingAction = .favorites
-                }
-                DataClearRow(title: "答题记录", value: "\(progress.totalAnswered) 题", disabled: progress.totalAnswered == 0) {
-                    pendingAction = .answers
-                }
+                DataClearRow(title: "错题本", value: "\(wrongCount) 道", disabled: wrongCount == 0, action: .wrongBook, perform: perform)
+                DataClearRow(title: "收藏本", value: "\(favoriteCount) 道", disabled: favoriteCount == 0, action: .favorites, perform: perform)
+                DataClearRow(title: "答题记录", value: "\(progress.totalAnswered) 题", disabled: progress.totalAnswered == 0, action: .answers, perform: perform)
             }
 
             Section("笔记") {
-                DataClearRow(title: "笔记本", value: "\(noteCount) 篇", disabled: noteCount == 0) {
-                    pendingAction = .notes
-                }
+                DataClearRow(title: "笔记本", value: "\(noteCount) 篇", disabled: noteCount == 0, action: .notes, perform: perform)
             }
         }
         .navigationTitle("学习数据")
         .navigationBarTitleDisplayMode(.inline)
         .readableFormWidth()
-        .settingsConfirmDialog($pendingAction) { action in
-            switch action {
-            case .masteredWords: store.clearMasteredWords()
-            case .wordbook: store.clearWordbook()
-            case .masteredGrammar: store.clearMasteredGrammar()
-            case .grammarBook: store.clearGrammarBook()
-            case .wrongBook: store.clearWrongBookOnly()
-            case .favorites: store.clearFavoritesOnly()
-            case .answers: progress.resetAll()
-            case .notes: store.clearAllNotes()
-            }
-            ToolHaptic.success()
+    }
+
+    private func perform(_ action: LearningDataAction) {
+        switch action {
+        case .masteredWords: store.clearMasteredWords()
+        case .wordbook: store.clearWordbook()
+        case .masteredGrammar: store.clearMasteredGrammar()
+        case .grammarBook: store.clearGrammarBook()
+        case .wrongBook: store.clearWrongBookOnly()
+        case .favorites: store.clearFavoritesOnly()
+        case .answers: progress.resetAll()
+        case .notes: store.clearAllNotes()
         }
+        ToolHaptic.success()
     }
 }
 
@@ -77,7 +60,8 @@ private struct DataClearRow: View {
     let title: String
     let value: String
     let disabled: Bool
-    let action: () -> Void
+    let action: LearningDataAction
+    let perform: (LearningDataAction) -> Void
 
     var body: some View {
         HStack(spacing: 10) {
@@ -89,12 +73,14 @@ private struct DataClearRow: View {
                 .font(.system(size: 15))
                 .foregroundColor(.secondary)
                 .monospacedDigit()
-            Button("清除", action: action)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundColor(disabled ? Color.secondary.opacity(0.4) : .brandAccent)
-                .buttonStyle(.plain)
-                .disabled(disabled)
-                .padding(.leading, 6)
+            SettingsConfirmButton(action: action, perform: perform) {
+                Text("清除")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(disabled ? Color.secondary.opacity(0.4) : .brandAccent)
+            }
+            .buttonStyle(.plain)
+            .disabled(disabled)
+            .padding(.leading, 6)
         }
         .padding(.vertical, 2)
     }

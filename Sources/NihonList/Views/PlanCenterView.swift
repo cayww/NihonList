@@ -8,15 +8,7 @@ struct PlanCenterView: View {
 
     let subject: PlanSubject
 
-    @State private var pendingAction: PlanCenterAction?
-    @State private var pendingSwitch: PendingSwitch?
     @State private var showNewPlan = false
-
-    private struct PendingSwitch: Identifiable {
-        let key: String
-        let title: String
-        var id: String { key }
-    }
 
     var body: some View {
         NavigationStack {
@@ -31,29 +23,6 @@ struct PlanCenterView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { dismiss() }
                 }
-            }
-            .settingsConfirmDialog($pendingAction) { action in
-                perform(action)
-                ToolHaptic.success()
-            }
-            .confirmationDialog(
-                "今天已完成打卡",
-                isPresented: Binding(
-                    get: { pendingSwitch != nil },
-                    set: { if !$0 { pendingSwitch = nil } }
-                ),
-                titleVisibility: .visible,
-                presenting: pendingSwitch
-            ) { item in
-                Button("明天开始（推荐）") {
-                    switchTo(item.key, deferToTomorrow: true)
-                }
-                Button("今天先学新计划") {
-                    switchTo(item.key, deferToTomorrow: false)
-                }
-                Button("取消", role: .cancel) {}
-            } message: { item in
-                Text("今天的打卡记录会保留。「\(item.title)」要从明天开始，还是今天就开始学？")
             }
             .adaptiveFullScreen(isPresented: $showNewPlan) {
                 NewPlanFlowView(subject: subject, showsCancel: true) {
@@ -88,11 +57,11 @@ struct PlanCenterView: View {
                         switchTo(key, deferToTomorrow: false)
                     }
                 }
-                Button("重新开始当前计划", role: .destructive) {
-                    pendingAction = .restart
+                SettingsConfirmButton(action: .restart, role: .destructive, perform: handleConfirm) {
+                    Text("重新开始当前计划")
                 }
-                Button("清除当前计划", role: .destructive) {
-                    pendingAction = .clear
+                SettingsConfirmButton(action: .clear, role: .destructive, perform: handleConfirm) {
+                    Text("清除当前计划")
                 }
             } else {
                 Text("暂无进行中的\(subject.title)计划")
@@ -108,9 +77,13 @@ struct PlanCenterView: View {
     private var plansSection: some View {
         Section {
             ForEach(entries) { entry in
-                Button {
-                    requestSwitch(entry)
-                } label: {
+                PlanSwitchButton(
+                    title: entry.title,
+                    requiresConfirmation: needsSwitchConfirmation(entry),
+                    onTap: { requestSwitch(entry) },
+                    onStartToday: { switchTo(entry.key, deferToTomorrow: false) },
+                    onStartTomorrow: { switchTo(entry.key, deferToTomorrow: true) }
+                ) {
                     PlanLibraryRow(
                         title: entry.title,
                         detail: entry.deferred
@@ -119,11 +92,12 @@ struct PlanCenterView: View {
                         active: entry.key == activeKey
                     )
                 }
-                .buttonStyle(.plain)
                 .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                    Button(role: .destructive) {
-                        pendingAction = .delete(key: entry.key, title: entry.title)
-                    } label: {
+                    SettingsConfirmButton(
+                        action: .delete(key: entry.key, title: entry.title),
+                        role: .destructive,
+                        perform: handleConfirm
+                    ) {
                         Label("删除", systemImage: "trash")
                     }
                 }
@@ -238,18 +212,19 @@ struct PlanCenterView: View {
         }
     }
 
+    private func needsSwitchConfirmation(_ entry: Entry) -> Bool {
+        guard entry.key != activeKey else { return false }
+        return store.hasCheckedInToday(for: subject)
+            && !entry.deferred
+            && !store.isPlanCompletedToday(subject: subject, key: entry.key)
+    }
+
     private func requestSwitch(_ entry: Entry) {
-        guard entry.key != activeKey else {
+        if entry.key == activeKey {
             dismiss()
-            return
+        } else {
+            switchTo(entry.key, deferToTomorrow: entry.deferred)
         }
-        if store.hasCheckedInToday(for: subject),
-           !entry.deferred,
-           !store.isPlanCompletedToday(subject: subject, key: entry.key) {
-            pendingSwitch = PendingSwitch(key: entry.key, title: entry.title)
-            return
-        }
-        switchTo(entry.key, deferToTomorrow: entry.deferred)
     }
 
     private func switchTo(_ key: String, deferToTomorrow: Bool = false) {
@@ -262,6 +237,11 @@ struct PlanCenterView: View {
             store.switchGrammarPlan(key: key, deferToTomorrow: deferToTomorrow)
         }
         dismiss()
+    }
+
+    private func handleConfirm(_ action: PlanCenterAction) {
+        perform(action)
+        ToolHaptic.success()
     }
 
     private func perform(_ action: PlanCenterAction) {
@@ -323,4 +303,56 @@ enum PlanCenterAction: SettingsConfirmAction {
     }
 
     var confirmRole: ButtonRole? { .destructive }
+}
+
+/// 计划行按钮：当天已打卡时把切换确认直接挂在来源按钮上。
+private struct PlanSwitchButton<Label: View>: View {
+    let title: String
+    let requiresConfirmation: Bool
+    let onTap: () -> Void
+    let onStartToday: () -> Void
+    let onStartTomorrow: () -> Void
+    let label: () -> Label
+
+    @State private var showConfirmation = false
+
+    init(
+        title: String,
+        requiresConfirmation: Bool,
+        onTap: @escaping () -> Void,
+        onStartToday: @escaping () -> Void,
+        onStartTomorrow: @escaping () -> Void,
+        @ViewBuilder label: @escaping () -> Label
+    ) {
+        self.title = title
+        self.requiresConfirmation = requiresConfirmation
+        self.onTap = onTap
+        self.onStartToday = onStartToday
+        self.onStartTomorrow = onStartTomorrow
+        self.label = label
+    }
+
+    var body: some View {
+        Button {
+            if requiresConfirmation {
+                showConfirmation = true
+            } else {
+                onTap()
+            }
+        } label: {
+            label()
+        }
+        .buttonStyle(.plain)
+        .confirmationDialog(
+            "今天已完成打卡",
+            isPresented: $showConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("明天开始（推荐）") { onStartTomorrow() }
+            Button("今天先学新计划") { onStartToday() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("今天的打卡记录会保留。「\(title)」要从明天开始，还是今天就开始学？")
+        }
+    }
 }

@@ -35,6 +35,23 @@ struct DataSettingsView: View {
                 } label: {
                     Label("导入数据备份", systemImage: "square.and.arrow.down")
                 }
+                .confirmationDialog(
+                    "导入备份并覆盖当前数据？",
+                    isPresented: $confirmImport,
+                    titleVisibility: .visible
+                ) {
+                    Button("导入并覆盖", role: .destructive) {
+                        if let data = pendingImportData, store.importBackup(from: data) {
+                            importMessage = "导入成功，已恢复全部数据。"
+                        } else {
+                            importMessage = "该文件不是有效的备份文件。"
+                        }
+                        pendingImportData = nil
+                    }
+                    Button("取消", role: .cancel) { pendingImportData = nil }
+                } message: {
+                    Text("当前的全部学习数据、练习作答与设置将被备份文件中的内容替换。")
+                }
             } header: {
                 Text("数据备份")
             }
@@ -54,25 +71,25 @@ struct DataSettingsView: View {
                 Button("重置全部数据", role: .destructive) {
                     confirmReset = true
                 }
+                .confirmationDialog(
+                    "重置全部数据？",
+                    isPresented: $confirmReset,
+                    titleVisibility: .visible
+                ) {
+                    Button("重置全部数据", role: .destructive) {
+                        store.resetAllData()
+                        onClose()
+                    }
+                    Button("取消", role: .cancel) {}
+                } message: {
+                    Text("所有词库的学习计划、打卡记录、考试记录、练习作答、学习统计、生词本、手动添加的单词与设置都会被清空，且无法恢复。")
+                }
             } header: {
                 Text("重置")
             }
         }
         .navigationTitle("备份与重置")
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog(
-            "重置全部数据？",
-            isPresented: $confirmReset,
-            titleVisibility: .visible
-        ) {
-            Button("重置全部数据", role: .destructive) {
-                store.resetAllData()
-                onClose()
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("所有词库的学习计划、打卡记录、考试记录、练习作答、学习统计、生词本、手动添加的单词与设置都会被清空，且无法恢复。")
-        }
         .fileExporter(
             isPresented: $showExporter,
             document: exportDocument,
@@ -105,23 +122,6 @@ struct DataSettingsView: View {
             case .failure(let error):
                 importMessage = "导入失败：\(error.localizedDescription)"
             }
-        }
-        .confirmationDialog(
-            "导入备份并覆盖当前数据？",
-            isPresented: $confirmImport,
-            titleVisibility: .visible
-        ) {
-            Button("导入并覆盖", role: .destructive) {
-                if let data = pendingImportData, store.importBackup(from: data) {
-                    importMessage = "导入成功，已恢复全部数据。"
-                } else {
-                    importMessage = "该文件不是有效的备份文件。"
-                }
-                pendingImportData = nil
-            }
-            Button("取消", role: .cancel) { pendingImportData = nil }
-        } message: {
-            Text("当前的全部学习数据、练习作答与设置将被备份文件中的内容替换。")
         }
         .alert("数据备份", isPresented: Binding(
             get: { importMessage != nil },

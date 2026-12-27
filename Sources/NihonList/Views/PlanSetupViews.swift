@@ -188,23 +188,23 @@ struct PlanConfigView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(source.total == 0)
+                .confirmationDialog(
+                    "今天已完成打卡",
+                    isPresented: $showCheckedInDialog,
+                    titleVisibility: .visible
+                ) {
+                    Button("明天开始（推荐）") { startPlan(deferToTomorrow: true) }
+                    Button("今天先学新计划") { startPlan(deferToTomorrow: false) }
+                    Button("取消", role: .cancel) {}
+                } message: {
+                    Text("今天的打卡记录会保留。新计划要从明天开始，还是今天就开始学？")
+                }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
                 .frame(maxWidth: 700)
                 .frame(maxWidth: .infinity)
                 .background(.bar)
             }
-        }
-        .confirmationDialog(
-            "今天已完成打卡",
-            isPresented: $showCheckedInDialog,
-            titleVisibility: .visible
-        ) {
-            Button("明天开始（推荐）") { startPlan(deferToTomorrow: true) }
-            Button("今天先学新计划") { startPlan(deferToTomorrow: false) }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("今天的打卡记录会保留。新计划要从明天开始，还是今天就开始学？")
         }
     }
 

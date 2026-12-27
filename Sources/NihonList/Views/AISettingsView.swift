@@ -66,6 +66,19 @@ struct AISettingsView: View {
                     Button("清除 API Key", role: .destructive) {
                         showClearKeyConfirm = true
                     }
+                    .alert("清除 API Key？", isPresented: $showClearKeyConfirm) {
+                        Button("清除", role: .destructive) {
+                            KeychainStore.deleteAIKey()
+                            apiKey = ""
+                            hasKey = false
+                            balance = nil
+                            balanceError = nil
+                            note = "已清除 API Key"
+                        }
+                        Button("取消", role: .cancel) {}
+                    } message: {
+                        Text("将从系统钥匙串移除当前 AI 服务的 API Key，可随时重新填写。")
+                    }
                 }
                 if !note.isEmpty {
                     Text(note)
@@ -82,19 +95,6 @@ struct AISettingsView: View {
             if AIService.supportsBalance(provider), hasKey, balance == nil, !balanceLoading {
                 fetchBalance()
             }
-        }
-        .alert("清除 API Key？", isPresented: $showClearKeyConfirm) {
-            Button("清除", role: .destructive) {
-                KeychainStore.deleteAIKey()
-                apiKey = ""
-                hasKey = false
-                balance = nil
-                balanceError = nil
-                note = "已清除 API Key"
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("将从系统钥匙串移除当前 AI 服务的 API Key，可随时重新填写。")
         }
     }
 

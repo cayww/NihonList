@@ -95,19 +95,39 @@ protocol SettingsConfirmAction: Identifiable {
     var confirmRole: ButtonRole? { get }
 }
 
-extension View {
-    func settingsConfirmDialog<A: SettingsConfirmAction>(
-        _ action: Binding<A?>,
-        perform: @escaping (A) -> Void
-    ) -> some View {
-        self.confirmationDialog(
-            action.wrappedValue?.title ?? "",
-            isPresented: Binding(
-                get: { action.wrappedValue != nil },
-                set: { if !$0 { action.wrappedValue = nil } }
-            ),
+/// 危险操作确认按钮：确认弹窗直接挂在触发按钮上。
+/// iOS 26 才能从来源按钮 morph 展开，iPad 上也会锚定到正确的按钮位置。
+struct SettingsConfirmButton<A: SettingsConfirmAction, Label: View>: View {
+    let action: A
+    let role: ButtonRole?
+    let perform: (A) -> Void
+    let label: () -> Label
+
+    @State private var isPresented = false
+
+    init(
+        action: A,
+        role: ButtonRole? = nil,
+        perform: @escaping (A) -> Void,
+        @ViewBuilder label: @escaping () -> Label
+    ) {
+        self.action = action
+        self.role = role
+        self.perform = perform
+        self.label = label
+    }
+
+    var body: some View {
+        Button(role: role) {
+            isPresented = true
+        } label: {
+            label()
+        }
+        .confirmationDialog(
+            action.title,
+            isPresented: $isPresented,
             titleVisibility: .visible,
-            presenting: action.wrappedValue
+            presenting: action
         ) { item in
             Button(item.confirmLabel, role: item.confirmRole) { perform(item) }
             Button("取消", role: .cancel) {}
@@ -160,20 +180,20 @@ struct ReminderSettingsSection: View {
                     }
                 }
             ))
+            .alert("无法开启提醒", isPresented: $showDenied) {
+                Button("取消", role: .cancel) {}
+                Button("前往设置") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                        openURL(url)
+                    }
+                }
+            } message: {
+                Text("请在系统设置中允许 NihonList 发送通知，再开启每日提醒或桌面角标。")
+            }
         } header: {
             Text("每日计划提醒")
         } footer: {
             Text("角标显示今日剩余学习任务组数，完成后自动清零。")
-        }
-        .alert("无法开启提醒", isPresented: $showDenied) {
-            Button("取消", role: .cancel) {}
-            Button("前往设置") {
-                if let url = URL(string: UIApplication.openSettingsURLString) {
-                    openURL(url)
-                }
-            }
-        } message: {
-            Text("请在系统设置中允许 NihonList 发送通知，再开启每日提醒或桌面角标。")
         }
         .onAppear {
             guard store.settings.appBadgeEnabledValue else { return }
