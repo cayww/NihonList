@@ -102,12 +102,10 @@ struct ExamDetailView: View {
         isActive && isExam && reviewRecord == nil && !examStarted && sessionStore.session(for: examID) != nil
     }
 
-    /// 按当前试卷的题目 ID 收集未答题号（与答题卡同一套题号），避免用「总题数 - 答案字典数量」被历史残留答案干扰。
-    private var examUnansweredNumbers: [Int] {
-        guard let paper = loader.paper else { return [] }
-        return paper.orderedQuestions.compactMap { question in
-            examAnswers[question.id] == nil ? question.number : nil
-        }
+    /// 按当前试卷的题目 ID 统计未答数量，避免用「总题数 - 答案字典数量」被历史残留答案干扰。
+    private var examUnansweredCount: Int {
+        guard let paper = loader.paper else { return 0 }
+        return paper.orderedQuestions.filter { examAnswers[$0.id] == nil }.count
     }
 
     private var examDurationSeconds: TimeInterval {
@@ -214,7 +212,7 @@ struct ExamDetailView: View {
             } else if examStarted {
                 ExamCountdownView(
                     initialRemaining: examInitialRemaining,
-                    unansweredNumbers: examUnansweredNumbers,
+                    unanswered: examUnansweredCount,
                     onExpire: { finishExam(remaining: 0) },
                     onSubmit: { remaining in finishExam(remaining: remaining) },
                     onRestart: { restartExamFromScratch() },
@@ -2542,7 +2540,7 @@ private func examRateText(_ value: Double) -> String {
 // MARK: - 考试倒计时
 
 private struct ExamCountdownView: View {
-    let unansweredNumbers: [Int]
+    let unanswered: Int
     let onExpire: () -> Void
     let onSubmit: (Int) -> Void
     let onRestart: () -> Void
@@ -2553,8 +2551,8 @@ private struct ExamCountdownView: View {
     @State private var showUnansweredAlert = false
     @State private var showRestartConfirm = false
 
-    init(initialRemaining: Int, unansweredNumbers: [Int], onExpire: @escaping () -> Void, onSubmit: @escaping (Int) -> Void, onRestart: @escaping () -> Void, isPaused: Binding<Bool>, timer: ExamTimerReference) {
-        self.unansweredNumbers = unansweredNumbers
+    init(initialRemaining: Int, unanswered: Int, onExpire: @escaping () -> Void, onSubmit: @escaping (Int) -> Void, onRestart: @escaping () -> Void, isPaused: Binding<Bool>, timer: ExamTimerReference) {
+        self.unanswered = unanswered
         self.onExpire = onExpire
         self.onSubmit = onSubmit
         self.onRestart = onRestart
@@ -2564,28 +2562,7 @@ private struct ExamCountdownView: View {
     }
 
     private var expired: Bool { remaining <= 0 }
-    private var unanswered: Int { unansweredNumbers.count }
     private var canSubmit: Bool { unanswered == 0 }
-
-    /// 将未答题号压缩为连续区间，例如 `[2, 3, 4, 8]` → `2–4、8`，避免多题未答时提示过长。
-    static func compactNumbers(_ numbers: [Int]) -> String {
-        let sorted = Array(Set(numbers)).sorted()
-        guard let first = sorted.first else { return "" }
-        var parts: [String] = []
-        var rangeStart = first
-        var previous = first
-        for number in sorted.dropFirst() {
-            if number == previous + 1 {
-                previous = number
-                continue
-            }
-            parts.append(rangeStart == previous ? "\(rangeStart)" : "\(rangeStart)–\(previous)")
-            rangeStart = number
-            previous = number
-        }
-        parts.append(rangeStart == previous ? "\(rangeStart)" : "\(rangeStart)–\(previous)")
-        return parts.joined(separator: "、")
-    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -2616,7 +2593,7 @@ private struct ExamCountdownView: View {
                         .background(Capsule(style: .continuous).fill(canSubmit ? Color.brandAccent.opacity(0.12) : Color.softFill))
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint(Text(canSubmit ? "确认后进入评卷模式" : "还有 \(unanswered) 题未作答，点按查看题号"))
+                .accessibilityHint(Text(canSubmit ? "确认后进入评卷模式" : "还有 \(unanswered) 题未作答，请到答题卡查看"))
                 Button {
                     isPaused.toggle()
                 } label: {
@@ -2647,7 +2624,7 @@ private struct ExamCountdownView: View {
         .alert("还有未作答题目", isPresented: $showUnansweredAlert) {
             Button("知道了", role: .cancel) {}
         } message: {
-            Text("还有 \(unanswered) 题未作答：第 \(Self.compactNumbers(unansweredNumbers)) 题。")
+            Text("还有 \(unanswered) 题未作答，请到答题卡查看。")
         }
         .alert("交卷", isPresented: $showSubmitConfirm) {
             Button("交卷", role: .destructive) { onSubmit(remaining) }
