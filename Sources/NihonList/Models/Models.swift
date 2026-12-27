@@ -503,6 +503,7 @@ struct BackupArchive: Codable {
     var state: PersistedState
     var examAnswers: [String: [String: Int]] = [:]
     var examSessions: [String: ExamSessionSnapshot]
+    var settings: AppSettingsSnapshot
 }
 
 // MARK: - Learning tasks

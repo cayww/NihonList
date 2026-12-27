@@ -27,7 +27,6 @@ enum UserSettingsKeys {
     static let dictationAutoNext = "settings.dictationAutoNext"
     static let dictationLoopPlaylist = "settings.dictationLoopPlaylist"
     static let dictationContentModeRaw = "settings.dictationContentModeRaw"
-    static let migratedFromSQLiteV2 = "settings.migratedFromSQLite.v2"
 
     static let allPreferenceKeys: [String] = [
         displayMode, singleStyle, tapBehavior, grammarDisplayMode, grammarTapBehavior,
@@ -38,7 +37,7 @@ enum UserSettingsKeys {
     ]
 }
 
-/// 设置页的五类偏好统一存 `UserDefaults`：显示模式 / 点击行为 / 发音 / 提醒 / 词典与 AI / 自动备份。
+/// 应用全部配置项统一存 `UserDefaults`：显示与点击、发音、提醒与角标、词典与 AI、自动备份、学习模式/词库、听写与释义偏好。
 /// 通过 `AppSettings` 计算属性读取，保持现有 `store.settings` 调用方式不变。
 extension AppSettings {
     var displayMode: DisplayMode {
@@ -277,23 +276,23 @@ enum UserSettingsDefaults {
     }
 }
 
-/// 旧版存在 SQLite `settings` 表的配置快照，用于升级后一次性迁移到 `UserDefaults`。
-private struct LegacyAppSettings: Decodable {
-    var displayMode: DisplayMode?
-    var singleStyle: SingleStyle?
-    var tapBehavior: TapBehavior?
+/// 备份导出 / 导入使用的完整配置快照（配置本身持久化在 UserDefaults）。
+struct AppSettingsSnapshot: Codable, Equatable {
+    var displayMode: DisplayMode
+    var singleStyle: SingleStyle
+    var tapBehavior: TapBehavior
     var grammarDisplayModeRaw: String?
     var grammarTapBehaviorRaw: String?
-    var speechRate: Double?
-    var reminderEnabled: Bool?
-    var reminderHour: Int?
-    var reminderMinute: Int?
+    var speechRate: Double
+    var reminderEnabled: Bool
+    var reminderHour: Int
+    var reminderMinute: Int
     var appBadgeEnabled: Bool?
-    var dictionaries: [OnlineDictionary]?
-    var aiEndpoint: String?
-    var aiModel: String?
-    var autoBackupEnabled: Bool?
-    var playMeaningInDictation: Bool?
+    var dictionaries: [OnlineDictionary]
+    var aiEndpoint: String
+    var aiModel: String
+    var autoBackupEnabled: Bool
+    var playMeaningInDictation: Bool
     var studyModeRaw: String?
     var vocabLibraryRaw: String?
     var grammarLibraryRaw: String?
@@ -303,50 +302,64 @@ private struct LegacyAppSettings: Decodable {
     var dictationAutoNext: Bool?
     var dictationLoopPlaylist: Bool?
     var dictationContentModeRaw: String?
+
+    init(settings: AppSettings) {
+        displayMode = settings.displayMode
+        singleStyle = settings.singleStyle
+        tapBehavior = settings.tapBehavior
+        grammarDisplayModeRaw = settings.grammarDisplayModeRaw
+        grammarTapBehaviorRaw = settings.grammarTapBehaviorRaw
+        speechRate = settings.speechRate
+        reminderEnabled = settings.reminderEnabled
+        reminderHour = settings.reminderHour
+        reminderMinute = settings.reminderMinute
+        appBadgeEnabled = settings.appBadgeEnabled
+        dictionaries = settings.dictionaries
+        aiEndpoint = settings.aiEndpoint
+        aiModel = settings.aiModel
+        autoBackupEnabled = settings.autoBackupEnabled
+        playMeaningInDictation = settings.playMeaningInDictation
+        studyModeRaw = settings.studyModeRaw
+        vocabLibraryRaw = settings.vocabLibraryRaw
+        grammarLibraryRaw = settings.grammarLibraryRaw
+        grammarDefaultLevelRaw = settings.grammarDefaultLevelRaw
+        dictationRepeatCount = settings.dictationRepeatCount
+        dictationInterval = settings.dictationInterval
+        dictationAutoNext = settings.dictationAutoNext
+        dictationLoopPlaylist = settings.dictationLoopPlaylist
+        dictationContentModeRaw = settings.dictationContentModeRaw
+    }
 }
 
-enum UserSettingsMigration {
-    /// 将旧版 SQLite settings JSON 中的所有配置迁移到 UserDefaults，只执行一次。
-    /// 已存在同名的 UserDefaults 键时保留当前值，避免覆盖用户在新版中已修改的偏好。
-    static func migrateIfNeeded(fromLegacySettingsJSON json: String) {
-        let defaults = UserDefaults.standard
-        guard !defaults.bool(forKey: UserSettingsKeys.migratedFromSQLiteV2) else { return }
-        guard let data = json.data(using: .utf8),
-              let legacy = try? JSONDecoder().decode(LegacyAppSettings.self, from: data) else { return }
+extension AppSettings {
+    var snapshot: AppSettingsSnapshot { AppSettingsSnapshot(settings: self) }
 
-        func migrate(_ value: Any?, forKey key: String) {
-            guard defaults.object(forKey: key) == nil, let value else { return }
-            defaults.set(value, forKey: key)
-        }
-
-        migrate(legacy.displayMode?.rawValue, forKey: UserSettingsKeys.displayMode)
-        migrate(legacy.singleStyle?.rawValue, forKey: UserSettingsKeys.singleStyle)
-        migrate(legacy.tapBehavior?.rawValue, forKey: UserSettingsKeys.tapBehavior)
-        migrate(legacy.grammarDisplayModeRaw, forKey: UserSettingsKeys.grammarDisplayMode)
-        migrate(legacy.grammarTapBehaviorRaw, forKey: UserSettingsKeys.grammarTapBehavior)
-        migrate(legacy.speechRate, forKey: UserSettingsKeys.speechRate)
-        migrate(legacy.reminderEnabled, forKey: UserSettingsKeys.reminderEnabled)
-        migrate(legacy.reminderHour, forKey: UserSettingsKeys.reminderHour)
-        migrate(legacy.reminderMinute, forKey: UserSettingsKeys.reminderMinute)
-        migrate(legacy.appBadgeEnabled, forKey: UserSettingsKeys.appBadgeEnabled)
-        if let dictionaries = legacy.dictionaries,
-           let data = try? JSONEncoder().encode(dictionaries),
-           defaults.object(forKey: UserSettingsKeys.dictionaries) == nil {
-            defaults.set(data, forKey: UserSettingsKeys.dictionaries)
-        }
-        migrate(legacy.aiEndpoint, forKey: UserSettingsKeys.aiEndpoint)
-        migrate(legacy.aiModel, forKey: UserSettingsKeys.aiModel)
-        migrate(legacy.autoBackupEnabled, forKey: UserSettingsKeys.autoBackupEnabled)
-        migrate(legacy.playMeaningInDictation, forKey: UserSettingsKeys.playMeaningInDictation)
-        migrate(legacy.studyModeRaw, forKey: UserSettingsKeys.studyModeRaw)
-        migrate(legacy.vocabLibraryRaw, forKey: UserSettingsKeys.vocabLibraryRaw)
-        migrate(legacy.grammarLibraryRaw, forKey: UserSettingsKeys.grammarLibraryRaw)
-        migrate(legacy.grammarDefaultLevelRaw, forKey: UserSettingsKeys.grammarDefaultLevelRaw)
-        migrate(legacy.dictationRepeatCount, forKey: UserSettingsKeys.dictationRepeatCount)
-        migrate(legacy.dictationInterval, forKey: UserSettingsKeys.dictationInterval)
-        migrate(legacy.dictationAutoNext, forKey: UserSettingsKeys.dictationAutoNext)
-        migrate(legacy.dictationLoopPlaylist, forKey: UserSettingsKeys.dictationLoopPlaylist)
-        migrate(legacy.dictationContentModeRaw, forKey: UserSettingsKeys.dictationContentModeRaw)
-        defaults.set(true, forKey: UserSettingsKeys.migratedFromSQLiteV2)
+    static func apply(_ snapshot: AppSettingsSnapshot) {
+        var settings = AppSettings()
+        settings.displayMode = snapshot.displayMode
+        settings.singleStyle = snapshot.singleStyle
+        settings.tapBehavior = snapshot.tapBehavior
+        settings.grammarDisplayModeRaw = snapshot.grammarDisplayModeRaw
+        settings.grammarTapBehaviorRaw = snapshot.grammarTapBehaviorRaw
+        settings.speechRate = snapshot.speechRate
+        settings.reminderEnabled = snapshot.reminderEnabled
+        settings.reminderHour = snapshot.reminderHour
+        settings.reminderMinute = snapshot.reminderMinute
+        settings.appBadgeEnabled = snapshot.appBadgeEnabled
+        settings.dictionaries = snapshot.dictionaries
+        settings.aiEndpoint = snapshot.aiEndpoint
+        settings.aiModel = snapshot.aiModel
+        settings.autoBackupEnabled = snapshot.autoBackupEnabled
+        settings.playMeaningInDictation = snapshot.playMeaningInDictation
+        settings.studyModeRaw = snapshot.studyModeRaw
+        settings.vocabLibraryRaw = snapshot.vocabLibraryRaw
+        settings.grammarLibraryRaw = snapshot.grammarLibraryRaw
+        settings.grammarDefaultLevelRaw = snapshot.grammarDefaultLevelRaw
+        settings.dictationRepeatCount = snapshot.dictationRepeatCount
+        settings.dictationInterval = snapshot.dictationInterval
+        settings.dictationAutoNext = snapshot.dictationAutoNext
+        settings.dictationLoopPlaylist = snapshot.dictationLoopPlaylist
+        settings.dictationContentModeRaw = snapshot.dictationContentModeRaw
+        _ = settings
     }
 }

@@ -179,6 +179,7 @@ final class AppStore: ObservableObject {
             return
         }
         let autoBackupEnabled = settings.autoBackupEnabled
+        let settingsSnapshot = settings.snapshot
         let examAnswers = ExamProgressStore.shared.answers
         let examSessions = ExamSessionStore.shared.sessions
         // 自动备份关闭时保留该标记，否则本次真题作答 / 考试会话变化会被普通保存静默吞掉，
@@ -190,7 +191,12 @@ final class AppStore: ObservableObject {
         let sessionsRevision = examSessionsRevision
         saveQueue.async { [weak self] in
             database.saveState(snapshot)
-            let archive = BackupArchive(state: snapshot, examAnswers: examAnswers, examSessions: examSessions)
+            let archive = BackupArchive(
+                state: snapshot,
+                examAnswers: examAnswers,
+                examSessions: examSessions,
+                settings: settingsSnapshot
+            )
             if let data = try? JSONEncoder().encode(archive) {
                 AutoBackup.shared.backupIfNeeded(data: data, enabled: autoBackupEnabled, force: forceBackup)
                 if forceBackup, autoBackupEnabled {
@@ -626,7 +632,7 @@ final class AppStore: ObservableObject {
 
     // MARK: Backup (export / import)
 
-    /// 导出全部学习数据（包括 SQLite 中的练习作答与考试会话）为 JSON。
+    /// 导出全部数据（学习状态、练习作答、考试会话与 UserDefaults 配置）为 JSON。
     func exportBackup() -> Data? {
         saveNow()
         let encoder = JSONEncoder()
@@ -634,7 +640,8 @@ final class AppStore: ObservableObject {
         let archive = BackupArchive(
             state: state,
             examAnswers: ExamProgressStore.shared.answers,
-            examSessions: ExamSessionStore.shared.sessions
+            examSessions: ExamSessionStore.shared.sessions,
+            settings: settings.snapshot
         )
         return try? encoder.encode(archive)
     }
@@ -644,6 +651,7 @@ final class AppStore: ObservableObject {
         guard let decoded = try? JSONDecoder().decode(BackupArchive.self, from: data) else {
             return false
         }
+        AppSettings.apply(decoded.settings)
         state = decoded.state
         ExamProgressStore.shared.replaceAll(decoded.examAnswers)
         ExamSessionStore.shared.replaceAll(decoded.examSessions)

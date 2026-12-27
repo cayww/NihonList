@@ -113,7 +113,7 @@ struct DataSettingsView: View {
         ) {
             Button("导入并覆盖", role: .destructive) {
                 if let data = pendingImportData, store.importBackup(from: data) {
-                    importMessage = "导入成功，已恢复学习数据。"
+                    importMessage = "导入成功，已恢复全部数据。"
                 } else {
                     importMessage = "该文件不是有效的备份文件。"
                 }

@@ -111,6 +111,8 @@ final class SQLiteDatabase: @unchecked Sendable {
         );
         """
         exec(sql)
+        // 旧版本遗留的配置表；配置已全部改存 UserDefaults。
+        exec("DROP TABLE IF EXISTS settings;")
     }
 
     // MARK: - Public API
@@ -119,15 +121,6 @@ final class SQLiteDatabase: @unchecked Sendable {
     func loadState() -> PersistedState? {
         queue.sync {
             guard db != nil else { return nil }
-
-            // 旧版本把配置项存在 settings 表：读取并迁移到 UserDefaults 后删除该表。
-            if tableExists("settings") {
-                if let json = singleText("SELECT json FROM settings WHERE id = 1") {
-                    UserSettingsMigration.migrateIfNeeded(fromLegacySettingsJSON: json)
-                }
-                exec("DROP TABLE IF EXISTS settings;")
-            }
-
             guard metaValue("schema_version") != nil else { return nil }
 
             var state = PersistedState()
@@ -661,13 +654,6 @@ final class SQLiteDatabase: @unchecked Sendable {
             return nil
         }
         return stmt
-    }
-
-    private func tableExists(_ name: String) -> Bool {
-        guard let stmt = prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?") else { return false }
-        defer { sqlite3_finalize(stmt) }
-        bindText(stmt, 1, name)
-        return sqlite3_step(stmt) == SQLITE_ROW
     }
 
     private func singleText(_ sql: String) -> String? {

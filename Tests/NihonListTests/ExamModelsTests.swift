@@ -33,7 +33,8 @@ final class ExamModelsTests: XCTestCase {
         let archive = BackupArchive(
             state: PersistedState(),
             examAnswers: ["exam": ["q1": 1]],
-            examSessions: ["exam": snapshot]
+            examSessions: ["exam": snapshot],
+            settings: AppSettings().snapshot
         )
         let data = try JSONEncoder().encode(archive)
         let decoded = try JSONDecoder().decode(BackupArchive.self, from: data)
