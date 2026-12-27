@@ -219,6 +219,10 @@ final class PagingCanvasView: PKCanvasView {
     private var minimumPageCount: Int = 1
     private var isEnforcingContentSize = false
     private var lastReportedPageInfo: (current: Int, total: Int)?
+    /// 已在其它宽度设备上写下的墨迹，需要按内容宽度缩小显示，否则手机横向只能看到左边一小截。
+    private var referenceContentWidth: CGFloat = 0
+    private var fitZoomScale: CGFloat = 1
+    private var appliedFitBoundsWidth: CGFloat = 0
     var onPageInfoChange: ((Int, Int) -> Void)?
     weak var paperBackground: NotePaperBackgroundView?
     weak var highlightView: HandwritingHighlightView?
@@ -233,11 +237,41 @@ final class PagingCanvasView: PKCanvasView {
         notifyPageInfoIfNeeded()
     }
 
+    /// 传入当前墨迹在绘图坐标中的内容宽度；在布局完成后自动缩小到当前屏幕宽度。
+    func setReferenceContentWidth(_ width: CGFloat) {
+        guard width.isFinite, width > 1 else { return }
+        referenceContentWidth = max(referenceContentWidth, width)
+        applyInitialFitIfNeeded()
+    }
+
+    /// 必须由外层容器在布局完成后调用；在 PKCanvasView 自己的 layoutSubviews 内缩放会让右半页不渲染。
+    func applyInitialFitIfNeeded(force: Bool = false) {
+        guard bounds.width > 1, bounds.height > 1, referenceContentWidth > 1 else { return }
+        guard force || abs(appliedFitBoundsWidth - bounds.width) > 0.5 else { return }
+        appliedFitBoundsWidth = bounds.width
+        let scale = min(1, max(bounds.width / referenceContentWidth, 0.05))
+        fitZoomScale = scale
+        minimumZoomScale = min(0.75, scale)
+        maximumZoomScale = max(3, scale)
+        if abs(zoomScale - scale) > 0.01 || force {
+            setZoomScale(scale, animated: false)
+        }
+        enforceContentSize(force: true)
+        notifyPageInfoIfNeeded()
+        syncPaperBackground()
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         enforceContentSize()
         notifyPageInfoIfNeeded()
         syncPaperBackground()
+    }
+
+    /// 按适配后的缩放换算一页在绘图坐标中的高度，使手机上的页码与平板一致。
+    private var pageUnitHeight: CGFloat {
+        guard bounds.height > 0 else { return 1 }
+        return bounds.height / max(fitZoomScale, 0.01)
     }
 
     /// 把当前滚动偏移与缩放传给背景纸张和高亮层，让它们与墨迹一起移动。
@@ -283,14 +317,15 @@ final class PagingCanvasView: PKCanvasView {
     /// 滚动到某个画布坐标区域，并保证目标不会贴近屏幕底边。
     func scrollToDrawingRect(_ rect: CGRect, animated: Bool = true) {
         guard bounds.height > 1, bounds.width > 1, rect.width > 0, rect.height > 0 else { return }
-        if abs(zoomScale - 1) > 0.01 {
-            setZoomScale(1, animated: false)
+        // 保持按宽度适配的基准缩放，避免从搜索跳转时又放大回 1 倍把右侧内容裁掉。
+        if abs(zoomScale - fitZoomScale) > 0.01 {
+            setZoomScale(fitZoomScale, animated: false)
         }
         let safeBottom = rect.maxY + 32
         if safeBottom.isFinite, safeBottom > 0 {
             ensureContentIncludes(bottom: safeBottom)
         }
-        let targetPage = max(1, Int(ceil(max(rect.maxY, 1) / bounds.height)))
+        let targetPage = max(1, Int(ceil(max(rect.maxY, 1) / pageUnitHeight)))
         ensureMinimumPageCount(targetPage)
         let scale = max(zoomScale, 0.01)
         let desiredOffsetY = rect.midY * scale - bounds.height * 0.38
@@ -316,7 +351,7 @@ final class PagingCanvasView: PKCanvasView {
 
     var pageCount: Int {
         guard bounds.height > 0 else { return max(minimumPageCount, 1) }
-        let unit = bounds.height
+        let unit = pageUnitHeight
         let totalHeight = max(
             max(minimumContentHeight, unit),
             CGFloat(minimumPageCount) * unit
@@ -326,7 +361,7 @@ final class PagingCanvasView: PKCanvasView {
 
     var currentPageNumber: Int {
         guard bounds.height > 0 else { return 1 }
-        let unit = bounds.height
+        let unit = pageUnitHeight
         let scale = max(zoomScale, 0.01)
         let centerContentY = (contentOffset.y + bounds.height / 2) / scale
         let raw = Int(floor(centerContentY / unit)) + 1
@@ -350,8 +385,8 @@ final class PagingCanvasView: PKCanvasView {
         guard bounds.height > 0 else { return }
         let targetPage = min(max(page, 1), pageCount)
         let scale = max(zoomScale, 0.01)
-        let targetContentY = CGFloat(targetPage - 1) * bounds.height
-        let scaledMinimum = max(minimumContentHeight, CGFloat(minimumPageCount) * bounds.height) * scale
+        let targetContentY = CGFloat(targetPage - 1) * pageUnitHeight
+        let scaledMinimum = max(minimumContentHeight, CGFloat(minimumPageCount) * pageUnitHeight) * scale
         let maxOffsetY = max(0, max(contentSize.height, scaledMinimum) - bounds.height)
         let targetOffsetY = min(max(targetContentY * scale, 0), maxOffsetY)
         setContentOffset(CGPoint(x: contentOffset.x, y: targetOffsetY), animated: animated)
@@ -363,7 +398,7 @@ final class PagingCanvasView: PKCanvasView {
     }
 
     func resetZoom(animated: Bool = true) {
-        setZoomScale(1, animated: animated)
+        setZoomScale(fitZoomScale, animated: animated)
         reportPageInfo()
         syncPaperBackground()
         DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.35 : 0)) { [weak self] in
@@ -396,15 +431,22 @@ final class PagingCanvasView: PKCanvasView {
 
     private func enforceContentSize(force: Bool = false) {
         guard !isEnforcingContentSize, bounds.width > 0, bounds.height > 0 else { return }
-        // UIScrollView 在缩放时会自行调整 contentSize，此时不要用未缩放页面高度覆盖它。
-        if !force, abs(zoomScale - 1) > 0.01 { return }
+        let baseZoom = max(fitZoomScale, 0.01)
+        let currentZoom = max(zoomScale, 0.01)
+        // 用户手动放大 / 缩小时交给 UIScrollView 自行按比例维护内容尺寸。
+        if !force, abs(currentZoom - baseZoom) > 0.01 { return }
         isEnforcingContentSize = true
         defer { isEnforcingContentSize = false }
-        let targetHeight = max(
-            max(bounds.height, minimumContentHeight),
-            CGFloat(minimumPageCount) * bounds.height
+        let baseWidth = max(referenceContentWidth > 1 ? referenceContentWidth : bounds.width, bounds.width / baseZoom)
+        let pageUnit = bounds.height / baseZoom
+        let baseHeight = max(
+            max(pageUnit, minimumContentHeight),
+            CGFloat(minimumPageCount) * pageUnit
         )
-        let target = CGSize(width: bounds.width, height: targetHeight)
+        let target = CGSize(
+            width: baseWidth * currentZoom,
+            height: baseHeight * currentZoom
+        )
         if abs(contentSize.width - target.width) > 0.5 || abs(contentSize.height - target.height) > 0.5 {
             contentSize = target
         }
@@ -496,6 +538,7 @@ final class NoteHandwritingContainerView: UIView {
         let target = CGRect(origin: .zero, size: bounds.size)
         if paperView.frame != target { paperView.frame = target }
         if canvas.frame != target { canvas.frame = target }
+        canvas.applyInitialFitIfNeeded()
         canvas.syncPaperBackground()
     }
 }
@@ -522,6 +565,7 @@ struct HandwritingCanvasView: UIViewRepresentable {
         let container = NoteHandwritingContainerView()
         let canvas = container.canvas
         canvas.delegate = context.coordinator
+        canvas.minimumZoomScale = 0.05
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
         canvas.drawingPolicy = Self.usesPencilOnlyDrawing ? .pencilOnly : .anyInput
@@ -545,6 +589,10 @@ struct HandwritingCanvasView: UIViewRepresentable {
             let bottom = drawing.bounds.maxY
             if bottom.isFinite, bottom > 0 {
                 canvas.ensureContentIncludes(bottom: bottom + 24)
+            }
+            let right = drawing.bounds.maxX
+            if right.isFinite, right > 0 {
+                canvas.setReferenceContentWidth(right + 24)
             }
         }
         context.coordinator.lastSyncedData = ink.data
