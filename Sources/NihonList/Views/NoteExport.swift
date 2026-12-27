@@ -17,12 +17,11 @@ struct NoteExportFile: Identifiable {
     let url: URL
 }
 
-/// 导出文档渲染视图：统一复用预览里的 Markdown 样式，并附带同步渲染的手写图片。
+/// 导出文档文字视图：统一复用预览里的 Markdown 样式；手写部分按页单独绘制，避免整篇位图化。
 private struct NoteExportDocumentView: View {
     let title: String
     let subtitle: String?
     let bodyText: String
-    let handwritingImage: UIImage?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -41,12 +40,6 @@ private struct NoteExportDocumentView: View {
             if !bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 MarkdownContentView(source: bodyText, baseSize: 14)
             }
-            if let handwritingImage {
-                Image(uiImage: handwritingImage)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .environment(\.colorScheme, .light)
@@ -54,7 +47,7 @@ private struct NoteExportDocumentView: View {
     }
 }
 
-/// Markdown / PDF 导出服务。PDF 先渲染成整张长图，再按 A4 页面切片分页，保证手写与文字一起输出。
+/// Markdown / PDF 导出服务。PDF 文字按页切片，手写按页面高度分块渲染，避免多页手写生成超大整图。
 @MainActor
 enum NoteExportService {
     static func markdownString(title: String, subtitle: String?, body: String) -> String {
@@ -103,54 +96,104 @@ enum NoteExportService {
         let margin: CGFloat = 36
         let contentWidth = pageSize.width - margin * 2
         let contentHeight = pageSize.height - margin * 2
+        let minimumHandwritingTail: CGFloat = 48
 
-        let handwritingImage = HandwritingImageRenderer.render(
-            data: inkData,
-            width: contentWidth,
-            scale: 2,
-            paperStyle: paperStyle,
-            paperDensity: paperDensity
-        )
-        let document = NoteExportDocumentView(
-            title: title,
-            subtitle: subtitle,
-            bodyText: body,
-            handwritingImage: handwritingImage
-        )
-        .frame(width: contentWidth, alignment: .leading)
+        let hasText = !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !(subtitle?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            || !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        var textImage: UIImage?
+        if hasText {
+            let document = NoteExportDocumentView(title: title, subtitle: subtitle, bodyText: body)
+                .frame(width: contentWidth, alignment: .leading)
+            let renderer = ImageRenderer(content: document)
+            renderer.scale = 2
+            textImage = renderer.uiImage
+        }
+        let handwritingLayout = HandwritingImageRenderer.layout(data: inkData, width: contentWidth)
+        guard textImage != nil || handwritingLayout != nil else { return nil }
 
-        let renderer = ImageRenderer(content: document)
-        renderer.scale = 2
-        guard let image = renderer.uiImage else { return nil }
-
-        let totalHeight = max(image.size.height, 1)
         let pdfRenderer = UIGraphicsPDFRenderer(bounds: CGRect(origin: .zero, size: pageSize))
         return pdfRenderer.pdfData { context in
-            var offset: CGFloat = 0
-            repeat {
+            var pageOpen = false
+            var cursorY = margin
+            var availableHeight = contentHeight
+
+            func beginPage() {
                 context.beginPage()
                 let cgContext = context.cgContext
                 cgContext.setFillColor(UIColor.white.cgColor)
                 cgContext.fill(CGRect(origin: .zero, size: pageSize))
+                pageOpen = true
+                cursorY = margin
+                availableHeight = contentHeight
+            }
 
-                let sliceHeight = min(contentHeight, max(totalHeight - offset, 1))
-                let drawRect = CGRect(
-                    x: margin,
-                    y: margin - offset,
-                    width: contentWidth,
-                    height: totalHeight
-                )
-                cgContext.saveGState()
-                cgContext.clip(to: CGRect(
-                    x: margin,
-                    y: margin,
-                    width: contentWidth,
-                    height: sliceHeight
-                ))
-                image.draw(in: drawRect)
-                cgContext.restoreGState()
-                offset += contentHeight
-            } while offset < totalHeight - 0.5
+            if let textImage {
+                let totalHeight = max(textImage.size.height, 1)
+                var offset: CGFloat = 0
+                repeat {
+                    beginPage()
+                    let sliceHeight = min(contentHeight, max(totalHeight - offset, 1))
+                    let drawRect = CGRect(
+                        x: margin,
+                        y: margin - offset,
+                        width: contentWidth,
+                        height: totalHeight
+                    )
+                    let cgContext = context.cgContext
+                    cgContext.saveGState()
+                    cgContext.clip(to: CGRect(
+                        x: margin,
+                        y: margin,
+                        width: contentWidth,
+                        height: sliceHeight
+                    ))
+                    textImage.draw(in: drawRect)
+                    cgContext.restoreGState()
+
+                    cursorY = margin + sliceHeight
+                    let remaining = contentHeight - sliceHeight
+                    availableHeight = remaining >= minimumHandwritingTail ? remaining : 0
+                    offset += contentHeight
+                } while offset < totalHeight - 0.5
+            }
+
+            if let handwritingLayout {
+                let totalHandwritingHeight = handwritingLayout.totalDisplayHeight
+                var yAdvance: CGFloat = 0
+                while yAdvance < totalHandwritingHeight - 0.5 {
+                    if !pageOpen || availableHeight < 1 {
+                        beginPage()
+                    }
+                    let chunkHeight = min(availableHeight, totalHandwritingHeight - yAdvance)
+                    guard chunkHeight > 0.5 else { break }
+                    autoreleasepool {
+                        guard let chunk = HandwritingImageRenderer.renderChunk(
+                            layout: handwritingLayout,
+                            yStart: yAdvance,
+                            height: chunkHeight,
+                            displayWidth: contentWidth,
+                            paperStyle: paperStyle,
+                            paperDensity: paperDensity,
+                            scale: 2
+                        ) else { return }
+                        chunk.draw(in: CGRect(
+                            x: margin,
+                            y: cursorY,
+                            width: contentWidth,
+                            height: chunkHeight
+                        ))
+                    }
+                    yAdvance += chunkHeight
+                    cursorY += chunkHeight
+                    availableHeight -= chunkHeight
+                    if availableHeight < 1 { availableHeight = 0 }
+                }
+            }
+
+            if !pageOpen {
+                beginPage()
+            }
         }
     }
 

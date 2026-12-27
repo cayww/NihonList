@@ -521,7 +521,8 @@ struct StudySearchView: View {
             initialTags: savedNote?.effectiveTags ?? [],
             initialPinned: savedNote?.isPinned == true,
             initialPaperStyle: savedNote?.paperStyle ?? .blank,
-            initialPaperDensity: savedNote?.paperDensity ?? .standard
+            initialPaperDensity: savedNote?.paperDensity ?? .standard,
+            initialHandwritingPageCount: savedNote?.handwritingPageCount ?? 1
         )
     }
 }
@@ -728,10 +729,16 @@ enum StudySearchEngine {
             for point in input.grammarPoints {
                 guard results.grammars.count < maxGrammarHits else { break }
                 guard !seenGrammarIDs.contains(point.id) else { continue }
-                let text = input.grammarSearchText[point.id] ?? point.searchText
-                guard tokens.allSatisfy({ text.contains($0) }) else { continue }
                 let meaning = input.grammarMeaning(for: point)
-                let fields = grammarFields(point, meaning: meaning)
+                let fields: [String]
+                if let override = input.grammarOverrides[point.id], !override.isEmpty {
+                    fields = grammarFields(point, meaning: override)
+                    guard MatchText.matches(fields, tokens: tokens) else { continue }
+                } else {
+                    let text = input.grammarSearchText[point.id] ?? point.searchText
+                    guard tokens.allSatisfy({ text.contains($0) }) else { continue }
+                    fields = grammarFields(point, meaning: meaning)
+                }
                 results.grammars.append(StudyGrammarHit(
                     point: point,
                     meaning: meaning,

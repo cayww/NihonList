@@ -514,6 +514,8 @@ struct UserNote: Codable, Hashable {
     var paperStyle: NotePaperStyle? = nil
     /// 笔记手写纸张线距密度；nil 表示标准密度，兼容旧数据。
     var paperDensity: NotePaperDensity? = nil
+    /// 手写画布页数；nil 表示按笔迹范围自动推断。
+    var handwritingPageCount: Int? = nil
 
     var hasInk: Bool { !(inkData ?? Data()).isEmpty }
 

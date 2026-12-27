@@ -78,9 +78,10 @@ final class MarkdownTextController: ObservableObject {
             let nonEmptyLines = lines.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
             let shouldRemove = !nonEmptyLines.isEmpty && nonEmptyLines.allSatisfy { $0.hasPrefix(prefix) }
             let transformedLines = lines.map { line -> String in
-                if shouldRemove && line.hasPrefix(prefix) {
-                    return String(line.dropFirst(prefix.count))
+                if shouldRemove {
+                    return line.hasPrefix(prefix) ? String(line.dropFirst(prefix.count)) : line
                 }
+                if line.hasPrefix(prefix) { return line }
                 if line.isEmpty && lines.count == 1 {
                     return prefix
                 }

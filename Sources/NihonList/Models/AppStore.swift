@@ -552,13 +552,14 @@ final class AppStore: ObservableObject {
     }
 
     /// 保存笔记：文字与手写都为空时删除条目；内容未变化时直接返回，避免无修改退出也刷新更新时间。
-    /// 纸张样式与线距对单词 / 语法 / 题目等关联笔记同样生效；未传入时沿用已保存的设置。
+    /// 纸张样式、线距与手写页数对单词 / 语法 / 题目等关联笔记同样生效；未传入时沿用已保存的设置。
     func setNote(
         _ content: String,
         inkData: Data? = nil,
         for key: String,
         paperStyle: NotePaperStyle? = nil,
-        paperDensity: NotePaperDensity? = nil
+        paperDensity: NotePaperDensity? = nil,
+        handwritingPageCount: Int? = nil
     ) {
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
         let ink = (inkData?.isEmpty ?? true) ? nil : inkData
@@ -572,6 +573,9 @@ final class AppStore: ObservableObject {
         let existing = map[key]
         let targetPaperStyle = paperStyle ?? existing?.paperStyle ?? .blank
         let targetPaperDensity = paperDensity ?? existing?.paperDensity ?? .standard
+        let targetPageCount: Int? = ink == nil
+            ? nil
+            : max(handwritingPageCount ?? existing?.handwritingPageCount ?? 1, 1)
         if let existing {
             let existingInk = existing.hasInk ? existing.inkData : nil
             let existingPaperStyle = existing.paperStyle ?? .blank
@@ -579,7 +583,8 @@ final class AppStore: ObservableObject {
             if existing.content == content,
                existingInk == ink,
                existingPaperStyle == targetPaperStyle,
-               existingPaperDensity == targetPaperDensity {
+               existingPaperDensity == targetPaperDensity,
+               existing.handwritingPageCount == targetPageCount {
                 return
             }
         }
@@ -590,6 +595,7 @@ final class AppStore: ObservableObject {
         updated.inkData = ink
         updated.paperStyle = targetPaperStyle == .blank ? nil : targetPaperStyle
         updated.paperDensity = targetPaperDensity == .standard ? nil : targetPaperDensity
+        updated.handwritingPageCount = targetPageCount
         map[key] = updated
         state.notes = map.isEmpty ? nil : map
         scheduleSave()
@@ -605,7 +611,8 @@ final class AppStore: ObservableObject {
         tags: [String],
         isPinned: Bool,
         paperStyle: NotePaperStyle,
-        paperDensity: NotePaperDensity = .standard
+        paperDensity: NotePaperDensity = .standard,
+        handwritingPageCount: Int? = nil
     ) {
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanContent = content.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -618,6 +625,9 @@ final class AppStore: ObservableObject {
             scheduleSave()
             return
         }
+        let targetPageCount: Int? = ink == nil
+            ? nil
+            : max(handwritingPageCount ?? map[key]?.handwritingPageCount ?? 1, 1)
         if let existing = map[key] {
             let existingInk = existing.hasInk ? existing.inkData : nil
             let existingPinned = existing.isPinned ?? false
@@ -631,7 +641,8 @@ final class AppStore: ObservableObject {
                existingTags == cleanTags,
                existing.folder == nil,
                existingPaperStyle == paperStyle,
-               existingPaperDensity == paperDensity {
+               existingPaperDensity == paperDensity,
+               existing.handwritingPageCount == targetPageCount {
                 return
             }
         }
@@ -647,6 +658,7 @@ final class AppStore: ObservableObject {
         updated.folder = nil
         updated.paperStyle = paperStyle == .blank ? nil : paperStyle
         updated.paperDensity = paperDensity == .standard ? nil : paperDensity
+        updated.handwritingPageCount = targetPageCount
         map[key] = updated
         state.notes = map.isEmpty ? nil : map
         scheduleSave()
@@ -656,7 +668,7 @@ final class AppStore: ObservableObject {
     static func normalizedNoteTags(_ rawTags: [String]) -> [String] {
         var result: [String] = []
         var seen = Set<String>()
-        let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ",，#"))
+        let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ",，、#"))
         for raw in rawTags {
             for piece in raw.components(separatedBy: separators) {
                 let tag = String(piece.trimmingCharacters(in: .whitespacesAndNewlines).prefix(16))

@@ -12,10 +12,22 @@ final class NoteInkStore: ObservableObject {
     /// 当前挂载的画布；用于保存前同步最新墨迹与清空手写。
     weak var canvas: PKCanvasView?
 
-    init(data: Data = Data()) {
+    init(data: Data = Data(), pageCount: Int = 1) {
         let normalized = Self.normalizedInkData(data)
         self.data = normalized
         self.isEmpty = normalized.isEmpty
+        self.totalPages = max(pageCount, 1)
+    }
+
+    /// 保存与导出使用的墨迹数据。画布拆除时 `data` 会同步更新，而 `isEmpty` 可能延后一拍发布，
+    /// 因此持久化路径不能依赖 `isEmpty`。
+    var persistedInkData: Data? {
+        data.isEmpty ? nil : data
+    }
+
+    /// 保存时一并持久化的页数；没有墨迹时返回 nil。
+    var persistedPageCount: Int? {
+        persistedInkData == nil ? nil : max(totalPages, 1)
     }
 
     /// PencilKit 的空画布编码后仍带有容器字节，不能只靠 `Data.isEmpty` 判断。
@@ -81,15 +93,18 @@ final class NoteInkStore: ObservableObject {
     }
 }
 
-/// 同步把手写墨迹渲染成保留页面坐标与留白的图片，供 PDF 导出与分享使用。
+/// 把 PencilKit 墨迹按可见高度分块渲染成页面图片，供 PDF 导出逐页绘制，避免整篇手写一次性位图化。
 enum HandwritingImageRenderer {
-    static func render(
-        data: Data,
-        width: CGFloat,
-        scale: CGFloat,
-        paperStyle: NotePaperStyle = .blank,
-        paperDensity: NotePaperDensity = .standard
-    ) -> UIImage? {
+    struct Layout {
+        let drawing: PKDrawing
+        let pageOrigin: CGPoint
+        let pageWidth: CGFloat
+        /// 画布坐标换算到导出显示宽度的比例；不超过 1，用于把画布坐标等比缩放到导出页宽。
+        let displayScale: CGFloat
+        let totalDisplayHeight: CGFloat
+    }
+
+    static func layout(data: Data, width: CGFloat) -> Layout? {
         guard !data.isEmpty,
               let drawing = try? PKDrawing(data: data),
               !drawing.strokes.isEmpty else {
@@ -109,29 +124,57 @@ enum HandwritingImageRenderer {
             : max(bounds.maxX + edgePadding * 2, 320)
         let pageWidth = max(measuredWidth, bounds.maxX + edgePadding) - pageOriginX
         let pageHeight = max(pageWidth * (4.0 / 3.0), bounds.maxY + edgePadding - pageOriginY)
-        let pageRect = CGRect(
-            x: pageOriginX,
-            y: pageOriginY,
-            width: max(pageWidth, 1),
-            height: max(pageHeight, 1)
+        guard pageWidth > 0, pageHeight > 0 else { return nil }
+        let displayScale = max(measuredWidth, 1) / pageWidth
+        return Layout(
+            drawing: drawing,
+            pageOrigin: CGPoint(x: pageOriginX, y: pageOriginY),
+            pageWidth: pageWidth,
+            displayScale: displayScale,
+            totalDisplayHeight: pageHeight * displayScale
+        )
+    }
+
+    /// 渲染导出坐标系中 `[yStart, yStart + height)` 这一段的纸张与墨迹。
+    static func renderChunk(
+        layout: Layout,
+        yStart: CGFloat,
+        height: CGFloat,
+        displayWidth: CGFloat,
+        paperStyle: NotePaperStyle,
+        paperDensity: NotePaperDensity,
+        scale: CGFloat = 2
+    ) -> UIImage? {
+        let safeStart = max(0, yStart)
+        let remaining = layout.totalDisplayHeight - safeStart
+        let chunkHeight = min(max(height, 0), remaining)
+        guard chunkHeight > 0.5, displayWidth > 0 else { return nil }
+
+        let displayScale = max(layout.displayScale, 0.01)
+        let drawingRect = CGRect(
+            x: layout.pageOrigin.x,
+            y: layout.pageOrigin.y + safeStart / displayScale,
+            width: layout.pageWidth,
+            height: chunkHeight / displayScale
         )
         let renderScale = max(scale, 1)
-        let inkImage = drawing.image(from: pageRect, scale: renderScale)
-        guard paperStyle != .blank else { return inkImage }
+        let inkImage = layout.drawing.image(from: drawingRect, scale: max(renderScale * displayScale, 1))
 
-        let pageSize = CGSize(width: max(pageWidth, 1), height: max(pageHeight, 1))
+        let outputSize = CGSize(width: displayWidth, height: chunkHeight)
         let format = UIGraphicsImageRendererFormat()
         format.scale = renderScale
         format.opaque = true
-        return UIGraphicsImageRenderer(size: pageSize, format: format).image { output in
+        return UIGraphicsImageRenderer(size: outputSize, format: format).image { output in
             let context = output.cgContext
-            NotePaperRenderer.drawPage(
+            NotePaperRenderer.draw(
                 style: paperStyle,
                 density: paperDensity,
-                in: CGRect(origin: .zero, size: pageSize),
+                zoom: displayScale,
+                offset: CGPoint(x: 0, y: safeStart),
+                in: CGRect(origin: .zero, size: outputSize),
                 context: context
             )
-            inkImage.draw(in: CGRect(origin: .zero, size: pageSize))
+            inkImage.draw(in: CGRect(origin: .zero, size: outputSize))
         }
     }
 }
@@ -139,10 +182,20 @@ enum HandwritingImageRenderer {
 /// 可纵向扩展、支持双指缩放的 PencilKit 画布：按屏幕可见高度分页，追加页面后继续向下滚动书写。
 final class PagingCanvasView: PKCanvasView {
     private var minimumContentHeight: CGFloat = 0
+    private var minimumPageCount: Int = 1
     private var isEnforcingContentSize = false
     private var lastReportedPageInfo: (current: Int, total: Int)?
     var onPageInfoChange: ((Int, Int) -> Void)?
     weak var paperBackground: NotePaperBackgroundView?
+
+    /// 恢复已保存的手写页数；空白页没有笔迹坐标，必须单独持久化页数才能保留。
+    func ensureMinimumPageCount(_ count: Int) {
+        let safeCount = max(count, 1)
+        guard safeCount > minimumPageCount else { return }
+        minimumPageCount = safeCount
+        enforceContentSize()
+        notifyPageInfoIfNeeded()
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -165,9 +218,12 @@ final class PagingCanvasView: PKCanvasView {
     }
 
     var pageCount: Int {
-        guard bounds.height > 0 else { return 1 }
+        guard bounds.height > 0 else { return max(minimumPageCount, 1) }
         let unit = bounds.height
-        let totalHeight = max(minimumContentHeight, unit)
+        let totalHeight = max(
+            max(minimumContentHeight, unit),
+            CGFloat(minimumPageCount) * unit
+        )
         return max(1, Int(ceil(totalHeight / unit)))
     }
 
@@ -187,7 +243,7 @@ final class PagingCanvasView: PKCanvasView {
             setZoomScale(1, animated: false)
         }
         let targetPage = pageCount + 1
-        minimumContentHeight = CGFloat(targetPage) * bounds.height
+        minimumPageCount = max(minimumPageCount, targetPage)
         enforceContentSize(force: true)
         layoutIfNeeded()
         scrollToPage(targetPage, animated: animated)
@@ -198,7 +254,7 @@ final class PagingCanvasView: PKCanvasView {
         let targetPage = min(max(page, 1), pageCount)
         let scale = max(zoomScale, 0.01)
         let targetContentY = CGFloat(targetPage - 1) * bounds.height
-        let scaledMinimum = minimumContentHeight * scale
+        let scaledMinimum = max(minimumContentHeight, CGFloat(minimumPageCount) * bounds.height) * scale
         let maxOffsetY = max(0, max(contentSize.height, scaledMinimum) - bounds.height)
         let targetOffsetY = min(max(targetContentY * scale, 0), maxOffsetY)
         setContentOffset(CGPoint(x: contentOffset.x, y: targetOffsetY), animated: animated)
@@ -224,6 +280,7 @@ final class PagingCanvasView: PKCanvasView {
             setZoomScale(1, animated: false)
         }
         minimumContentHeight = 0
+        minimumPageCount = 1
         enforceContentSize(force: true)
         setContentOffset(.zero, animated: false)
         reportPageInfo()
@@ -246,7 +303,11 @@ final class PagingCanvasView: PKCanvasView {
         if !force, abs(zoomScale - 1) > 0.01 { return }
         isEnforcingContentSize = true
         defer { isEnforcingContentSize = false }
-        let target = CGSize(width: bounds.width, height: max(bounds.height, minimumContentHeight))
+        let targetHeight = max(
+            max(bounds.height, minimumContentHeight),
+            CGFloat(minimumPageCount) * bounds.height
+        )
+        let target = CGSize(width: bounds.width, height: targetHeight)
         if abs(contentSize.width - target.width) > 0.5 || abs(contentSize.height - target.height) > 0.5 {
             contentSize = target
         }
@@ -311,6 +372,7 @@ struct HandwritingCanvasView: UIViewRepresentable {
     let ink: NoteInkStore
     let paperStyle: NotePaperStyle
     var paperDensity: NotePaperDensity = .standard
+    var initialPageCount: Int = 1
 
     /// iPad 上禁用手指落笔：手指只负责滚动、缩放与选择，Apple Pencil 负责书写，
     /// 从根源避免双指手势起笔时在画布上留下误画；iPhone 没有 Pencil，仍保留手指书写。
@@ -341,6 +403,7 @@ struct HandwritingCanvasView: UIViewRepresentable {
         }
         container.paperStyle = paperStyle
         container.paperDensity = paperDensity
+        canvas.ensureMinimumPageCount(initialPageCount)
         if !ink.data.isEmpty,
            let drawing = try? PKDrawing(data: ink.data),
            !drawing.strokes.isEmpty {

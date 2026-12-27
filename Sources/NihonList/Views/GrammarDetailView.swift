@@ -226,7 +226,8 @@ struct GrammarDetailView: View {
                 initialText: store.note(for: key),
                 initialInkData: store.noteInk(for: key),
                 initialPaperStyle: savedNote?.paperStyle ?? .blank,
-                initialPaperDensity: savedNote?.paperDensity ?? .standard
+                initialPaperDensity: savedNote?.paperDensity ?? .standard,
+                initialHandwritingPageCount: savedNote?.handwritingPageCount ?? 1
             )
         }
         .toolbar {

@@ -127,7 +127,11 @@ struct GrammarLibraryView: View {
             matched = scopePoints
         } else {
             let exact = scopePoints.filter { point in
-                let text = Self.searchTextCache[point.id] ?? point.searchText
+                let base = Self.searchTextCache[point.id] ?? point.searchText
+                let meaning = store.grammarMeaning(for: point)
+                let text = meaning.isEmpty || meaning == point.displayMeaning
+                    ? base
+                    : base + "\n" + SearchTextNormalizer.normalize(meaning)
                 return tokens.allSatisfy { text.contains($0) }
             }
             matched = exact

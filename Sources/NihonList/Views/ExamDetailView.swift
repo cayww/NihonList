@@ -2053,6 +2053,7 @@ private struct ExamQuestionCard: View {
                 initialInkData: store.noteInk(for: entryID),
                 initialPaperStyle: savedNote?.paperStyle ?? .blank,
                 initialPaperDensity: savedNote?.paperDensity ?? .standard,
+                initialHandwritingPageCount: savedNote?.handwritingPageCount ?? 1,
                 selectedOverride: selected
             )
         }

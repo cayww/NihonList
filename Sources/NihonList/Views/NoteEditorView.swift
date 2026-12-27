@@ -56,6 +56,7 @@ struct NoteEditorView: View {
         initialPinned: Bool = false,
         initialPaperStyle: NotePaperStyle = .blank,
         initialPaperDensity: NotePaperDensity = .standard,
+        initialHandwritingPageCount: Int = 1,
         selectedOverride: Int? = nil,
         embeddedInNavigation: Bool = false
     ) {
@@ -70,9 +71,13 @@ struct NoteEditorView: View {
         _paperStyle = State(initialValue: initialPaperStyle)
         _paperDensity = State(initialValue: initialPaperDensity)
         _isPinned = State(initialValue: initialPinned)
-        _ink = StateObject(wrappedValue: NoteInkStore(data: initialInkData))
         let hasText = !initialText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let hasInk = !NoteInkStore.normalizedInkData(initialInkData).isEmpty
+        let normalizedInk = NoteInkStore.normalizedInkData(initialInkData)
+        let hasInk = !normalizedInk.isEmpty
+        _ink = StateObject(wrappedValue: NoteInkStore(
+            data: normalizedInk,
+            pageCount: hasInk ? initialHandwritingPageCount : 1
+        ))
         // 只有「已有文字内容」时才默认进入只读排版预览；纯手写、仅标题与空笔记直接编辑。
         _isEditing = State(initialValue: !hasText)
         _editMode = State(initialValue: hasInk && !hasText ? .ink : .text)
@@ -366,7 +371,7 @@ struct NoteEditorView: View {
                 // 固定输入框高度，避免结束编辑后系统重算 intrinsic 高度导致胶囊变矮。
                 .frame(height: 18)
                 .accessibilityLabel("笔记标签")
-                .accessibilityHint("多个标签可用空格或逗号分隔")
+                .accessibilityHint("多个标签可用空格、逗号或顿号分隔")
         }
         .padding(.horizontal, 9)
         .frame(minWidth: 92, maxWidth: 180, minHeight: 28, alignment: .leading)
@@ -731,7 +736,12 @@ struct NoteEditorView: View {
         ZStack {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Color.white)
-            HandwritingCanvasView(ink: ink, paperStyle: paperStyle, paperDensity: paperDensity)
+            HandwritingCanvasView(
+                ink: ink,
+                paperStyle: paperStyle,
+                paperDensity: paperDensity,
+                initialPageCount: ink.totalPages
+            )
         }
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
@@ -747,7 +757,8 @@ struct NoteEditorView: View {
     private func save() {
         guard !isDeleted else { return }
         ink.syncFromCanvas()
-        let inkData: Data? = ink.isEmpty ? nil : ink.data
+        let inkData = ink.persistedInkData
+        let pageCount = ink.persistedPageCount
         if isCustomNote {
             store.setCustomNote(
                 key: noteKey,
@@ -757,7 +768,8 @@ struct NoteEditorView: View {
                 tags: parsedTags,
                 isPinned: isPinned,
                 paperStyle: paperStyle,
-                paperDensity: paperDensity
+                paperDensity: paperDensity,
+                handwritingPageCount: pageCount
             )
         } else {
             store.setNote(
@@ -765,7 +777,8 @@ struct NoteEditorView: View {
                 inkData: inkData,
                 for: noteKey,
                 paperStyle: paperStyle,
-                paperDensity: paperDensity
+                paperDensity: paperDensity,
+                handwritingPageCount: pageCount
             )
         }
     }
@@ -1095,6 +1108,7 @@ struct NotesListView: View {
                 initialPinned: item.note.isPinned == true,
                 initialPaperStyle: item.note.paperStyle ?? .blank,
                 initialPaperDensity: item.note.paperDensity ?? .standard,
+                initialHandwritingPageCount: item.note.handwritingPageCount ?? 1,
                 embeddedInNavigation: true
             )
         } label: {
