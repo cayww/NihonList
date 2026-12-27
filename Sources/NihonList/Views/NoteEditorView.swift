@@ -609,6 +609,7 @@ struct NotesListView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appAnimationsEnabled) private var appAnimationsEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     /// 同步自其他设备、本机缺试卷缓存的真题笔记会自动补全后重建列表行。
     @ObservedObject private var noteContextLoader = NoteContextLoader.shared
 
@@ -647,51 +648,64 @@ struct NotesListView: View {
         self.scope = scope
     }
 
+    private var wideLayout: Bool { horizontalSizeClass == .regular }
+    private let wideContentMaxWidth: CGFloat = 760
+
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 if scope == .all {
                     sourcePicker
                 }
-                List {
-                    if scopedCount == 0 {
-                        emptyRow
-                    } else if items.isEmpty {
-                        noMatchRow
-                    } else if groupsExamNotes {
-                        ForEach(examGroups) { group in
-                            let isExpanded = expandedExamGroupIDs.contains(group.id)
-                            Section {
-                                Button {
-                                    toggleExamGroup(group.id)
-                                } label: {
-                                    NoteExamGroupHeader(
-                                        title: group.title,
-                                        count: group.items.count,
-                                        isExpanded: isExpanded
-                                    )
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
-                                .listRowSeparator(.hidden)
-                                .accessibilityLabel("\(group.title)，\(group.items.count) 条笔记")
-                                .accessibilityHint(isExpanded ? "收起笔记" : "展开笔记")
-                                if isExpanded {
-                                    ForEach(group.items) { item in
-                                        noteLinkRow(item)
+                if wideLayout && scopedCount == 0 {
+                    BookEmptyCard(
+                        icon: "note.text",
+                        title: emptyTitle,
+                        message: emptyMessage
+                    )
+                } else {
+                    List {
+                        if scopedCount == 0 {
+                            emptyRow
+                        } else if items.isEmpty {
+                            noMatchRow
+                        } else if groupsExamNotes {
+                            ForEach(examGroups) { group in
+                                let isExpanded = expandedExamGroupIDs.contains(group.id)
+                                Section {
+                                    Button {
+                                        toggleExamGroup(group.id)
+                                    } label: {
+                                        NoteExamGroupHeader(
+                                            title: group.title,
+                                            count: group.items.count,
+                                            isExpanded: isExpanded
+                                        )
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 4, trailing: 16))
+                                    .listRowSeparator(.hidden)
+                                    .accessibilityLabel("\(group.title)，\(group.items.count) 条笔记")
+                                    .accessibilityHint(isExpanded ? "收起笔记" : "展开笔记")
+                                    if isExpanded {
+                                        ForEach(group.items) { item in
+                                            noteLinkRow(item)
+                                        }
                                     }
                                 }
                             }
-                        }
-                    } else {
-                        ForEach(items) { item in
-                            noteLinkRow(item)
+                        } else {
+                            ForEach(items) { item in
+                                noteLinkRow(item)
+                            }
                         }
                     }
+                    .listStyle(.insetGrouped)
                 }
-                .listStyle(.insetGrouped)
             }
+            .frame(maxWidth: wideLayout ? wideContentMaxWidth : .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(AppBackground())
             .navigationTitle(scope.navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
@@ -769,13 +783,24 @@ struct NotesListView: View {
         .padding(.bottom, 6)
     }
 
-    private var emptyRow: some View {
+    private var emptyTitle: String {
         let filteredSourceEmpty = scope == .all && sourceFilter != .all
-        return VStack(spacing: 10) {
+        return filteredSourceEmpty ? "\(sourceFilter.title)笔记为空" : scope.emptyTitle
+    }
+
+    private var emptyMessage: String {
+        let filteredSourceEmpty = scope == .all && sourceFilter != .all
+        return filteredSourceEmpty
+            ? "在对应的单词、语法或真题里写下笔记后，会出现在这里。"
+            : "在单词、语法或真题里写下的笔记，会汇总到这里。"
+    }
+
+    private var emptyRow: some View {
+        VStack(spacing: 10) {
             Image(systemName: "note.text")
                 .font(.system(size: 30))
                 .foregroundColor(.secondary)
-            Text(filteredSourceEmpty ? "\(sourceFilter.title)笔记为空" : scope.emptyTitle)
+            Text(emptyTitle)
                 .font(.system(size: 15))
                 .foregroundColor(.secondary)
         }

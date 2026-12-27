@@ -8,6 +8,7 @@ struct WrongBookView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appAnimationsEnabled) private var appAnimationsEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var query = ""
     @State private var settledQuery = ""
     @State private var expandedGroupIDs: Set<String> = []
@@ -18,13 +19,16 @@ struct WrongBookView: View {
     @State private var filteredCount = 0
     @State private var hasActiveQuery = false
 
+    private var wideLayout: Bool { horizontalSizeClass == .regular }
+    private let wideContentMaxWidth: CGFloat = 760
+
     init(kind: WrongBookKind = .wrong) {
         self.kind = kind
     }
 
     var body: some View {
         NavigationStack {
-            Group {
+            VStack(spacing: 0) {
                 if totalCount == 0 {
                     emptyContent
                 } else {
@@ -80,6 +84,8 @@ struct WrongBookView: View {
                     }
                 }
             }
+            .frame(maxWidth: wideLayout ? wideContentMaxWidth : .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(AppBackground())
             .onAppear {
                 reloadEntries()
@@ -141,21 +147,32 @@ struct WrongBookView: View {
         .listStyle(.insetGrouped)
     }
 
+    @ViewBuilder
     private var emptyContent: some View {
-        List {
-            VStack(spacing: 12) {
-                Image(systemName: kind == .favorite ? "star" : "bookmark")
-                    .font(.system(size: 28))
-                    .foregroundColor(.secondary)
-                Text(kind == .favorite ? "收藏本为空" : "错题本为空")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.primary)
+        if wideLayout {
+            BookEmptyCard(
+                icon: kind == .favorite ? "star" : "bookmark",
+                title: kind == .favorite ? "收藏本为空" : "错题本为空",
+                message: kind == .favorite
+                    ? "在题目卡片上点收藏，想回看的题目会出现在这里。"
+                    : "练习或考试中答错的题目会自动收进错题本。"
+            )
+        } else {
+            List {
+                VStack(spacing: 12) {
+                    Image(systemName: kind == .favorite ? "star" : "bookmark")
+                        .font(.system(size: 28))
+                        .foregroundColor(.secondary)
+                    Text(kind == .favorite ? "收藏本为空" : "错题本为空")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(.primary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 32)
+                .listRowSeparator(.hidden)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 32)
-            .listRowSeparator(.hidden)
+            .listStyle(.insetGrouped)
         }
-        .listStyle(.insetGrouped)
     }
 
     private var motionAllowed: Bool { appAnimationsEnabled && !reduceMotion }

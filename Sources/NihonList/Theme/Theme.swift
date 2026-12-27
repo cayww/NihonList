@@ -324,6 +324,37 @@ struct AppBackground: View {
     }
 }
 
+/// iPad 全屏学习本页面使用的居中空状态卡片，避免整屏空白只有一个很小的图标。
+struct BookEmptyCard: View {
+    let icon: String
+    let title: String
+    let message: String
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 40, weight: .regular))
+                .foregroundColor(.secondary)
+                .frame(width: 76, height: 76)
+                .background(Circle().fill(Color.softFill))
+            Text(title)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundColor(.primary)
+            Text(message)
+                .font(.system(size: 14))
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, 40)
+        .padding(.horizontal, 32)
+        .frame(maxWidth: 420)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.card))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 24)
+    }
+}
+
 /// 打卡完成后出现的朱印「済」，作为贯穿界面的唯一品牌记号。
 struct CompletionStamp: View {
     var body: some View {

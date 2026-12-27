@@ -7,8 +7,11 @@ struct WordbookView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appAnimationsEnabled) private var appAnimationsEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var motionAllowed: Bool { appAnimationsEnabled && !reduceMotion }
+    private var wideLayout: Bool { horizontalSizeClass == .regular }
+    private let wideContentMaxWidth: CGFloat = 760
 
     @State private var sort: BookSort = .newest
     @State private var query = ""
@@ -39,7 +42,15 @@ struct WordbookView: View {
                 }
                 Group {
                     if totalCount == 0 {
-                        emptyState
+                        if wideLayout {
+                            BookEmptyCard(
+                                icon: "character.book.closed",
+                                title: "生词本为空",
+                                message: "在单词学习中点击星标，收藏的单词会出现在这里。"
+                            )
+                        } else {
+                            emptyState
+                        }
                     } else if items.isEmpty {
                         noMatchState
                     } else {
@@ -87,6 +98,8 @@ struct WordbookView: View {
                     }
                 }
             }
+            .frame(maxWidth: wideLayout ? wideContentMaxWidth : .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(AppBackground())
             .navigationTitle("生词本（\(totalCount)）")
             .navigationBarTitleDisplayMode(.inline)

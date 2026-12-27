@@ -7,8 +7,11 @@ struct GrammarBookView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appAnimationsEnabled) private var appAnimationsEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     private var motionAllowed: Bool { appAnimationsEnabled && !reduceMotion }
+    private var wideLayout: Bool { horizontalSizeClass == .regular }
+    private let wideContentMaxWidth: CGFloat = 760
 
     @State private var sort: BookSort = .newest
     @State private var query = ""
@@ -41,7 +44,15 @@ struct GrammarBookView: View {
                 }
                 Group {
                     if totalCount == 0 {
-                        emptyState
+                        if wideLayout {
+                            BookEmptyCard(
+                                icon: "text.book.closed",
+                                title: "语法本为空",
+                                message: "在语法学习中点击星标，收藏的语法会出现在这里。"
+                            )
+                        } else {
+                            emptyState
+                        }
                     } else if items.isEmpty {
                         noMatchState
                     } else {
@@ -81,6 +92,8 @@ struct GrammarBookView: View {
                     }
                 }
             }
+            .frame(maxWidth: wideLayout ? wideContentMaxWidth : .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(AppBackground())
             .navigationTitle("语法本（\(totalCount)）")
             .navigationBarTitleDisplayMode(.inline)
