@@ -312,20 +312,26 @@ struct HomeView: View {
     }
 
     private func compactDashboard(spec: HomeLayoutSpec, fillsHeight: Bool) -> some View {
-        VStack(alignment: .leading, spacing: spec.sectionSpacing) {
-            heroCard(expands: fillsHeight, density: spec.density)
-            weekCard
+        let plan = store.todayPlanSummary()
+        // 没有学习任务时主卡保持紧凑，把剩余高度分给打卡、学习本和工具箱，
+        // 既填满一屏，也不让「今日计划」变成一张只有两行字的大空卡。
+        let expandsLowerCards = fillsHeight && !plan.hasTasks
+        return VStack(alignment: .leading, spacing: spec.sectionSpacing) {
+            heroCard(plan: plan, expands: fillsHeight, density: spec.density)
+            weekCard(expands: expandsLowerCards)
             booksCard(
                 usesList: false,
                 fillsHeight: false,
                 columnCount: spec.gridColumnCount,
-                density: spec.density
+                density: spec.density,
+                expands: expandsLowerCards
             )
             toolsCard(
                 usesList: false,
                 fillsHeight: false,
                 columnCount: spec.gridColumnCount,
-                density: spec.density
+                density: spec.density,
+                expands: expandsLowerCards
             )
         }
         .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .topLeading)
@@ -488,8 +494,13 @@ struct HomeView: View {
 
     // MARK: - 今日计划主卡
 
-    private func heroCard(expands: Bool = false, density: HomeLayoutSpec.Density = .regular) -> some View {
-        let plan = store.todayPlanSummary()
+    private func heroCard(
+        plan overridePlan: TodayPlanSummary? = nil,
+        expands: Bool = false,
+        density: HomeLayoutSpec.Density = .regular
+    ) -> some View {
+        let plan = overridePlan ?? store.todayPlanSummary()
+        let shouldExpand = expands && plan.hasTasks
         let fraction: Double = {
             guard plan.totalTasks > 0 else { return 0 }
             return min(max(Double(plan.completedTasks) / Double(plan.totalTasks), 0), 1)
@@ -552,17 +563,56 @@ struct HomeView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 4)
-                Spacer(minLength: 0)
             } else {
-                Text("今天没有需要新学或复习的内容")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                emptyPlanContent
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(maxHeight: expands ? .infinity : nil, alignment: .topLeading)
+        .frame(maxHeight: shouldExpand ? .infinity : nil, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.card))
+    }
+
+    /// 今日没有新学 / 复习内容时的紧凑空状态：一行说明加一个去学习计划的入口。
+    private var emptyPlanContent: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 12) {
+                Image(systemName: "calendar")
+                    .font(.title3)
+                    .foregroundStyle(Color.brandAccent)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(Color.brandAccent.opacity(0.10)))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("今天没有学习任务")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    Text("可以休息一下，或去调整接下来的学习安排。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            Button {
+                router.selection = .words
+            } label: {
+                HStack(spacing: 6) {
+                    Text("查看学习计划")
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Color.brandAccent)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(Capsule(style: .continuous).fill(Color.brandAccent.opacity(0.12)))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableButtonStyle(pressedScale: 0.97))
+            .accessibilityLabel("查看学习计划")
+        }
     }
 
     @ViewBuilder
@@ -844,7 +894,7 @@ struct HomeView: View {
 
     // MARK: - 本周打卡
 
-    private var weekCard: some View {
+    private func weekCard(expands: Bool = false) -> some View {
         let days = weekDays()
         let doneCount = days.filter { $0.status == .done }.count
         return VStack(alignment: .leading, spacing: 12) {
@@ -861,9 +911,11 @@ struct HomeView: View {
                     .minimumScaleFactor(0.85)
             }
             weekDaysLayout(days)
+                .frame(maxHeight: expands ? .infinity : nil, alignment: .center)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxHeight: expands ? .infinity : nil, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.card))
     }
 
@@ -977,7 +1029,8 @@ struct HomeView: View {
         usesList: Bool,
         fillsHeight: Bool,
         columnCount: Int = 5,
-        density: HomeLayoutSpec.Density = .regular
+        density: HomeLayoutSpec.Density = .regular,
+        expands: Bool = false
     ) -> some View {
         if usesList {
             wideSectionCard("学习本", fillsHeight: fillsHeight) {
@@ -1034,7 +1087,7 @@ struct HomeView: View {
                 }
             }
         } else {
-            sectionCard("学习本", density: density) {
+            sectionCard("学习本", density: density, expands: expands) {
                 LazyVGrid(columns: gridColumns(columnCount), spacing: 6) {
                     compactEntry(icon: "character.book.closed", title: "生词本", count: store.starredWords().count, unit: "个生词", density: density) {
                         sheetItem = .wordbook
@@ -1061,7 +1114,8 @@ struct HomeView: View {
         usesList: Bool,
         fillsHeight: Bool,
         columnCount: Int = 5,
-        density: HomeLayoutSpec.Density = .regular
+        density: HomeLayoutSpec.Density = .regular,
+        expands: Bool = false
     ) -> some View {
         if usesList {
             wideSectionCard("工具箱", fillsHeight: fillsHeight) {
@@ -1118,7 +1172,7 @@ struct HomeView: View {
                 }
             }
         } else {
-            sectionCard("工具箱", density: density) {
+            sectionCard("工具箱", density: density, expands: expands) {
                 LazyVGrid(columns: gridColumns(columnCount), spacing: 6) {
                     compactEntry(icon: "magnifyingglass", title: "全部搜索", count: nil, unit: nil, density: density) {
                         sheetItem = .search
@@ -1143,6 +1197,7 @@ struct HomeView: View {
     private func sectionCard<Content: View>(
         _ title: String,
         density: HomeLayoutSpec.Density = .regular,
+        expands: Bool = false,
         @ViewBuilder content: () -> Content
     ) -> some View {
         VStack(alignment: .leading, spacing: density.sectionTitleSpacing) {
@@ -1150,8 +1205,10 @@ struct HomeView: View {
             content()
                 .padding(.horizontal, 8)
                 .padding(.vertical, density.sectionCardVerticalPadding)
+                .frame(maxWidth: .infinity, maxHeight: expands ? .infinity : nil, alignment: .center)
                 .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.card))
         }
+        .frame(maxWidth: .infinity, maxHeight: expands ? .infinity : nil, alignment: .top)
     }
 
     private func wideSectionCard<Content: View>(
