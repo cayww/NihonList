@@ -816,29 +816,33 @@ enum StudySearchEngine {
         for entry in input.notes {
             let info = (kind: entry.kind, title: entry.title, subtitle: entry.subtitle)
             let content = entry.note.content.trimmingCharacters(in: .whitespacesAndNewlines)
-            var fields: [String] = []
-            if !content.isEmpty { fields.append(content) }
-            if !info.title.isEmpty { fields.append(info.title) }
-            if !info.subtitle.isEmpty { fields.append(info.subtitle) }
+            var textFields: [String] = []
+            if !content.isEmpty { textFields.append(content) }
+            if !info.title.isEmpty { textFields.append(info.title) }
+            if !info.subtitle.isEmpty { textFields.append(info.subtitle) }
             if !entry.tags.isEmpty {
-                fields.append(entry.tags.joined(separator: " "))
-                fields.append(entry.tags.map { "#\($0)" }.joined(separator: " "))
+                textFields.append(entry.tags.joined(separator: " "))
+                textFields.append(entry.tags.map { "#\($0)" }.joined(separator: " "))
             }
-            fields.append(info.kind)
-            if entry.note.hasInk { fields.append("手写") }
+            textFields.append(info.kind)
+            if entry.note.hasInk { textFields.append("手写") }
             let handwritingText = (entry.note.handwritingOCRText ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
+            let match = Self.noteMatchResult(
+                textFields: textFields,
+                handwritingText: handwritingText,
+                tokens: tokens
+            )
+            guard match.matched else { continue }
+            var fields = textFields
             if !handwritingText.isEmpty { fields.append(handwritingText) }
-            guard MatchText.matches(fields, tokens: tokens) else { continue }
-            let matchedHandwriting = !handwritingText.isEmpty
-                && MatchText.matches([handwritingText], tokens: tokens)
             results.notes.append(StudyNoteHit(
                 key: entry.key,
                 kindLabel: "笔记 · \(info.kind)",
                 title: info.title.isEmpty ? "笔记" : info.title,
                 subtitle: info.subtitle,
                 hasInk: entry.note.hasInk,
-                matchedHandwriting: matchedHandwriting,
+                matchedHandwriting: match.matchedHandwriting,
                 snippet: MatchText.snippet(fields: fields, tokens: tokens)
             ))
             if results.notes.count >= maxNoteHits { break }
@@ -874,6 +878,19 @@ enum StudySearchEngine {
             if !fuzzy.isEmpty { results = fuzzy }
         }
         return results
+    }
+
+    /// 笔记命中判定：正文等文本字段优先；只有文本未命中而手写 OCR 命中时，才引导进入手写搜索模式。
+    nonisolated static func noteMatchResult(
+        textFields: [String],
+        handwritingText: String,
+        tokens: [String]
+    ) -> (matched: Bool, matchedHandwriting: Bool) {
+        let trimmedHandwriting = handwritingText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let matchedText = MatchText.matches(textFields, tokens: tokens)
+        let matchedHandwritingText = !trimmedHandwriting.isEmpty
+            && MatchText.matches([trimmedHandwriting], tokens: tokens)
+        return (matchedText || matchedHandwritingText, matchedHandwritingText && !matchedText)
     }
 
     private static func wordFields(_ word: VocabWord, meaning: String) -> [String] {

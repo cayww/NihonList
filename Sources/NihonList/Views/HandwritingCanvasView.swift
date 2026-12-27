@@ -6,7 +6,10 @@ import UIKit
 /// `isEmpty` 只在「有/无墨迹」切换时发布，避免笔画过程中频繁触发界面刷新。
 final class NoteInkStore: ObservableObject {
     private(set) var data: Data
+    /// 打开编辑器时的墨迹基线：用于判断当前画布是否已有尚未保存（因而 OCR 可能过期）的修改。
+    private let baselineData: Data
     @Published private(set) var isEmpty: Bool
+    @Published private(set) var hasLocalInkChanges = false
     @Published private(set) var currentPage: Int = 1
     @Published private(set) var totalPages: Int = 1
     /// 当前挂载的画布；用于保存前同步最新墨迹与清空手写。
@@ -15,6 +18,7 @@ final class NoteInkStore: ObservableObject {
     init(data: Data = Data(), pageCount: Int = 1) {
         let normalized = Self.normalizedInkData(data)
         self.data = normalized
+        self.baselineData = normalized
         self.isEmpty = normalized.isEmpty
         self.totalPages = max(pageCount, 1)
     }
@@ -42,6 +46,18 @@ final class NoteInkStore: ObservableObject {
 
     func update(_ newData: Data, deferPublish: Bool = false) {
         data = newData
+        let changedFromBaseline = newData != baselineData
+        // 只在“是否相对基线有修改”发生变化时发布一次，避免书写过程中频繁刷新编辑器。
+        if hasLocalInkChanges != changedFromBaseline {
+            if deferPublish {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.hasLocalInkChanges != changedFromBaseline else { return }
+                    self.hasLocalInkChanges = changedFromBaseline
+                }
+            } else {
+                hasLocalInkChanges = changedFromBaseline
+            }
+        }
         let empty = newData.isEmpty
         guard empty != isEmpty else { return }
         if deferPublish {
@@ -560,6 +576,8 @@ struct HandwritingCanvasView: UIViewRepresentable {
         var lastSyncedData = Data()
         private var pendingFlush: DispatchWorkItem?
         private var lastScrolledHighlightRect: CGRect?
+        private var latestHighlightRect: CGRect?
+        private var pendingHighlightScroll: DispatchWorkItem?
 
         init(ink: NoteInkStore) {
             self.ink = ink
@@ -568,6 +586,9 @@ struct HandwritingCanvasView: UIViewRepresentable {
 
         /// 高亮目标变化时滚动到该区域；画布尚未完成首轮布局时延后重试。
         func updateHighlight(rect: CGRect?, canvas: PagingCanvasView) {
+            pendingHighlightScroll?.cancel()
+            pendingHighlightScroll = nil
+            latestHighlightRect = rect
             canvas.setHighlightRect(rect)
             guard let rect else {
                 lastScrolledHighlightRect = nil
@@ -575,13 +596,16 @@ struct HandwritingCanvasView: UIViewRepresentable {
             }
             guard rect != lastScrolledHighlightRect else { return }
             guard canvas.bounds.height > 1, canvas.bounds.width > 1 else {
-                DispatchQueue.main.async { [weak self, weak canvas] in
+                let work = DispatchWorkItem { [weak self, weak canvas] in
                     guard let self, let canvas,
+                          self.latestHighlightRect == rect,
                           canvas.bounds.height > 1, canvas.bounds.width > 1,
                           self.lastScrolledHighlightRect != rect else { return }
                     self.lastScrolledHighlightRect = rect
                     canvas.scrollToDrawingRect(rect, animated: false)
                 }
+                pendingHighlightScroll = work
+                DispatchQueue.main.async(execute: work)
                 return
             }
             lastScrolledHighlightRect = rect

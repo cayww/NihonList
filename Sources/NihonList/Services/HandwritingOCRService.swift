@@ -23,6 +23,7 @@ final class HandwritingOCRService {
     private var pendingKeys: [String] = []
     private var rerunKeys = Set<String>()
     private var activeKey: String?
+    private var pendingScanInFlight = false
 
     private let logger = Logger(
         subsystem: Bundle.main.bundleIdentifier ?? "NihonList",
@@ -61,18 +62,43 @@ final class HandwritingOCRService {
     }
 
     /// 启动或回到前台时补扫历史上尚未识别 / 识别版本过期的纯手写与含手写笔记。
+    /// 全量墨迹哈希在后台线程计算，主线程只负责快照与入队。
     func scheduleAllPending(store: AppStore) {
-        for entry in store.allNotes() {
-            guard let ink = entry.note.inkData, !ink.isEmpty else { continue }
-            let hash = Self.inkHash(for: ink)
-            guard Self.needsRecognition(note: entry.note, inkHash: hash) else { continue }
-            if activeKey == entry.key {
-                rerunKeys.insert(entry.key)
-            } else if !pendingKeys.contains(entry.key) {
-                pendingKeys.append(entry.key)
+        guard !pendingScanInFlight else { return }
+        let jobs = store.allNotes().compactMap { entry -> PendingOCRScanJob? in
+            guard let ink = entry.note.inkData, !ink.isEmpty else { return nil }
+            return PendingOCRScanJob(
+                key: entry.key,
+                ink: ink,
+                storedHash: entry.note.handwritingOCRInkHash,
+                storedVersion: entry.note.handwritingOCRVersion,
+                hasOCRText: entry.note.handwritingOCRText != nil
+            )
+        }
+        guard !jobs.isEmpty else {
+            drain(store: store)
+            return
+        }
+        pendingScanInFlight = true
+        Task.detached(priority: .utility) { [weak self, weak store] in
+            let pending = jobs.compactMap { job -> String? in
+                let hash = Self.inkHash(for: job.ink)
+                return Self.needsRecognition(job: job, inkHash: hash) ? job.key : nil
+            }
+            await MainActor.run { [weak self, weak store] in
+                guard let self else { return }
+                self.pendingScanInFlight = false
+                guard let store else { return }
+                for key in pending {
+                    if self.activeKey == key {
+                        self.rerunKeys.insert(key)
+                    } else if !self.pendingKeys.contains(key) {
+                        self.pendingKeys.append(key)
+                    }
+                }
+                self.drain(store: store)
             }
         }
-        drain(store: store)
     }
 
     private func drain(store: AppStore) {
@@ -122,6 +148,12 @@ final class HandwritingOCRService {
         note.handwritingOCRText == nil
             || note.handwritingOCRInkHash != inkHash
             || note.handwritingOCRVersion != recognitionVersion
+    }
+
+    nonisolated private static func needsRecognition(job: PendingOCRScanJob, inkHash: String) -> Bool {
+        !job.hasOCRText
+            || job.storedHash != inkHash
+            || job.storedVersion != recognitionVersion
     }
 
     // MARK: - Rendering + Vision
@@ -266,6 +298,15 @@ private struct OCRLineCandidate {
     let line: NoteHandwritingLine
     let globalRect: CGRect
     let normalizedText: String
+}
+
+/// 后台扫描快照，仅携带判断是否需要识别所需的字段。
+private struct PendingOCRScanJob: Sendable {
+    let key: String
+    let ink: Data
+    let storedHash: String?
+    let storedVersion: Int?
+    let hasOCRText: Bool
 }
 
 /// 按搜索关键词筛选手写识别行：优先返回同时包含全部关键词的行；多词跨行时退回包含任一关键词的行。

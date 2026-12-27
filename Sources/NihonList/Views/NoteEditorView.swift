@@ -547,6 +547,8 @@ struct NoteEditorView: View {
             status = ""
         } else if count > 0 {
             status = "\(index + 1)/\(count)"
+        } else if ink.hasLocalInkChanges {
+            status = "保存后更新"
         } else if hasHandwritingOCROutput {
             status = "无匹配"
         } else {
@@ -610,7 +612,19 @@ struct NoteEditorView: View {
         .background(Capsule().fill(Color.softFill))
     }
 
+    /// 已保存的 OCR 结果是否仍对应当前画布墨迹；本地有未保存修改时旧坐标不可再用于定位。
+    private var isHandwritingOCRFresh: Bool {
+        guard !ink.hasLocalInkChanges,
+              let note = store.state.notes?[noteKey],
+              note.handwritingOCRInkHash != nil,
+              note.handwritingOCRVersion == HandwritingOCRService.recognitionVersion else {
+            return false
+        }
+        return true
+    }
+
     private var handwritingSearchMatches: [NoteHandwritingLine] {
+        guard isHandwritingOCRFresh else { return [] }
         let lines = store.state.notes?[noteKey]?.handwritingOCRLines ?? []
         return HandwritingOCRSearch.matchingLines(in: lines, query: handwritingSearchQuery)
     }
@@ -620,7 +634,7 @@ struct NoteEditorView: View {
     }
 
     private var currentHandwritingHighlightRect: CGRect? {
-        guard isEditing, editMode == .ink, !ink.data.isEmpty else { return nil }
+        guard isEditing, editMode == .ink, !ink.data.isEmpty, isHandwritingOCRFresh else { return nil }
         let matches = handwritingSearchMatches
         guard !matches.isEmpty else { return nil }
         let index = min(max(handwritingMatchIndex, 0), matches.count - 1)

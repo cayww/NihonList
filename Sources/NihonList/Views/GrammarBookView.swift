@@ -203,12 +203,16 @@ struct GrammarBookView: View {
             let customMeaning = store.grammarMeaning(for: point)
             let meaning = customMeaning.isEmpty ? point.category : customMeaning
             let level = point.level.trimmingCharacters(in: .whitespacesAndNewlines)
-            let searchText: String
-            if customMeaning.isEmpty || customMeaning == point.displayMeaning {
-                searchText = point.searchText
-            } else {
-                searchText = point.searchText + "\n" + SearchTextNormalizer.normalize(customMeaning)
-            }
+            let searchText = GrammarSearchText.combined(
+                base: point.searchText,
+                customMeaning: customMeaning,
+                defaultMeaning: point.displayMeaning
+            )
+            let fuzzySearchText = GrammarSearchText.combined(
+                base: point.fuzzySearchText,
+                customMeaning: customMeaning,
+                defaultMeaning: point.displayMeaning
+            )
             return GrammarBookItem(
                 point: point,
                 pattern: point.pattern,
@@ -218,7 +222,7 @@ struct GrammarBookView: View {
                 showsJapanese: showsJapanese,
                 showsChinese: showsChinese,
                 searchText: searchText,
-                fuzzySearchText: point.fuzzySearchText
+                fuzzySearchText: fuzzySearchText
             )
         }
         let toks = SearchIndex.tokens(from: settledQuery)

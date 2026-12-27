@@ -1,5 +1,14 @@
 import SwiftUI
 
+/// 语法搜索文本组合：精确与模糊索引共用，确保自定义释义在两条路径都生效。
+enum GrammarSearchText {
+    static func combined(base: String, customMeaning: String, defaultMeaning: String) -> String {
+        let meaning = customMeaning.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !meaning.isEmpty, meaning != defaultMeaning else { return base }
+        return base + "\n" + SearchTextNormalizer.normalize(meaning)
+    }
+}
+
 /// 全部语法浏览：按内容库（标准 / 扩展）筛选并搜索；「查看已掌握」入口会带入已掌握范围。
 struct GrammarLibraryView: View {
     @EnvironmentObject var store: AppStore
@@ -128,21 +137,28 @@ struct GrammarLibraryView: View {
         } else {
             let exact = scopePoints.filter { point in
                 let base = Self.searchTextCache[point.id] ?? point.searchText
-                let meaning = store.grammarMeaning(for: point)
-                let text = meaning.isEmpty || meaning == point.displayMeaning
-                    ? base
-                    : base + "\n" + SearchTextNormalizer.normalize(meaning)
+                let text = GrammarSearchText.combined(
+                    base: base,
+                    customMeaning: store.grammarMeaning(for: point),
+                    defaultMeaning: point.displayMeaning
+                )
                 return tokens.allSatisfy { text.contains($0) }
             }
             matched = exact
             if SearchFuzzyMatcher.shouldFallback(exactCount: exact.count, tokens: tokens) {
                 let exactIDs = Set(exact.map { $0.id })
                 let fuzzy = scopePoints.compactMap { point -> (point: GrammarPoint, distance: Int)? in
-                    guard !exactIDs.contains(point.id),
-                          let distance = SearchFuzzyMatcher.distance(
-                            tokens: tokens,
-                            in: Self.fuzzyTextCache[point.id] ?? point.fuzzySearchText
-                          ) else { return nil }
+                    guard !exactIDs.contains(point.id) else { return nil }
+                    let base = Self.fuzzyTextCache[point.id] ?? point.fuzzySearchText
+                    let fuzzyText = GrammarSearchText.combined(
+                        base: base,
+                        customMeaning: store.grammarMeaning(for: point),
+                        defaultMeaning: point.displayMeaning
+                    )
+                    guard let distance = SearchFuzzyMatcher.distance(
+                        tokens: tokens,
+                        in: fuzzyText
+                    ) else { return nil }
                     return (point, distance)
                 }
                 .sorted { $0.distance < $1.distance }

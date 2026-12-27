@@ -251,4 +251,44 @@ final class NoteEditingTests: XCTestCase {
 
         XCTAssertEqual(textView.text, "one\ntwo")
     }
+
+    func testInkStoreTracksUnsavedChangesAgainstBaseline() {
+        let ink = NoteInkStore(data: Data())
+
+        XCTAssertFalse(ink.hasLocalInkChanges)
+
+        ink.update(Data([0x01, 0x02]))
+        XCTAssertTrue(ink.hasLocalInkChanges)
+
+        ink.update(Data())
+        XCTAssertFalse(ink.hasLocalInkChanges)
+    }
+
+    func testNoteMatchPrefersTextOverHandwriting() {
+        let tokens = SearchIndex.tokens(from: "关键词")
+
+        let textAndHandwriting = StudySearchEngine.noteMatchResult(
+            textFields: ["正文包含关键词"],
+            handwritingText: "手写关键词",
+            tokens: tokens
+        )
+        XCTAssertTrue(textAndHandwriting.matched)
+        XCTAssertFalse(textAndHandwriting.matchedHandwriting)
+
+        let handwritingOnly = StudySearchEngine.noteMatchResult(
+            textFields: ["普通正文"],
+            handwritingText: "手写关键词",
+            tokens: tokens
+        )
+        XCTAssertTrue(handwritingOnly.matched)
+        XCTAssertTrue(handwritingOnly.matchedHandwriting)
+
+        let noMatch = StudySearchEngine.noteMatchResult(
+            textFields: ["普通正文"],
+            handwritingText: "手写内容",
+            tokens: tokens
+        )
+        XCTAssertFalse(noMatch.matched)
+        XCTAssertFalse(noMatch.matchedHandwriting)
+    }
 }

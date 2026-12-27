@@ -46,4 +46,31 @@ final class GrammarSearchTests: XCTestCase {
         XCTAssertTrue(normalized.contains(SearchTextNormalizer.normalize("只用于否定句。")))
         XCTAssertTrue(normalized.contains(SearchTextNormalizer.normalize("测试说明")))
     }
+
+    func testGrammarSearchTextCombinesCustomMeaningForExactAndFuzzy() {
+        let point = makePoint()
+        let customMeaning = "自定义释义：用于测试模糊搜索"
+
+        let exact = GrammarSearchText.combined(
+            base: point.searchText,
+            customMeaning: customMeaning,
+            defaultMeaning: point.displayMeaning
+        )
+        let fuzzy = GrammarSearchText.combined(
+            base: point.fuzzySearchText,
+            customMeaning: customMeaning,
+            defaultMeaning: point.displayMeaning
+        )
+
+        XCTAssertTrue(exact.contains(SearchTextNormalizer.normalize(customMeaning)))
+        XCTAssertTrue(fuzzy.contains(SearchTextNormalizer.normalize(customMeaning)))
+        XCTAssertEqual(
+            GrammarSearchText.combined(
+                base: point.fuzzySearchText,
+                customMeaning: point.displayMeaning,
+                defaultMeaning: point.displayMeaning
+            ),
+            point.fuzzySearchText
+        )
+    }
 }
