@@ -485,14 +485,26 @@ struct UserNote: Codable, Hashable {
     var inkData: Data? = nil
     /// 自定义笔记标题；旧笔记与关联合并笔记为 nil。
     var title: String? = nil
+    /// 自定义笔记标签（不带 #，可多个）；旧数据为 nil。
+    var tags: [String]? = nil
     /// 自定义笔记是否置顶；nil / false 表示未置顶。
     var isPinned: Bool? = nil
-    /// 自定义笔记分组（单层文件夹）；nil 表示未分组。
+    /// 旧版自定义笔记分组（单层文件夹）；仅用于兼容读取旧数据，新版本统一作为标签展示与筛选。
     var folder: String? = nil
     /// 自定义笔记手写纸张样式；nil 表示空白，兼容旧数据。
     var paperStyle: NotePaperStyle? = nil
 
     var hasInk: Bool { !(inkData ?? Data()).isEmpty }
+
+    /// 统一读取标签：新数据直接读 `tags`；旧数据里若只有分组，就把原分组当作一个标签。
+    var effectiveTags: [String] {
+        let cleanTags = (tags ?? [])
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        if !cleanTags.isEmpty { return cleanTags }
+        let legacyFolder = (folder ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return legacyFolder.isEmpty ? [] : [legacyFolder]
+    }
 
     /// 列表与搜索展示用标题：优先自定义标题，其次正文第一行去掉 Markdown 标记后的纯文本，最后回退为「未命名笔记」。
     var displayTitle: String {

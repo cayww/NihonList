@@ -577,21 +577,21 @@ final class AppStore: ObservableObject {
         scheduleSave()
     }
 
-    /// 保存自定义笔记：标题、分组与置顶状态随同一条 `UserNote` 进入现有 SQLite / 备份 / iCloud 同步。
-    /// 标题、正文与手写都为空时删除条目（仅剩置顶不单独保留）。
+    /// 保存自定义笔记：标题、标签与置顶状态随同一条 `UserNote` 进入现有 SQLite / 备份 / iCloud 同步。
+    /// 标题、正文与手写都为空时删除条目（仅剩标签或置顶不单独保留）。
     func setCustomNote(
         key: String,
         title: String,
         content: String,
         inkData: Data?,
+        tags: [String],
         isPinned: Bool,
-        folder: String,
         paperStyle: NotePaperStyle
     ) {
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanContent = content.trimmingCharacters(in: .whitespacesAndNewlines)
         let ink = (inkData?.isEmpty ?? true) ? nil : inkData
-        let cleanFolder = folder.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanTags = Self.normalizedNoteTags(tags)
         var map = state.notes ?? [:]
         if cleanTitle.isEmpty && cleanContent.isEmpty && ink == nil {
             guard map.removeValue(forKey: key) != nil else { return }
@@ -602,13 +602,14 @@ final class AppStore: ObservableObject {
         if let existing = map[key] {
             let existingInk = existing.hasInk ? existing.inkData : nil
             let existingPinned = existing.isPinned ?? false
-            let existingFolder = existing.folder ?? ""
+            let existingTags = existing.effectiveTags
             let existingPaperStyle = existing.paperStyle ?? .blank
             if (existing.title ?? "") == cleanTitle,
                existing.content == content,
                existingInk == ink,
                existingPinned == isPinned,
-               existingFolder == cleanFolder,
+               existingTags == cleanTags,
+               existing.folder == nil,
                existingPaperStyle == paperStyle {
                 return
             }
@@ -620,11 +621,31 @@ final class AppStore: ObservableObject {
         updated.updatedAt = now
         updated.inkData = ink
         updated.isPinned = isPinned ? true : nil
-        updated.folder = cleanFolder.isEmpty ? nil : cleanFolder
+        updated.tags = cleanTags.isEmpty ? nil : cleanTags
+        // 旧分组已迁移为标签，保存时清掉旧字段，避免后续再次被当作标签读入。
+        updated.folder = nil
         updated.paperStyle = paperStyle == .blank ? nil : paperStyle
         map[key] = updated
         state.notes = map.isEmpty ? nil : map
         scheduleSave()
+    }
+
+    /// 标签规范化：去首尾空白与 #、按空白/逗号/顿号拆分、去重并保持原顺序；最多保留 10 个、每个最多 16 字。
+    static func normalizedNoteTags(_ rawTags: [String]) -> [String] {
+        var result: [String] = []
+        var seen = Set<String>()
+        let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ",，#"))
+        for raw in rawTags {
+            for piece in raw.components(separatedBy: separators) {
+                let tag = String(piece.trimmingCharacters(in: .whitespacesAndNewlines).prefix(16))
+                guard !tag.isEmpty else { continue }
+                let folded = tag.lowercased()
+                guard seen.insert(folded).inserted else { continue }
+                result.append(tag)
+                if result.count >= 10 { return result }
+            }
+        }
+        return result
     }
 
     func allNotes() -> [(key: String, note: UserNote)] {
