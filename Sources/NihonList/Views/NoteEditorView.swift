@@ -20,8 +20,11 @@ struct NoteEditorView: View {
     @State private var text: String
     @State private var customTitle: String
     @State private var tagsText: String
+    @State private var customFolder: String
     @State private var isPinned: Bool
     @StateObject private var ink: NoteInkStore
+    @StateObject private var markdownController = MarkdownTextController()
+    @State private var exportFile: NoteExportFile?
     /// 本机缺少试卷缓存时自动从 R2 补全，成功后发布 revision 驱动这里重算题目上下文。
     @ObservedObject private var noteContextLoader = NoteContextLoader.shared
     /// 顶层只有预览 / 编辑两种状态；编辑时再选择文字或手写输入。
@@ -50,6 +53,7 @@ struct NoteEditorView: View {
         initialTitle: String = "",
         initialTags: [String] = [],
         initialPinned: Bool = false,
+        initialFolder: String = "",
         selectedOverride: Int? = nil,
         embeddedInNavigation: Bool = false
     ) {
@@ -61,6 +65,7 @@ struct NoteEditorView: View {
         _text = State(initialValue: initialText)
         _customTitle = State(initialValue: initialTitle)
         _tagsText = State(initialValue: initialTags.joined(separator: " "))
+        _customFolder = State(initialValue: initialFolder)
         _isPinned = State(initialValue: initialPinned)
         _ink = StateObject(wrappedValue: NoteInkStore(data: initialInkData))
         let hasText = !initialText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -82,6 +87,10 @@ struct NoteEditorView: View {
 
     private var parsedTags: [String] {
         AppStore.normalizedNoteTags([tagsText])
+    }
+
+    private var cleanCustomFolder: String {
+        customFolder.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private var hasTextContent: Bool {
@@ -119,8 +128,15 @@ struct NoteEditorView: View {
 
     private var displaySubtitle: String? {
         if isCustomNote {
+            var parts: [String] = []
+            if !cleanCustomFolder.isEmpty {
+                parts.append("分组：\(cleanCustomFolder)")
+            }
             let tags = parsedTags
-            return tags.isEmpty ? nil : tags.map { "#\($0)" }.joined(separator: " ")
+            if !tags.isEmpty {
+                parts.append(tags.map { "#\($0)" }.joined(separator: " "))
+            }
+            return parts.isEmpty ? nil : parts.joined(separator: " · ")
         }
         if let ctx = questionContext {
             let parts = [ctx.examTag.map { "JLPT \($0)" }, ctx.categoryTitle]
@@ -187,6 +203,16 @@ struct NoteEditorView: View {
                                 Label(isPinned ? "取消置顶" : "置顶", systemImage: isPinned ? "pin.slash" : "pin")
                             }
                         }
+                        Button {
+                            exportMarkdown()
+                        } label: {
+                            Label("分享 Markdown", systemImage: "doc.text")
+                        }
+                        Button {
+                            exportPDF()
+                        } label: {
+                            Label("分享 PDF", systemImage: "doc.richtext")
+                        }
                         if !ink.isEmpty {
                             Button(role: .destructive) {
                                 showClearInkConfirm = true
@@ -225,6 +251,9 @@ struct NoteEditorView: View {
         } message: {
             Text("删除后不可恢复。")
         }
+        .sheet(item: $exportFile) { file in
+            NoteShareSheet(items: [file.url])
+        }
     }
 
     /// 题目上下文最多占可用高度的 42%（下限 180、上限 420），长听力原文 / 材料只在卡片内部滚动。
@@ -239,11 +268,11 @@ struct NoteEditorView: View {
         } else if editMode == .ink {
             inkCanvas
         } else {
-            TextEditor(text: $text)
-                .font(.system(size: 16))
-                .padding(.horizontal, 12)
-                .scrollContentBackground(.hidden)
-                .scrollDismissesKeyboard(.interactively)
+            VStack(spacing: 0) {
+                MarkdownFormattingBar(controller: markdownController)
+                MarkdownTextEditor(text: $text, controller: markdownController)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
     }
 
@@ -288,7 +317,7 @@ struct NoteEditorView: View {
 
     private var editorHint: String {
         guard isEditing else { return "预览 · 可切换混排 / 文字 / 手写" }
-        return editMode == .text ? "支持 Markdown · 离开时自动保存" : "手写 · 可加页续写 · 离开时自动保存"
+        return editMode == .text ? "支持 Markdown · 离开时自动保存" : "手写 · 离开时自动保存"
     }
 
     private var editorHeader: some View {
@@ -308,6 +337,12 @@ struct NoteEditorView: View {
                             .textFieldStyle(.plain)
                             .submitLabel(.done)
                             .accessibilityLabel("笔记标签")
+                        TextField("分组（可选）", text: $customFolder)
+                            .font(.system(size: 13))
+                            .foregroundColor(.secondary)
+                            .textFieldStyle(.plain)
+                            .submitLabel(.done)
+                            .accessibilityLabel("笔记分组")
                     } else {
                         HStack(spacing: 5) {
                             if isCustomNote && isPinned {
@@ -354,6 +389,36 @@ struct NoteEditorView: View {
                     .foregroundColor(.secondary)
                 Spacer(minLength: 8)
                 if isEditing && editMode == .ink {
+                    Menu {
+                        ForEach(1...max(ink.totalPages, 1), id: \.self) { page in
+                            Button {
+                                ink.goToPage(page)
+                                ToolHaptic.tap()
+                            } label: {
+                                if page == ink.currentPage {
+                                    Label("第 \(page) 页", systemImage: "checkmark")
+                                } else {
+                                    Text("第 \(page) 页")
+                                }
+                            }
+                        }
+                        Button {
+                            ink.resetZoom()
+                            ToolHaptic.tap()
+                        } label: {
+                            Label("还原缩放", systemImage: "arrow.counterclockwise")
+                        }
+                    } label: {
+                        Text("\(ink.currentPage)/\(ink.totalPages) 页")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(.primary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(Color.softFill))
+                    }
+                    .accessibilityLabel("第 \(ink.currentPage) 页，共 \(ink.totalPages) 页")
+                    .accessibilityHint("可跳转页面或还原缩放")
+
                     Button {
                         ink.addPage()
                         ToolHaptic.tap()
@@ -598,11 +663,42 @@ struct NoteEditorView: View {
                 content: text,
                 inkData: inkData,
                 tags: parsedTags,
-                isPinned: isPinned
+                isPinned: isPinned,
+                folder: customFolder
             )
         } else {
             store.setNote(text, inkData: inkData, for: noteKey)
         }
+    }
+
+    private func exportMarkdown() {
+        let markdown = NoteExportService.markdownString(
+            title: displayTitle,
+            subtitle: displaySubtitle,
+            body: text
+        )
+        guard let data = markdown.data(using: .utf8),
+              let url = NoteExportService.makeTemporaryFile(
+                  fileName: displayTitle,
+                  fileExtension: "md",
+                  data: data
+              ) else { return }
+        exportFile = NoteExportFile(url: url)
+    }
+
+    private func exportPDF() {
+        ink.syncFromCanvas()
+        guard let data = NoteExportService.pdfData(
+            title: displayTitle,
+            subtitle: displaySubtitle,
+            body: text,
+            inkData: ink.data
+        ), let url = NoteExportService.makeTemporaryFile(
+            fileName: displayTitle,
+            fileExtension: "pdf",
+            data: data
+        ) else { return }
+        exportFile = NoteExportFile(url: url)
     }
 
     private func deleteNote() {
@@ -611,6 +707,7 @@ struct NoteEditorView: View {
         text = ""
         customTitle = ""
         tagsText = ""
+        customFolder = ""
         isPinned = false
         dismiss()
     }
@@ -732,6 +829,42 @@ struct NotesListView: View {
     @State private var scopedCount = 0
     @State private var newCustomNoteKey: String?
     @State private var showNewCustomNote = false
+    @State private var selectedTag: String?
+    @State private var folderFilter: CustomFolderFilter = .all
+    @State private var availableTags: [TagSummary] = []
+    @State private var availableFolders: [String] = []
+    @State private var hasUnfolderedCustom = false
+
+    private enum CustomFolderFilter: Hashable {
+        case all
+        case ungrouped
+        case named(String)
+
+        var title: String {
+            switch self {
+            case .all: return "全部分组"
+            case .ungrouped: return "未分组"
+            case .named(let folder): return folder
+            }
+        }
+
+        var isActive: Bool {
+            if case .all = self { return false }
+            return true
+        }
+
+        /// 当前筛选到具体分组时，新建笔记默认带入该分组。
+        var presetFolder: String {
+            if case .named(let folder) = self { return folder }
+            return ""
+        }
+    }
+
+    private struct TagSummary: Identifiable {
+        let name: String
+        let count: Int
+        var id: String { name.lowercased() }
+    }
 
     fileprivate struct NoteListItem: Identifiable {
         let key: String
@@ -765,6 +898,9 @@ struct NotesListView: View {
             VStack(spacing: 0) {
                 if scope == .all {
                     sourcePicker
+                }
+                if showsCustomFilterBar {
+                    customFilterBar
                 }
                 if wideLayout && scopedCount == 0 {
                     BookEmptyCard(
@@ -827,7 +963,15 @@ struct NotesListView: View {
             .onChange(of: store.state.wrongBook) { _, _ in rebuildBase() }
             .onChange(of: noteContextLoader.revision) { _, _ in rebuildBase() }
             .onChange(of: settledQuery) { _, _ in applyFilter() }
-            .onChange(of: sourceFilter) { _, _ in applyFilter() }
+            .onChange(of: selectedTag) { _, _ in applyFilter() }
+            .onChange(of: folderFilter) { _, _ in applyFilter() }
+            .onChange(of: sourceFilter) { _, newValue in
+                if newValue != .all && newValue != .custom {
+                    selectedTag = nil
+                    folderFilter = .all
+                }
+                applyFilter()
+            }
             .onDebouncedSearch(query) { value in settledQuery = value }
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -847,6 +991,7 @@ struct NotesListView: View {
                     NoteEditorView(
                         noteKey: noteKey,
                         title: "",
+                        initialFolder: folderFilter.presetFolder,
                         embeddedInNavigation: true
                     )
                 }
@@ -891,6 +1036,7 @@ struct NotesListView: View {
                 initialTitle: item.note.title ?? "",
                 initialTags: item.note.tags ?? [],
                 initialPinned: item.note.isPinned == true,
+                initialFolder: item.note.folder ?? "",
                 embeddedInNavigation: true
             )
         } label: {
@@ -916,6 +1062,136 @@ struct NotesListView: View {
         .padding(.horizontal, 16)
         .padding(.top, 8)
         .padding(.bottom, 6)
+    }
+
+    private var showsCustomFilterBar: Bool {
+        guard scope == .all, sourceFilter == .all || sourceFilter == .custom else { return false }
+        guard cachedNotes.contains(where: { $0.source == .custom }) else { return false }
+        return !availableTags.isEmpty || !availableFolders.isEmpty || hasUnfolderedCustom
+    }
+
+    private var customFilterBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !availableFolders.isEmpty || hasUnfolderedCustom {
+                HStack(spacing: 8) {
+                    Menu {
+                        Button {
+                            folderFilter = .all
+                            ToolHaptic.tap()
+                        } label: {
+                            if folderFilter == .all {
+                                Label("全部分组", systemImage: "checkmark")
+                            } else {
+                                Text("全部分组")
+                            }
+                        }
+                        if hasUnfolderedCustom {
+                            Button {
+                                folderFilter = .ungrouped
+                                ToolHaptic.tap()
+                            } label: {
+                                if folderFilter == .ungrouped {
+                                    Label("未分组", systemImage: "checkmark")
+                                } else {
+                                    Text("未分组")
+                                }
+                            }
+                        }
+                        ForEach(availableFolders, id: \.self) { folder in
+                            Button {
+                                folderFilter = .named(folder)
+                                ToolHaptic.tap()
+                            } label: {
+                                if folderFilter == .named(folder) {
+                                    Label(folder, systemImage: "checkmark")
+                                } else {
+                                    Text(folder)
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "folder")
+                            Text(folderFilter.title)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9, weight: .semibold))
+                        }
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(folderFilter.isActive ? .brandAccent : .primary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(
+                            Capsule().fill(
+                                folderFilter.isActive ? Color.brandAccent.opacity(0.12) : Color.softFill
+                            )
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("分组筛选：\(folderFilter.title)")
+                    if folderFilter.isActive {
+                        Button("清除") {
+                            folderFilter = .all
+                            ToolHaptic.tap()
+                        }
+                        .font(.system(size: 12))
+                        .foregroundColor(.brandAccent)
+                        .buttonStyle(.plain)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 16)
+            }
+            if !availableTags.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        tagChip(title: "全部标签", count: nil, isSelected: selectedTag == nil) {
+                            selectedTag = nil
+                            ToolHaptic.tap()
+                        }
+                        ForEach(availableTags) { tag in
+                            let selected = isSelected(tag: tag.name)
+                            tagChip(title: "#\(tag.name)", count: tag.count, isSelected: selected) {
+                                selectedTag = selected ? nil : tag.name
+                                ToolHaptic.tap()
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+            }
+        }
+        .padding(.top, 2)
+        .padding(.bottom, 4)
+    }
+
+    private func tagChip(
+        title: String,
+        count: Int?,
+        isSelected: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text(title)
+                if let count {
+                    Text("\(count)")
+                        .opacity(0.72)
+                }
+            }
+            .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+            .foregroundColor(isSelected ? .white : .primary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(
+                Capsule().fill(isSelected ? Color.brandAccent : Color.softFill)
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func isSelected(tag: String) -> Bool {
+        guard let selectedTag else { return false }
+        return selectedTag.caseInsensitiveCompare(tag) == .orderedSame
     }
 
     private var emptyTitle: String {
@@ -1010,7 +1286,8 @@ struct NotesListView: View {
             let info = title(for: entry.key, note: entry.note)
             let inkTag = entry.note.hasInk ? "手写" : ""
             let tagText = (entry.note.tags ?? []).joined(separator: " ")
-            let text = SearchTextNormalizer.normalize("\(entry.note.content) \(inkTag) \(tagText) \(entry.key) \(info.title) \(info.subtitle) \(info.kind)")
+            let folderText = entry.note.folder ?? ""
+            let text = SearchTextNormalizer.normalize("\(entry.note.content) \(inkTag) \(tagText) \(folderText) \(entry.key) \(info.title) \(info.subtitle) \(info.kind)")
             return NoteListItem(
                 key: entry.key,
                 note: entry.note,
@@ -1024,17 +1301,79 @@ struct NotesListView: View {
                 questionNumber: info.questionNumber
             )
         }
+        rebuildCustomFilters()
         applyFilter()
         // 真题笔记缺少本机试卷缓存时（例如由另一台设备经 iCloud 同步而来），后台补全后重建。
         noteContextLoader.prepare(keys: cachedNotes.filter { $0.source == .exam }.map(\.key), store: store)
     }
 
+    private func rebuildCustomFilters() {
+        var tagCounts: [String: (name: String, count: Int)] = [:]
+        var folders = Set<String>()
+        var hasUngrouped = false
+        for item in cachedNotes where item.source == .custom {
+            let folder = (item.note.folder ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if folder.isEmpty {
+                hasUngrouped = true
+            } else {
+                folders.insert(folder)
+            }
+            for tag in item.note.tags ?? [] {
+                let key = tag.lowercased()
+                if let existing = tagCounts[key] {
+                    tagCounts[key] = (existing.name, existing.count + 1)
+                } else {
+                    tagCounts[key] = (tag, 1)
+                }
+            }
+        }
+        availableTags = tagCounts.values
+            .map { TagSummary(name: $0.name, count: $0.count) }
+            .sorted { a, b in
+                if a.count != b.count { return a.count > b.count }
+                return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+            }
+        availableFolders = folders.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        hasUnfolderedCustom = hasUngrouped
+        if let selectedTag, !availableTags.contains(where: { $0.name.caseInsensitiveCompare(selectedTag) == .orderedSame }) {
+            self.selectedTag = nil
+        }
+        if case .named(let folder) = folderFilter, !availableFolders.contains(folder) {
+            folderFilter = .all
+        }
+    }
+
     private func applyFilter() {
         let source = scope.fixedSource ?? sourceFilter
-        let scoped = source == .all
+        let baseScoped = source == .all
             ? cachedNotes
             : cachedNotes.filter { $0.source == source }
-        scopedCount = scoped.count
+        scopedCount = baseScoped.count
+        var scoped = baseScoped
+        let customFilterActive = scope == .all && (source == .all || source == .custom)
+        if customFilterActive {
+            if let selectedTag {
+                let needle = selectedTag.lowercased()
+                scoped = scoped.filter { item in
+                    guard item.source == .custom else { return false }
+                    return (item.note.tags ?? []).contains { $0.lowercased() == needle }
+                }
+            }
+            switch folderFilter {
+            case .all:
+                break
+            case .ungrouped:
+                scoped = scoped.filter { item in
+                    guard item.source == .custom else { return false }
+                    return (item.note.folder ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                }
+            case .named(let folder):
+                scoped = scoped.filter { item in
+                    guard item.source == .custom else { return false }
+                    return (item.note.folder ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == folder
+                }
+            }
+        }
         // 置顶优先，其余保持按最近更新时间倒序。
         let ordered = scoped.sorted { a, b in
             let aPinned = a.note.isPinned == true
@@ -1098,11 +1437,19 @@ struct NotesListView: View {
 
     private func title(for key: String, note: UserNote) -> NoteTitleInfo {
         if NoteKey.isCustom(key) {
+            var parts: [String] = []
+            let folder = (note.folder ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !folder.isEmpty {
+                parts.append("分组：\(folder)")
+            }
             let tags = (note.tags ?? []).map { "#\($0)" }.joined(separator: " ")
+            if !tags.isEmpty {
+                parts.append(tags)
+            }
             return NoteTitleInfo(
                 kind: "自定义",
                 title: note.displayTitle,
-                subtitle: tags,
+                subtitle: parts.joined(separator: " · "),
                 examGroupID: nil,
                 examGroupTitle: nil,
                 questionNumber: nil

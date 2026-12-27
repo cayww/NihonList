@@ -585,12 +585,14 @@ final class AppStore: ObservableObject {
         content: String,
         inkData: Data?,
         tags: [String],
-        isPinned: Bool
+        isPinned: Bool,
+        folder: String
     ) {
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanContent = content.trimmingCharacters(in: .whitespacesAndNewlines)
         let ink = (inkData?.isEmpty ?? true) ? nil : inkData
         let cleanTags = Self.normalizedNoteTags(tags)
+        let cleanFolder = folder.trimmingCharacters(in: .whitespacesAndNewlines)
         var map = state.notes ?? [:]
         if cleanTitle.isEmpty && cleanContent.isEmpty && ink == nil {
             guard map.removeValue(forKey: key) != nil else { return }
@@ -602,11 +604,13 @@ final class AppStore: ObservableObject {
             let existingInk = existing.hasInk ? existing.inkData : nil
             let existingTags = existing.tags ?? []
             let existingPinned = existing.isPinned ?? false
+            let existingFolder = existing.folder ?? ""
             if (existing.title ?? "") == cleanTitle,
                existing.content == content,
                existingInk == ink,
                existingTags == cleanTags,
-               existingPinned == isPinned {
+               existingPinned == isPinned,
+               existingFolder == cleanFolder {
                 return
             }
         }
@@ -618,6 +622,7 @@ final class AppStore: ObservableObject {
         updated.inkData = ink
         updated.tags = cleanTags.isEmpty ? nil : cleanTags
         updated.isPinned = isPinned ? true : nil
+        updated.folder = cleanFolder.isEmpty ? nil : cleanFolder
         map[key] = updated
         state.notes = map.isEmpty ? nil : map
         scheduleSave()

@@ -510,7 +510,8 @@ struct StudySearchView: View {
                 initialInkData: store.noteInk(for: key),
                 initialTitle: savedNote?.title ?? "",
                 initialTags: savedNote?.tags ?? [],
-                initialPinned: savedNote?.isPinned == true
+                initialPinned: savedNote?.isPinned == true,
+                initialFolder: savedNote?.folder ?? ""
             )
         case .exam(let hit):
             StudyExamQuestionSheet(hit: hit)
@@ -587,6 +588,7 @@ struct StudySearchInput {
         let kind: String
         let title: String
         let subtitle: String
+        let folder: String
     }
 
     let starredWords: [(word: VocabWord, meaning: String)]
@@ -619,7 +621,15 @@ struct StudySearchInput {
         self.wrongBookEntries = store.wrongBookEntries()
         self.notes = store.allNotes().map { entry in
             let info = StudySearchEngine.noteInfo(for: entry.key, store: store)
-            return NoteItem(key: entry.key, note: entry.note, kind: info.kind, title: info.title, subtitle: info.subtitle)
+            let folder = (entry.note.folder ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            return NoteItem(
+                key: entry.key,
+                note: entry.note,
+                kind: info.kind,
+                title: info.title,
+                subtitle: info.subtitle,
+                folder: folder
+            )
         }
         self.examHits = examHits
         self.wordRows = SearchView.allRows
@@ -772,6 +782,7 @@ enum StudySearchEngine {
             if !info.subtitle.isEmpty { fields.append(info.subtitle) }
             let tags = entry.note.tags ?? []
             if !tags.isEmpty { fields.append(tags.joined(separator: " ")) }
+            if !entry.folder.isEmpty { fields.append(entry.folder) }
             fields.append(info.kind)
             if entry.note.hasInk { fields.append("手写") }
             guard MatchText.matches(fields, tokens: tokens) else { continue }
@@ -897,8 +908,12 @@ enum StudySearchEngine {
     static func noteInfo(for key: String, store: AppStore) -> (kind: String, title: String, subtitle: String) {
         if NoteKey.isCustom(key) {
             let note = store.state.notes?[key]
+            var parts: [String] = []
+            let folder = (note?.folder ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !folder.isEmpty { parts.append("分组：\(folder)") }
             let tags = (note?.tags ?? []).map { "#\($0)" }.joined(separator: " ")
-            return ("自定义", note?.displayTitle ?? "未命名笔记", tags)
+            if !tags.isEmpty { parts.append(tags) }
+            return ("自定义", note?.displayTitle ?? "未命名笔记", parts.joined(separator: " · "))
         }
         let parts = key.split(separator: ":", maxSplits: 1).map(String.init)
         let kind = parts.first ?? ""

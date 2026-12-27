@@ -461,6 +461,8 @@ struct UserNote: Codable, Hashable {
     var tags: [String]? = nil
     /// 自定义笔记是否置顶；nil / false 表示未置顶。
     var isPinned: Bool? = nil
+    /// 自定义笔记分组（单层文件夹）；nil 表示未分组。
+    var folder: String? = nil
 
     var hasInk: Bool { !(inkData ?? Data()).isEmpty }
 

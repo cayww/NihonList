@@ -7,6 +7,8 @@ import UIKit
 final class NoteInkStore: ObservableObject {
     private(set) var data: Data
     @Published private(set) var isEmpty: Bool
+    @Published private(set) var currentPage: Int = 1
+    @Published private(set) var totalPages: Int = 1
     /// 当前挂载的画布；用于保存前同步最新墨迹与清空手写。
     weak var canvas: PKCanvasView?
 
@@ -41,12 +43,30 @@ final class NoteInkStore: ObservableObject {
     func clear() {
         canvas?.drawing = PKDrawing()
         (canvas as? PagingCanvasView)?.resetScrollableHeight()
+        updatePageInfo(current: 1, total: 1)
         update(Data())
     }
 
     /// 在当前手写画布下方追加一页，并滚动到新区域。
     func addPage() {
-        (canvas as? PagingCanvasView)?.appendPage()
+        guard let pagingCanvas = canvas as? PagingCanvasView else { return }
+        pagingCanvas.appendPage()
+        updatePageInfo(current: pagingCanvas.currentPageNumber, total: pagingCanvas.pageCount)
+    }
+
+    func goToPage(_ page: Int) {
+        (canvas as? PagingCanvasView)?.scrollToPage(page)
+    }
+
+    func resetZoom() {
+        (canvas as? PagingCanvasView)?.resetZoom()
+    }
+
+    func updatePageInfo(current: Int, total: Int) {
+        let safeTotal = max(total, 1)
+        let safeCurrent = min(max(current, 1), safeTotal)
+        if totalPages != safeTotal { totalPages = safeTotal }
+        if currentPage != safeCurrent { currentPage = safeCurrent }
     }
 }
 
@@ -115,24 +135,33 @@ struct HandwritingPreviewView: View {
 
     private func render() {
         didAttemptRender = true
+        image = HandwritingImageRenderer.render(
+            data: data,
+            width: availableWidth,
+            scale: displayScale
+        )
+    }
+}
+
+/// 同步把手写墨迹渲染成保留页面坐标与留白的图片，供预览与导出共用。
+enum HandwritingImageRenderer {
+    static func render(data: Data, width: CGFloat, scale: CGFloat) -> UIImage? {
         guard !data.isEmpty,
               let drawing = try? PKDrawing(data: data),
               !drawing.strokes.isEmpty else {
-            image = nil
-            return
+            return nil
         }
         let bounds = drawing.bounds
         guard bounds.minX.isFinite, bounds.minY.isFinite,
               bounds.maxX.isFinite, bounds.maxY.isFinite else {
-            image = nil
-            return
+            return nil
         }
         let edgePadding: CGFloat = 12
         // 笔迹坐标以画布左上角为原点；原点仍保留 0，让只写一个小字时周围留白不被裁掉。
         let pageOriginX = min(0, bounds.minX - edgePadding)
         let pageOriginY = min(0, bounds.minY - edgePadding)
-        let measuredWidth = availableWidth > 1
-            ? availableWidth
+        let measuredWidth = width > 1
+            ? width
             : max(bounds.maxX + edgePadding * 2, 320)
         let pageWidth = max(measuredWidth, bounds.maxX + edgePadding) - pageOriginX
         let pageHeight = max(pageWidth * (4.0 / 3.0), bounds.maxY + edgePadding - pageOriginY)
@@ -142,7 +171,7 @@ struct HandwritingPreviewView: View {
             width: max(pageWidth, 1),
             height: max(pageHeight, 1)
         )
-        image = drawing.image(from: pageRect, scale: max(displayScale, 1))
+        return drawing.image(from: pageRect, scale: max(scale, 1))
     }
 }
 
@@ -153,14 +182,17 @@ private struct HandwritingPreviewWidthKey: PreferenceKey {
     }
 }
 
-/// 可纵向扩展的 PencilKit 画布：初始高度等于可见区域，通过内容高度扩展实现向下滚动续写。
+/// 可纵向扩展、支持双指缩放的 PencilKit 画布：按屏幕可见高度分页，追加页面后继续向下滚动书写。
 final class PagingCanvasView: PKCanvasView {
     private var minimumContentHeight: CGFloat = 0
     private var isEnforcingContentSize = false
+    private var lastReportedPageInfo: (current: Int, total: Int)?
+    var onPageInfoChange: ((Int, Int) -> Void)?
 
     override func layoutSubviews() {
         super.layoutSubviews()
         enforceContentSize()
+        notifyPageInfoIfNeeded()
     }
 
     /// 重新载入已有墨迹时，保证画布高度包含墨迹最低点，避免滚动区域装不下旧笔迹。
@@ -168,33 +200,102 @@ final class PagingCanvasView: PKCanvasView {
         guard bottom.isFinite, bottom > 0 else { return }
         minimumContentHeight = max(minimumContentHeight, bottom)
         enforceContentSize()
+        notifyPageInfoIfNeeded()
     }
 
-    /// 向下追加一页，并滚动到新页面顶部（保留上一页底部少量重叠作上下文）。
+    var pageCount: Int {
+        guard bounds.height > 0 else { return 1 }
+        let unit = bounds.height
+        let totalHeight = max(minimumContentHeight, unit)
+        return max(1, Int(ceil(totalHeight / unit)))
+    }
+
+    var currentPageNumber: Int {
+        guard bounds.height > 0 else { return 1 }
+        let unit = bounds.height
+        let scale = max(zoomScale, 0.01)
+        let centerContentY = (contentOffset.y + bounds.height / 2) / scale
+        let raw = Int(floor(centerContentY / unit)) + 1
+        return min(max(raw, 1), pageCount)
+    }
+
+    /// 向下追加一页，并滚动到新页面。追加前先还原缩放，避免在缩放状态下改写 contentSize。
     func appendPage(animated: Bool = true) {
         guard bounds.width > 0, bounds.height > 0 else { return }
-        let currentBottom = max(contentSize.height, bounds.height)
-        let pageHeight = max(bounds.height - 80, 260)
-        minimumContentHeight = max(minimumContentHeight, currentBottom) + pageHeight
-        enforceContentSize()
+        if abs(zoomScale - 1) > 0.01 {
+            setZoomScale(1, animated: false)
+        }
+        let targetPage = pageCount + 1
+        minimumContentHeight = CGFloat(targetPage) * bounds.height
+        enforceContentSize(force: true)
         layoutIfNeeded()
-        let maxOffsetY = max(0, contentSize.height - bounds.height)
-        setContentOffset(CGPoint(x: 0, y: maxOffsetY), animated: animated)
+        scrollToPage(targetPage, animated: animated)
+    }
+
+    func scrollToPage(_ page: Int, animated: Bool = true) {
+        guard bounds.height > 0 else { return }
+        let targetPage = min(max(page, 1), pageCount)
+        let scale = max(zoomScale, 0.01)
+        let targetContentY = CGFloat(targetPage - 1) * bounds.height
+        let scaledMinimum = minimumContentHeight * scale
+        let maxOffsetY = max(0, max(contentSize.height, scaledMinimum) - bounds.height)
+        let targetOffsetY = min(max(targetContentY * scale, 0), maxOffsetY)
+        setContentOffset(CGPoint(x: contentOffset.x, y: targetOffsetY), animated: animated)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.35 : 0)) { [weak self] in
+            self?.reportPageInfo()
+        }
+    }
+
+    func resetZoom(animated: Bool = true) {
+        setZoomScale(1, animated: animated)
+        reportPageInfo()
+        DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.35 : 0)) { [weak self] in
+            self?.reportPageInfo()
+        }
     }
 
     func resetScrollableHeight() {
+        if abs(zoomScale - 1) > 0.01 {
+            setZoomScale(1, animated: false)
+        }
         minimumContentHeight = 0
-        enforceContentSize()
+        enforceContentSize(force: true)
         setContentOffset(.zero, animated: false)
+        reportPageInfo()
     }
 
-    private func enforceContentSize() {
+    func reportPageInfo() {
+        lastReportedPageInfo = nil
+        notifyPageInfoIfNeeded()
+    }
+
+    /// 滚动、缩放过程中刷新当前页码；layoutSubviews 之外的轻量入口。
+    func refreshPageInfo() {
+        notifyPageInfoIfNeeded()
+    }
+
+    private func enforceContentSize(force: Bool = false) {
         guard !isEnforcingContentSize, bounds.width > 0, bounds.height > 0 else { return }
+        // UIScrollView 在缩放时会自行调整 contentSize，此时不要用未缩放页面高度覆盖它。
+        if !force, abs(zoomScale - 1) > 0.01 { return }
         isEnforcingContentSize = true
         defer { isEnforcingContentSize = false }
         let target = CGSize(width: bounds.width, height: max(bounds.height, minimumContentHeight))
         if abs(contentSize.width - target.width) > 0.5 || abs(contentSize.height - target.height) > 0.5 {
             contentSize = target
+        }
+    }
+
+    private func notifyPageInfoIfNeeded() {
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        let info = (current: currentPageNumber, total: pageCount)
+        if let last = lastReportedPageInfo, last.current == info.current, last.total == info.total {
+            return
+        }
+        lastReportedPageInfo = info
+        let callback = onPageInfoChange
+        DispatchQueue.main.async {
+            callback?(info.current, info.total)
         }
     }
 }
@@ -217,6 +318,12 @@ struct HandwritingCanvasView: UIViewRepresentable {
         canvas.isScrollEnabled = true
         canvas.alwaysBounceVertical = true
         canvas.showsVerticalScrollIndicator = true
+        canvas.minimumZoomScale = 0.75
+        canvas.maximumZoomScale = 3.0
+        canvas.bouncesZoom = true
+        canvas.onPageInfoChange = { [weak ink = ink] current, total in
+            ink?.updatePageInfo(current: current, total: total)
+        }
         if !ink.data.isEmpty, let drawing = try? PKDrawing(data: ink.data) {
             canvas.drawing = drawing
             let bottom = drawing.bounds.maxY
@@ -227,6 +334,9 @@ struct HandwritingCanvasView: UIViewRepresentable {
         context.coordinator.lastSyncedData = ink.data
         context.coordinator.ink.canvas = canvas
         context.coordinator.attachToolPicker(to: canvas)
+        DispatchQueue.main.async { [weak canvas] in
+            canvas?.reportPageInfo()
+        }
         return canvas
     }
 
@@ -238,6 +348,7 @@ struct HandwritingCanvasView: UIViewRepresentable {
         coordinator.flush(from: uiView, deferPublish: true)
         coordinator.toolPicker.setVisible(false, forFirstResponder: uiView)
         coordinator.toolPicker.removeObserver(uiView)
+        (uiView as? PagingCanvasView)?.onPageInfoChange = nil
         if coordinator.ink.canvas === uiView {
             coordinator.ink.canvas = nil
         }
@@ -275,6 +386,18 @@ struct HandwritingCanvasView: UIViewRepresentable {
 
         func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) {
             flush(from: canvasView)
+        }
+
+        func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            (scrollView as? PagingCanvasView)?.refreshPageInfo()
+        }
+
+        func scrollViewDidZoom(_ scrollView: UIScrollView) {
+            (scrollView as? PagingCanvasView)?.refreshPageInfo()
+        }
+
+        func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+            (scrollView as? PagingCanvasView)?.refreshPageInfo()
         }
 
         func flush(from canvasView: PKCanvasView, deferPublish: Bool = false) {
