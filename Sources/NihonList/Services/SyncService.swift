@@ -665,10 +665,7 @@ final class SyncService: ObservableObject {
         let studyRecords = try decodeMap(.studyLog, StudyDayRecord.self)
         let aiRecords = try decodeMap(.aiExplanations, AIExplanation.self)
         let wrongBookRecords = try decodeMap(.wrongBook, WrongBookEntry.self)
-        // 当前 v2 记录 + 旧版 `note-fields` / `notes` 的只读迁移记录一起参与合并，兼容尚未升级的设备与历史文件夹。
         let noteFieldRecords = try decodeMap(.noteFields, JSONValue.self)
-            + LegacyNoteMigration.convertedFieldRecords(try decodeMap(.legacyNoteFields, JSONValue.self))
-            + LegacyNoteMigration.convertedWholeNoteRecords(try decodeMap(.legacyNotes, UserNote.self))
         let sentenceRecords = try decodeMap(.sentenceAnalyses, SentenceAnalysisRecord.self)
         let examRecordRecords = try decodeMap(.examRecords, ExamRecord.self)
         let studySessionRecords = try decodeMap(.studySessions, StudySession.self)
@@ -710,14 +707,10 @@ final class SyncService: ObservableObject {
         // 笔记域按字段独立做合并：标题、正文、墨迹、OCR 结果与基线都是独立原子字段。
         // 离线旧编辑因为同步前分配的版本较低会自然落败，不依赖各设备墙钟。
         let localNoteFields = NoteSyncCodec.items(for: state.notes ?? [:])
-        let existingNoteFieldKnown = knownMeta.known(for: .noteFields)
-        let noteFieldKnown = existingNoteFieldKnown.isEmpty
-            ? LegacyNoteMigration.migratedNoteFieldKnown(for: state.notes ?? [:], knownMeta: knownMeta)
-            : existingNoteFieldKnown
         var noteFields = try SyncMergeEngine.mergeCollection(
             domain: .noteFields,
             localItems: localNoteFields.items,
-            known: noteFieldKnown,
+            known: knownMeta.known(for: .noteFields),
             records: noteFieldRecords,
             clock: clock,
             editedAt: { key, _ in localNoteFields.editedAt[key] }
@@ -878,9 +871,6 @@ final class SyncService: ObservableObject {
         newKnown.setKnown(examSessions.known, for: .examSessions)
         newKnown.setKnown(examSessionAnswers.known, for: .examSessionAnswers)
         newKnown.setKnown(meta.known, for: .meta)
-        // 旧格式已迁移/兼容读取，清理残留的 known 记录，避免 sync-known.json 永久保留旧同步域。
-        newKnown.collections.removeValue(forKey: SyncDomain.legacyNotes.rawValue)
-        newKnown.collections.removeValue(forKey: SyncDomain.legacyNoteFields.rawValue)
 
         let isFirstSync = knownMeta.isEmpty
         let outcome: String
