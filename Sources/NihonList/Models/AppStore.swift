@@ -478,10 +478,21 @@ final class AppStore: ObservableObject {
     // MARK: 收藏题目（与错题本共用条目，isFavorite 标记；做对想回看的题也能单独收藏）
 
     func wrongBookEntries(kind: WrongBookKind) -> [WrongBookEntry] {
-        let all = wrongBookEntries()
+        let list = state.wrongBook ?? []
+        let filtered: [WrongBookEntry]
         switch kind {
-        case .wrong: return all.filter { $0.source != "收藏" }
-        case .favorite: return all.filter { $0.isFavorite }
+        case .wrong: filtered = list.filter { $0.source != "收藏" }
+        case .favorite: filtered = list.filter { $0.isFavorite }
+        }
+        return filtered.sorted { $0.addedAt > $1.addedAt }
+    }
+
+    /// 只统计数量，不为了计数触发全量排序。
+    func wrongBookCount(kind: WrongBookKind) -> Int {
+        let list = state.wrongBook ?? []
+        switch kind {
+        case .wrong: return list.reduce(0) { $0 + ($1.source != "收藏" ? 1 : 0) }
+        case .favorite: return list.reduce(0) { $0 + ($1.isFavorite ? 1 : 0) }
         }
     }
 
@@ -742,6 +753,11 @@ final class AppStore: ObservableObject {
     func allNotes() -> [(key: String, note: UserNote)] {
         (state.notes ?? [:]).map { ($0.key, $0.value) }
             .sorted { $0.note.updatedAt > $1.note.updatedAt }
+    }
+
+    /// 只统计笔记数量，不触发列表排序。
+    func noteCount() -> Int {
+        state.notes?.count ?? 0
     }
 
     /// 回写后台手写识别结果。只有当前墨迹哈希仍与识别时一致才写入，避免旧任务覆盖新笔迹。
@@ -1322,6 +1338,15 @@ final class AppStore: ObservableObject {
         }
         items.sort { $0.1 > $1.1 }
         return items.map { $0.0 }
+    }
+
+    /// 只统计生词本数量，不排序也不构建中间数组。
+    func starredWordCount() -> Int {
+        var count = 0
+        for (id, s) in state.wordStates where s.starredAt != nil {
+            if word(id) != nil { count += 1 }
+        }
+        return count
     }
 
     // MARK: Creating plans

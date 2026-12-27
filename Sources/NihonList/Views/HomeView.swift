@@ -264,6 +264,27 @@ struct HomeView: View {
         let status: WeekDayStatus
     }
 
+    private struct MonthSummary {
+        let title: String
+        let cells: [MonthDay]
+    }
+
+    private struct HomeLibraryCounts {
+        let starredWords: Int
+        let starredGrammar: Int
+        let wrong: Int
+        let favorites: Int
+        let notes: Int
+    }
+
+    /// 首页卡片一起消费的数据快照：一次状态评估只查询一次，可见视图与隐藏测量副本共享同一份结果。
+    private struct HomeDashboardData {
+        let plan: TodayPlanSummary
+        let month: MonthSummary
+        let weekDays: [WeekDay]
+        let counts: HomeLibraryCounts
+    }
+
     private static let monthFormatter: DateFormatter = {
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .gregorian)
@@ -307,16 +328,17 @@ struct HomeView: View {
         let availableHeight = max(0, height - spec.topPadding - spec.bottomPadding)
         // 测量副本已包含上下内边距，因此直接与整个内容区高度比较。
         let fillsHeight = requiredDashboardHeight <= 0 || requiredDashboardHeight <= height + 0.5
+        let data = makeDashboardData()
 
         return ZStack(alignment: .top) {
             if fillsHeight {
-                dashboard(spec: spec, fillsHeight: true)
+                dashboard(spec: spec, fillsHeight: true, data: data)
                     .frame(width: innerWidth, height: availableHeight, alignment: .topLeading)
                     .padding(.top, spec.topPadding)
                     .frame(width: width, height: height, alignment: .top)
             } else {
                 ScrollView(.vertical, showsIndicators: true) {
-                    dashboard(spec: spec, fillsHeight: false)
+                    dashboard(spec: spec, fillsHeight: false, data: data)
                         .frame(width: innerWidth, alignment: .leading)
                         .padding(.top, spec.topPadding)
                         .padding(.bottom, spec.bottomPadding)
@@ -329,7 +351,7 @@ struct HomeView: View {
         .frame(width: width, height: height, alignment: .top)
         .background(alignment: .top) {
             // 隐藏副本只负责测量自然最小高度；按钮不可点、不进入无障碍树。
-            dashboard(spec: spec, fillsHeight: false)
+            dashboard(spec: spec, fillsHeight: false, data: data)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(width: innerWidth, alignment: .leading)
                 .padding(.top, spec.topPadding)
@@ -347,30 +369,30 @@ struct HomeView: View {
     }
 
     @ViewBuilder
-    private func dashboard(spec: HomeLayoutSpec, fillsHeight: Bool) -> some View {
+    private func dashboard(spec: HomeLayoutSpec, fillsHeight: Bool, data: HomeDashboardData) -> some View {
         VStack(alignment: .leading, spacing: spec.sectionSpacing) {
             switch spec.mode {
             case .compact:
-                compactDashboard(spec: spec, fillsHeight: fillsHeight)
+                compactDashboard(spec: spec, fillsHeight: fillsHeight, data: data)
             case .twoColumn:
-                twoColumnDashboard(spec: spec, fillsHeight: fillsHeight)
+                twoColumnDashboard(spec: spec, fillsHeight: fillsHeight, data: data)
             case .threeColumn:
-                threeColumnDashboard(spec: spec, fillsHeight: fillsHeight)
+                threeColumnDashboard(spec: spec, fillsHeight: fillsHeight, data: data)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .topLeading)
     }
 
-    private func compactDashboard(spec: HomeLayoutSpec, fillsHeight: Bool) -> some View {
-        let plan = store.todayPlanSummary()
-        return VStack(alignment: .leading, spacing: spec.sectionSpacing) {
-            heroCard(plan: plan, expands: fillsHeight, density: spec.density)
-            weekCard
+    private func compactDashboard(spec: HomeLayoutSpec, fillsHeight: Bool, data: HomeDashboardData) -> some View {
+        VStack(alignment: .leading, spacing: spec.sectionSpacing) {
+            heroCard(plan: data.plan, expands: fillsHeight, density: spec.density)
+            weekCard(days: data.weekDays)
             booksCard(
                 usesList: false,
                 fillsHeight: false,
                 columnCount: spec.gridColumnCount,
-                density: spec.density
+                density: spec.density,
+                counts: data.counts
             )
             toolsCard(
                 usesList: false,
@@ -382,16 +404,16 @@ struct HomeView: View {
         .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .topLeading)
     }
 
-    private func twoColumnDashboard(spec: HomeLayoutSpec, fillsHeight: Bool) -> some View {
+    private func twoColumnDashboard(spec: HomeLayoutSpec, fillsHeight: Bool, data: HomeDashboardData) -> some View {
         HStack(alignment: .top, spacing: spec.columnSpacing) {
             EqualHeightColumnLayout(spacing: spec.sectionSpacing) {
-                heroCard(expands: true, density: .regular)
-                monthCard(expands: true)
+                heroCard(plan: data.plan, expands: true, density: .regular)
+                monthCard(month: data.month, expands: true)
             }
             .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
 
             VStack(spacing: spec.sectionSpacing) {
-                booksCard(usesList: true, fillsHeight: fillsHeight)
+                booksCard(usesList: true, fillsHeight: fillsHeight, counts: data.counts)
                 toolsCard(usesList: true, fillsHeight: fillsHeight)
             }
             .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
@@ -399,21 +421,38 @@ struct HomeView: View {
         .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
     }
 
-    private func threeColumnDashboard(spec: HomeLayoutSpec, fillsHeight: Bool) -> some View {
+    private func threeColumnDashboard(spec: HomeLayoutSpec, fillsHeight: Bool, data: HomeDashboardData) -> some View {
         HStack(alignment: .top, spacing: spec.columnSpacing) {
             EqualHeightColumnLayout(spacing: spec.sectionSpacing) {
-                heroCard(expands: true, density: .regular)
-                monthCard(expands: true)
+                heroCard(plan: data.plan, expands: true, density: .regular)
+                monthCard(month: data.month, expands: true)
             }
             .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
 
-            booksCard(usesList: true, fillsHeight: fillsHeight)
+            booksCard(usesList: true, fillsHeight: fillsHeight, counts: data.counts)
                 .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
 
             toolsCard(usesList: true, fillsHeight: fillsHeight)
                 .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
         }
         .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
+    }
+
+    /// 一次状态评估生成一份首页数据快照：避免可见视图和隐藏测量副本各自重复查询/排序。
+    private func makeDashboardData() -> HomeDashboardData {
+        let month = monthCalendar()
+        return HomeDashboardData(
+            plan: store.todayPlanSummary(),
+            month: month,
+            weekDays: weekDays(),
+            counts: HomeLibraryCounts(
+                starredWords: store.starredWordCount(),
+                starredGrammar: store.starredGrammarCount(),
+                wrong: store.wrongBookCount(kind: .wrong),
+                favorites: store.favoriteCount(),
+                notes: store.noteCount()
+            )
+        )
     }
 
     /// 笔记本始终全屏；iPad（regular 宽度）上其余学习本 / 工具箱内容也交给全屏页面；
@@ -540,11 +579,10 @@ struct HomeView: View {
     // MARK: - 今日计划主卡
 
     private func heroCard(
-        plan overridePlan: TodayPlanSummary? = nil,
+        plan: TodayPlanSummary,
         expands: Bool = false,
         density: HomeLayoutSpec.Density = .regular
     ) -> some View {
-        let plan = overridePlan ?? store.todayPlanSummary()
         let fraction: Double = {
             guard plan.totalTasks > 0 else { return 0 }
             return min(max(Double(plan.completedTasks) / Double(plan.totalTasks), 0), 1)
@@ -821,8 +859,7 @@ struct HomeView: View {
         Array(repeating: GridItem(.flexible(minimum: 0, maximum: .infinity), spacing: 0), count: 7)
     }
 
-    private func monthCard(expands: Bool = false) -> some View {
-        let month = monthCalendar()
+    private func monthCard(month: MonthSummary, expands: Bool = false) -> some View {
         let doneCount = month.cells.filter { $0.status == .done }.count
         let weekdays = ["一", "二", "三", "四", "五", "六", "日"]
         return VStack(alignment: .leading, spacing: 10) {
@@ -854,7 +891,7 @@ struct HomeView: View {
                 }
                 LazyVGrid(columns: monthColumns, spacing: 2) {
                     ForEach(month.cells) { cell in
-                        monthDayCell(cell)
+                        monthDayCell(cell, monthTitle: month.title)
                     }
                 }
             }
@@ -868,7 +905,7 @@ struct HomeView: View {
     }
 
     @ViewBuilder
-    private func monthDayCell(_ cell: MonthDay) -> some View {
+    private func monthDayCell(_ cell: MonthDay, monthTitle: String) -> some View {
         if let day = cell.day {
             VStack(spacing: 0) {
                 Text("\(day)")
@@ -887,10 +924,24 @@ struct HomeView: View {
             }
             .frame(maxWidth: .infinity)
             .frame(minHeight: 37)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(monthDayAccessibilityLabel(cell, monthTitle: monthTitle, day: day))
         } else {
             Color.clear
                 .frame(minHeight: 37)
+                .accessibilityHidden(true)
         }
+    }
+
+    private func monthDayAccessibilityLabel(_ cell: MonthDay, monthTitle: String, day: Int) -> String {
+        var label = "\(monthTitle)\(day)日"
+        if cell.isToday { label += "，今天" }
+        switch cell.status {
+        case .done: label += "，已打卡"
+        case .partial: label += "，学过未打卡"
+        case .none: break
+        }
+        return label
     }
 
     @ViewBuilder
@@ -916,7 +967,7 @@ struct HomeView: View {
         }
     }
 
-    private func monthCalendar() -> (title: String, cells: [MonthDay]) {
+    private func monthCalendar() -> MonthSummary {
         let cal = Calendar.current
         let today = cal.startOfDay(for: Date())
         let comps = cal.dateComponents([.year, .month], from: today)
@@ -946,13 +997,12 @@ struct HomeView: View {
         while cells.count % 7 != 0 {
             cells.append(MonthDay(id: "tail-\(cells.count)", day: nil, isToday: false, isFuture: false, status: .none))
         }
-        return (Self.monthFormatter.string(from: first), cells)
+        return MonthSummary(title: Self.monthFormatter.string(from: first), cells: cells)
     }
 
     // MARK: - 本周打卡
 
-    private var weekCard: some View {
-        let days = weekDays()
+    private func weekCard(days: [WeekDay]) -> some View {
         let doneCount = days.filter { $0.status == .done }.count
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
@@ -1084,7 +1134,8 @@ struct HomeView: View {
         usesList: Bool,
         fillsHeight: Bool,
         columnCount: Int = 5,
-        density: HomeLayoutSpec.Density = .regular
+        density: HomeLayoutSpec.Density = .regular,
+        counts: HomeLibraryCounts
     ) -> some View {
         if usesList {
             wideSectionCard("学习本", fillsHeight: fillsHeight) {
@@ -1092,7 +1143,7 @@ struct HomeView: View {
                     wideEntry(
                         icon: "character.book.closed",
                         title: "生词本",
-                        count: store.starredWords().count,
+                        count: counts.starredWords,
                         unit: "个生词",
                         fillsHeight: fillsHeight
                     ) {
@@ -1102,7 +1153,7 @@ struct HomeView: View {
                     wideEntry(
                         icon: "text.book.closed",
                         title: "语法本",
-                        count: store.starredGrammarCount(),
+                        count: counts.starredGrammar,
                         unit: "条语法",
                         fillsHeight: fillsHeight
                     ) {
@@ -1112,7 +1163,7 @@ struct HomeView: View {
                     wideEntry(
                         icon: "bookmark",
                         title: "错题本",
-                        count: store.wrongBookEntries(kind: .wrong).count,
+                        count: counts.wrong,
                         unit: "道错题",
                         fillsHeight: fillsHeight
                     ) {
@@ -1122,7 +1173,7 @@ struct HomeView: View {
                     wideEntry(
                         icon: "heart",
                         title: "收藏本",
-                        count: store.favoriteCount(),
+                        count: counts.favorites,
                         unit: "道收藏",
                         fillsHeight: fillsHeight
                     ) {
@@ -1132,7 +1183,7 @@ struct HomeView: View {
                     wideEntry(
                         icon: "note.text",
                         title: "笔记本",
-                        count: store.allNotes().count,
+                        count: counts.notes,
                         unit: "篇笔记",
                         fillsHeight: fillsHeight
                     ) {
@@ -1143,19 +1194,19 @@ struct HomeView: View {
         } else {
             sectionCard("学习本", density: density) {
                 LazyVGrid(columns: gridColumns(columnCount), spacing: 6) {
-                    compactEntry(icon: "character.book.closed", title: "生词本", count: store.starredWords().count, unit: "个生词", density: density) {
+                    compactEntry(icon: "character.book.closed", title: "生词本", count: counts.starredWords, unit: "个生词", density: density) {
                         sheetItem = .wordbook
                     }
-                    compactEntry(icon: "text.book.closed", title: "语法本", count: store.starredGrammarCount(), unit: "条语法", density: density) {
+                    compactEntry(icon: "text.book.closed", title: "语法本", count: counts.starredGrammar, unit: "条语法", density: density) {
                         sheetItem = .grammarBook
                     }
-                    compactEntry(icon: "bookmark", title: "错题本", count: store.wrongBookEntries(kind: .wrong).count, unit: "道错题", density: density) {
+                    compactEntry(icon: "bookmark", title: "错题本", count: counts.wrong, unit: "道错题", density: density) {
                         sheetItem = .wrongBook
                     }
-                    compactEntry(icon: "heart", title: "收藏本", count: store.favoriteCount(), unit: "道收藏", density: density) {
+                    compactEntry(icon: "heart", title: "收藏本", count: counts.favorites, unit: "道收藏", density: density) {
                         sheetItem = .favoriteBook
                     }
-                    compactEntry(icon: "note.text", title: "笔记本", count: store.allNotes().count, unit: "篇笔记", density: density) {
+                    compactEntry(icon: "note.text", title: "笔记本", count: counts.notes, unit: "篇笔记", density: density) {
                         sheetItem = .notes
                     }
                 }

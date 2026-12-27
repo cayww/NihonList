@@ -200,11 +200,13 @@ final class SyncCoreTests: XCTestCase {
         let clock = SyncRevisionClock(defaults: defaults, deviceID: localID, deviceName: "Local")
         clock.observe(oldRevision)
 
+        let localItems: [String: ExamSessionMeta] = [:]
+        let records: [SyncRecord<SyncedMap<ExamSessionMeta>>] = []
         let result = try SyncMergeEngine.mergeCollection(
             domain: .examSessions,
-            localItems: [:],
+            localItems: localItems,
             known: known,
-            records: [],
+            records: records,
             clock: clock
         )
 
@@ -417,8 +419,7 @@ final class SyncCoreTests: XCTestCase {
             known: known,
             records: [record],
             clock: clock,
-            editedAt: { key, _ in localFields.editedAt[key] },
-            preferEditedAt: true
+            editedAt: { key, _ in localFields.editedAt[key] }
         )
         let merged = NoteSyncCodec.notes(from: result.items)
 
@@ -463,8 +464,7 @@ final class SyncCoreTests: XCTestCase {
             known: known,
             records: [record],
             clock: clock,
-            editedAt: { key, _ in localFields.editedAt[key] },
-            preferEditedAt: true
+            editedAt: { key, _ in localFields.editedAt[key] }
         )
         let merged = NoteSyncCodec.notes(from: result.items)
 
@@ -528,6 +528,8 @@ final class SyncCoreTests: XCTestCase {
         let record = SyncRecord(revision: remoteRevision, deviceName: "Remote", payload: map)
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "SyncCoreTests-\(UUID().uuidString)"))
         let clock = SyncRevisionClock(defaults: defaults, deviceID: localID, deviceName: "Local")
+        // 模拟同一轮同步中其它域已经观察过更高的远端版本：笔记域离线编辑仍只能从自己的 known 基线递增。
+        clock.observe(SyncRevision(counter: 50, deviceID: remoteID))
 
         let result = try SyncMergeEngine.mergeCollection(
             domain: .noteFields,
@@ -535,8 +537,7 @@ final class SyncCoreTests: XCTestCase {
             known: known,
             records: [record],
             clock: clock,
-            editedAt: { key, _ in localFields.editedAt[key] },
-            preferEditedAt: true
+            editedAt: { key, _ in localFields.editedAt[key] }
         )
         let merged = NoteSyncCodec.notes(from: result.items)
 
@@ -556,7 +557,8 @@ final class SyncCoreTests: XCTestCase {
         note.handwritingOCRUpdatedAt = Date(timeIntervalSince1970: 300)
 
         let fields = NoteSyncCodec.items(for: ["custom:3": note])
-        let result = NoteSyncCodec.notesAndReconciliation(from: fields.items)
+        let fixedNow = Date(timeIntervalSince1970: 777)
+        let result = NoteSyncCodec.notesAndReconciliation(from: fields.items, now: fixedNow)
         let decoded = try XCTUnwrap(result.notes["custom:3"])
 
         XCTAssertTrue(result.reconciled)
@@ -564,6 +566,7 @@ final class SyncCoreTests: XCTestCase {
         XCTAssertNil(decoded.handwritingOCRText)
         XCTAssertNil(decoded.handwritingOCRInkHash)
         XCTAssertNil(decoded.handwritingOCRUpdatedAt)
+        XCTAssertEqual(decoded.syncFieldEditedAt?[NoteSyncField.ocrResult.rawValue], fixedNow)
     }
 
     func testNoteFieldRecordJSONRoundTrip() throws {
@@ -617,4 +620,381 @@ final class SyncCoreTests: XCTestCase {
         XCTAssertEqual(fields.editedAt[titleKey], editTime)
     }
 
+
+    // MARK: - 审查修复回归测试
+
+    func testLegacyNoteDomainsAreMigratedIntoNoteFieldsV2() throws {
+        let localID = UUID()
+        let oldID = UUID()
+        let noteKey = "custom:legacy-fields"
+        let wholeKey = "custom:legacy-whole"
+        let t = Date(timeIntervalSince1970: 1_000)
+        let ink = Data([1, 2, 3])
+        let ocrHash = HandwritingOCRService.inkHash(for: ink)
+
+        func legacyKey(_ field: String) -> String {
+            noteKey + "\u{1F}" + field
+        }
+        let fieldRevision = SyncRevision(counter: 4, deviceID: oldID)
+        let fieldEntries: [String: SyncedEntry<JSONValue>] = [
+            legacyKey("content"): SyncedEntry(value: .string("旧版字段正文"), revision: fieldRevision, editedAt: t),
+            legacyKey("title"): SyncedEntry(value: .string("旧版字段标题"), revision: fieldRevision, editedAt: t),
+            legacyKey("updatedAt"): SyncedEntry(value: .double(t.timeIntervalSince1970), revision: fieldRevision, editedAt: t),
+            legacyKey("createdAt"): SyncedEntry(value: .double(t.timeIntervalSince1970), revision: fieldRevision, editedAt: t),
+            legacyKey("inkData"): SyncedEntry(value: .string(ink.base64EncodedString()), revision: fieldRevision, editedAt: t),
+            legacyKey("handwritingPageCount"): SyncedEntry(value: .int(2), revision: fieldRevision, editedAt: t),
+            legacyKey("handwritingOCRText"): SyncedEntry(value: .string("旧版识别结果"), revision: fieldRevision, editedAt: t),
+            legacyKey("handwritingOCRInkHash"): SyncedEntry(value: .string(ocrHash), revision: fieldRevision, editedAt: t),
+        ]
+        let fieldRecord = SyncRecord<SyncedMap<JSONValue>>(
+            revision: fieldRevision,
+            deviceName: "LegacyFields",
+            updatedAt: t,
+            payload: SyncedMap(entries: fieldEntries)
+        )
+        var wholeNote = UserNote(content: "旧版整条正文", createdAt: t, updatedAt: t)
+        wholeNote.title = "旧版整条标题"
+        let wholeRevision = SyncRevision(counter: 3, deviceID: oldID)
+        let wholeRecord = SyncRecord<SyncedMap<UserNote>>(
+            revision: wholeRevision,
+            deviceName: "LegacyWhole",
+            updatedAt: t,
+            payload: SyncedMap(entries: [
+                wholeKey: SyncedEntry(value: wholeNote, revision: wholeRevision, editedAt: t)
+            ])
+        )
+
+        // 模拟旧版 sync-known 里残留的已知域记录，迁移后应被清理。
+        var knownMeta = SyncKnownMeta()
+        knownMeta.collections[SyncDomain.legacyNoteFields.rawValue] = ["stale": KnownEntry(digest: "x", revision: fieldRevision)]
+        knownMeta.collections[SyncDomain.legacyNotes.rawValue] = ["stale": KnownEntry(digest: "x", revision: wholeRevision)]
+
+        let computation = try SyncService.computeSync(
+            local: PersistedState(),
+            localSettings: SyncSettingsCodec.defaultSnapshot,
+            localExamAnswers: [:],
+            localExamSessions: [:],
+            rawFiles: [
+                .legacyNoteFields: [try JSONEncoder().encode(fieldRecord)],
+                .legacyNotes: [try JSONEncoder().encode(wholeRecord)]
+            ],
+            knownMeta: knownMeta,
+            deviceID: localID,
+            deviceName: "Local",
+            now: t.addingTimeInterval(10)
+        )
+
+        let migratedField = try XCTUnwrap(computation.newState.notes?[noteKey])
+        XCTAssertEqual(migratedField.content, "旧版字段正文")
+        XCTAssertEqual(migratedField.title, "旧版字段标题")
+        XCTAssertEqual(migratedField.inkData, ink)
+        XCTAssertEqual(migratedField.handwritingPageCount, 2)
+        XCTAssertEqual(migratedField.handwritingOCRText, "旧版识别结果")
+
+        let migratedWhole = try XCTUnwrap(computation.newState.notes?[wholeKey])
+        XCTAssertEqual(migratedWhole.content, "旧版整条正文")
+        XCTAssertEqual(migratedWhole.title, "旧版整条标题")
+        XCTAssertNil(computation.known.collections[SyncDomain.legacyNoteFields.rawValue])
+        XCTAssertNil(computation.known.collections[SyncDomain.legacyNotes.rawValue])
+
+        let writeData = try XCTUnwrap(computation.writes.first { $0.0 == .noteFields }?.1)
+        let record = try JSONDecoder().decode(SyncRecord<SyncedMap<JSONValue>>.self, from: writeData)
+        let published = try XCTUnwrap(record.payload)
+        XCTAssertEqual(published.entries.count, NoteSyncField.allCases.count * 2)
+    }
+
+    func testLegacyWholeNoteMigrationPreservesLocalEditAgainstOldRemoteRevision() throws {
+        let localID = UUID()
+        let remoteID = UUID()
+        let noteKey = "custom:legacy-upgrade-edit"
+        let oldTime = Date(timeIntervalSince1970: 1_000)
+        let editTime = Date(timeIntervalSince1970: 2_000)
+
+        var oldNote = UserNote(content: "旧正文", createdAt: oldTime, updatedAt: oldTime)
+        oldNote.title = "旧标题"
+        var localNote = oldNote
+        localNote.title = "本机升级后的新标题"
+        localNote.updatedAt = editTime
+
+        let legacyRevision = SyncRevision(counter: 10, deviceID: remoteID)
+        let legacyRecord = SyncRecord<SyncedMap<UserNote>>(
+            revision: legacyRevision,
+            deviceName: "OldRemote",
+            updatedAt: oldTime,
+            payload: SyncedMap(entries: [
+                noteKey: SyncedEntry(value: oldNote, revision: legacyRevision, editedAt: oldTime)
+            ])
+        )
+        var knownMeta = SyncKnownMeta()
+        knownMeta.collections[SyncDomain.legacyNotes.rawValue] = [
+            noteKey: KnownEntry(digest: SyncDigest.hash(oldNote), revision: legacyRevision, editedAt: oldTime)
+        ]
+        var local = PersistedState()
+        local.notes = [noteKey: localNote]
+
+        let computation = try SyncService.computeSync(
+            local: local,
+            localSettings: SyncSettingsCodec.defaultSnapshot,
+            localExamAnswers: [:],
+            localExamSessions: [:],
+            rawFiles: [.legacyNotes: [try JSONEncoder().encode(legacyRecord)]],
+            knownMeta: knownMeta,
+            deviceID: localID,
+            deviceName: "Local",
+            now: editTime.addingTimeInterval(10)
+        )
+
+        let merged = try XCTUnwrap(computation.newState.notes?[noteKey])
+        XCTAssertEqual(merged.title, "本机升级后的新标题")
+        XCTAssertEqual(merged.content, "旧正文")
+        let writeData = try XCTUnwrap(computation.writes.first { $0.0 == .noteFields }?.1)
+        let written = try JSONDecoder().decode(SyncRecord<SyncedMap<JSONValue>>.self, from: writeData)
+        let values = try XCTUnwrap(written.payload).entries.compactMapValues(\.value)
+        let published = try XCTUnwrap(NoteSyncCodec.notes(from: values, now: editTime)[noteKey])
+        XCTAssertEqual(published.title, "本机升级后的新标题")
+        XCTAssertNil(computation.known.collections[SyncDomain.legacyNotes.rawValue])
+    }
+
+    func testLegacyNoteDeletedLocallyMigratesAsTombstones() throws {
+        let localID = UUID()
+        let remoteID = UUID()
+        let noteKey = "custom:legacy-upgrade-delete"
+        let oldTime = Date(timeIntervalSince1970: 1_000)
+        var oldNote = UserNote(content: "旧正文", createdAt: oldTime, updatedAt: oldTime)
+        oldNote.title = "旧标题"
+
+        let legacyRevision = SyncRevision(counter: 10, deviceID: remoteID)
+        let legacyRecord = SyncRecord<SyncedMap<UserNote>>(
+            revision: legacyRevision,
+            deviceName: "OldRemote",
+            updatedAt: oldTime,
+            payload: SyncedMap(entries: [
+                noteKey: SyncedEntry(value: oldNote, revision: legacyRevision, editedAt: oldTime)
+            ])
+        )
+        var knownMeta = SyncKnownMeta()
+        knownMeta.collections[SyncDomain.legacyNotes.rawValue] = [
+            noteKey: KnownEntry(digest: SyncDigest.hash(oldNote), revision: legacyRevision, editedAt: oldTime)
+        ]
+
+        let computation = try SyncService.computeSync(
+            local: PersistedState(),
+            localSettings: SyncSettingsCodec.defaultSnapshot,
+            localExamAnswers: [:],
+            localExamSessions: [:],
+            rawFiles: [.legacyNotes: [try JSONEncoder().encode(legacyRecord)]],
+            knownMeta: knownMeta,
+            deviceID: localID,
+            deviceName: "Local",
+            now: oldTime.addingTimeInterval(10)
+        )
+
+        XCTAssertNil(computation.newState.notes?[noteKey])
+        let writeData = try XCTUnwrap(computation.writes.first { $0.0 == .noteFields }?.1)
+        let written = try JSONDecoder().decode(SyncRecord<SyncedMap<JSONValue>>.self, from: writeData)
+        let entries = try XCTUnwrap(written.payload).entries
+        XCTAssertEqual(entries.count, NoteSyncField.allCases.count)
+        XCTAssertTrue(entries.values.allSatisfy { $0.value == nil && $0.deletedAt != nil })
+    }
+
+    func testComputeSyncReconciliationRepublishesClearedOCR() throws {
+        let localID = UUID()
+        let remoteID = UUID()
+        let key = "custom:reconcile"
+        let t = Date(timeIntervalSince1970: 1_000)
+        let localInk = Data([1, 2, 3])
+        let remoteInk = Data([9, 9, 9])
+        let remoteTime = Date(timeIntervalSince1970: 2_000)
+        let fixedNow = Date(timeIntervalSince1970: 3_000)
+
+        var localNote = UserNote(content: "正文", createdAt: t, updatedAt: t)
+        localNote.inkData = localInk
+        let localFields = NoteSyncCodec.items(for: [key: localNote])
+        var knownMap: [String: KnownEntry] = [:]
+        for field in NoteSyncField.allCases {
+            let fieldKey = NoteSyncCodec.fieldKey(noteKey: key, field: field)
+            let revisionCounter: UInt64 = (field == .ocrResult || field == .ocrBaseline) ? 1 : 10
+            knownMap[fieldKey] = KnownEntry(
+                digest: SyncDigest.hash(localFields.items[fieldKey] ?? .null),
+                revision: SyncRevision(counter: revisionCounter, deviceID: localID),
+                editedAt: localFields.editedAt[fieldKey]
+            )
+        }
+        var knownMeta = SyncKnownMeta()
+        knownMeta.setKnown(knownMap, for: .noteFields)
+
+        var remoteNote = UserNote(content: "正文", createdAt: t, updatedAt: remoteTime)
+        remoteNote.inkData = remoteInk
+        remoteNote.handwritingOCRText = "旧墨迹的识别结果"
+        remoteNote.handwritingOCRInkHash = HandwritingOCRService.inkHash(for: remoteInk)
+        remoteNote.handwritingOCRUpdatedAt = remoteTime
+        let remoteFields = NoteSyncCodec.items(for: [key: remoteNote])
+        var remoteEntries: [String: SyncedEntry<JSONValue>] = [:]
+        for field in NoteSyncField.allCases {
+            let fieldKey = NoteSyncCodec.fieldKey(noteKey: key, field: field)
+            let counter: UInt64
+            switch field {
+            case .ink: counter = 5
+            case .ocrResult: counter = 6
+            case .ocrBaseline: counter = 7
+            default: counter = 4
+            }
+            remoteEntries[fieldKey] = SyncedEntry(
+                value: remoteFields.items[fieldKey] ?? .null,
+                revision: SyncRevision(counter: counter, deviceID: remoteID),
+                editedAt: remoteFields.editedAt[fieldKey]
+            )
+        }
+        let recordRevision = SyncRevision(counter: 20, deviceID: remoteID)
+        let remoteRecord = SyncRecord<SyncedMap<JSONValue>>(
+            revision: recordRevision,
+            deviceName: "Remote",
+            updatedAt: remoteTime,
+            payload: SyncedMap(entries: remoteEntries)
+        )
+        var local = PersistedState()
+        local.notes = [key: localNote]
+
+        let computation = try SyncService.computeSync(
+            local: local,
+            localSettings: SyncSettingsCodec.defaultSnapshot,
+            localExamAnswers: [:],
+            localExamSessions: [:],
+            rawFiles: [.noteFields: [try JSONEncoder().encode(remoteRecord)]],
+            knownMeta: knownMeta,
+            deviceID: localID,
+            deviceName: "Local",
+            now: fixedNow
+        )
+
+        let merged = try XCTUnwrap(computation.newState.notes?[key])
+        XCTAssertEqual(merged.inkData, localInk)
+        XCTAssertNil(merged.handwritingOCRText)
+        XCTAssertEqual(merged.syncFieldEditedAt?[NoteSyncField.ocrResult.rawValue], fixedNow)
+
+        let writeData = try XCTUnwrap(computation.writes.first { $0.0 == .noteFields }?.1)
+        let written = try JSONDecoder().decode(SyncRecord<SyncedMap<JSONValue>>.self, from: writeData)
+        let values = try XCTUnwrap(written.payload).entries.compactMapValues(\.value)
+        let published = try XCTUnwrap(NoteSyncCodec.notes(from: values, now: fixedNow)[key])
+        XCTAssertNil(published.handwritingOCRText)
+        XCTAssertEqual(published.inkData, localInk)
+    }
+
+    func testComputeSyncAttachesFieldEditTimesForSubsequentEdits() throws {
+        let localID = UUID()
+        let remoteID = UUID()
+        let key = "custom:timestamps"
+        let localTime = Date(timeIntervalSince1970: 1_000)
+        let remoteTime = Date(timeIntervalSince1970: 2_000)
+        let editTime = Date(timeIntervalSince1970: 3_000)
+
+        var localNote = UserNote(content: "旧正文", createdAt: localTime, updatedAt: localTime)
+        localNote.title = "旧标题"
+        let localFields = NoteSyncCodec.items(for: [key: localNote])
+        var knownMap: [String: KnownEntry] = [:]
+        for field in NoteSyncField.allCases {
+            let fieldKey = NoteSyncCodec.fieldKey(noteKey: key, field: field)
+            knownMap[fieldKey] = KnownEntry(
+                digest: SyncDigest.hash(localFields.items[fieldKey] ?? .null),
+                revision: SyncRevision(counter: 10, deviceID: localID),
+                editedAt: localFields.editedAt[fieldKey]
+            )
+        }
+        var knownMeta = SyncKnownMeta()
+        knownMeta.setKnown(knownMap, for: .noteFields)
+
+        var remoteNote = localNote
+        remoteNote.title = "远端新标题"
+        remoteNote.updatedAt = remoteTime
+        let remoteFields = NoteSyncCodec.items(for: [key: remoteNote])
+        var remoteEntries: [String: SyncedEntry<JSONValue>] = [:]
+        for field in NoteSyncField.allCases {
+            let fieldKey = NoteSyncCodec.fieldKey(noteKey: key, field: field)
+            let isTitleChange = field == .title || field == .updatedAt
+            remoteEntries[fieldKey] = SyncedEntry(
+                value: remoteFields.items[fieldKey] ?? .null,
+                revision: SyncRevision(counter: isTitleChange ? 20 : 1, deviceID: remoteID),
+                editedAt: remoteFields.editedAt[fieldKey]
+            )
+        }
+        let record = SyncRecord<SyncedMap<JSONValue>>(
+            revision: SyncRevision(counter: 20, deviceID: remoteID),
+            deviceName: "Remote",
+            updatedAt: remoteTime,
+            payload: SyncedMap(entries: remoteEntries)
+        )
+        var local = PersistedState()
+        local.notes = [key: localNote]
+
+        let computation = try SyncService.computeSync(
+            local: local,
+            localSettings: SyncSettingsCodec.defaultSnapshot,
+            localExamAnswers: [:],
+            localExamSessions: [:],
+            rawFiles: [.noteFields: [try JSONEncoder().encode(record)]],
+            knownMeta: knownMeta,
+            deviceID: localID,
+            deviceName: "Local",
+            now: remoteTime.addingTimeInterval(10)
+        )
+
+        var merged = try XCTUnwrap(computation.newState.notes?[key])
+        XCTAssertEqual(merged.title, "远端新标题")
+        XCTAssertEqual(merged.syncFieldEditedAt?[NoteSyncField.title.rawValue], remoteTime)
+
+        merged.seedSyncFieldEditedAtIfNeeded()
+        merged.content = "本地新正文"
+        merged.updatedAt = editTime
+        merged.markSyncFieldsEdited([.content, .updatedAt], at: editTime)
+        let fields = NoteSyncCodec.items(for: [key: merged])
+        let titleKey = NoteSyncCodec.fieldKey(noteKey: key, field: .title)
+        let contentKey = NoteSyncCodec.fieldKey(noteKey: key, field: .content)
+        XCTAssertEqual(fields.editedAt[titleKey], remoteTime)
+        XCTAssertEqual(fields.editedAt[contentKey], editTime)
+    }
+
+    func testLocalSnapshotDetectsEachKindOfChange() {
+        let base = SyncLocalSnapshot(
+            state: PersistedState(),
+            settings: SyncSettingsCodec.defaultSnapshot,
+            examAnswers: [:],
+            examSessions: [:]
+        )
+        XCTAssertFalse(base.changes(to: base).hasAny)
+
+        var state = PersistedState()
+        state.studyLog["2026-12-27"] = StudyDayRecord(learned: 1)
+        let stateChanges = base.changes(to: SyncLocalSnapshot(
+            state: state, settings: base.settings, examAnswers: [:], examSessions: [:]
+        ))
+        XCTAssertTrue(stateChanges.stateChanged)
+        XCTAssertFalse(stateChanges.settingsChanged)
+        XCTAssertTrue(stateChanges.hasAny)
+
+        var settings = base.settings
+        settings.animationsEnabled.toggle()
+        let settingsChanges = base.changes(to: SyncLocalSnapshot(
+            state: base.state, settings: settings, examAnswers: [:], examSessions: [:]
+        ))
+        XCTAssertTrue(settingsChanges.settingsChanged)
+        XCTAssertFalse(settingsChanges.stateChanged)
+        XCTAssertTrue(settingsChanges.hasAny)
+
+        let answerChanges = base.changes(to: SyncLocalSnapshot(
+            state: base.state, settings: base.settings, examAnswers: ["exam": ["q1": 1]], examSessions: [:]
+        ))
+        XCTAssertTrue(answerChanges.examAnswersChanged)
+        XCTAssertFalse(answerChanges.examSessionsChanged)
+        XCTAssertTrue(answerChanges.hasAny)
+
+        let sessionChanges = base.changes(to: SyncLocalSnapshot(
+            state: base.state,
+            settings: base.settings,
+            examAnswers: [:],
+            examSessions: ["exam": ExamSessionSnapshot(answers: [:], remainingSeconds: 60)]
+        ))
+        XCTAssertTrue(sessionChanges.examSessionsChanged)
+        XCTAssertFalse(sessionChanges.examAnswersChanged)
+        XCTAssertTrue(sessionChanges.hasAny)
+    }
 }

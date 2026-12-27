@@ -2,6 +2,34 @@ import Foundation
 import SwiftUI
 import UIKit
 
+/// 一次同步计算开始前的本地快照；用于确认合并/写入/等待上传期间本地是否又有新改动。
+struct SyncLocalSnapshot: Equatable {
+    let state: PersistedState
+    let settings: AppSettingsSnapshot
+    let examAnswers: [String: [String: Int]]
+    let examSessions: [String: ExamSessionSnapshot]
+
+    func changes(to current: SyncLocalSnapshot) -> SyncLocalChanges {
+        SyncLocalChanges(
+            stateChanged: state != current.state,
+            settingsChanged: settings != current.settings,
+            examAnswersChanged: examAnswers != current.examAnswers,
+            examSessionsChanged: examSessions != current.examSessions
+        )
+    }
+}
+
+struct SyncLocalChanges: Equatable {
+    let stateChanged: Bool
+    let settingsChanged: Bool
+    let examAnswersChanged: Bool
+    let examSessionsChanged: Bool
+
+    var hasAny: Bool {
+        stateChanged || settingsChanged || examAnswersChanged || examSessionsChanged
+    }
+}
+
 /// iCloud Drive 文件夹同步服务：每台设备独立目录 + 领域文件 + 逻辑版本号 + 条目/字段 LWW。
 @MainActor
 final class SyncService: ObservableObject {
@@ -367,6 +395,12 @@ final class SyncService: ObservableObject {
             let localSettings = provideSettings()
             let localExamAnswers = ExamProgressStore.shared.answers
             let localExamSessions = ExamSessionStore.shared.sessions
+            let localSnapshot = SyncLocalSnapshot(
+                state: local,
+                settings: localSettings,
+                examAnswers: localExamAnswers,
+                examSessions: localExamSessions
+            )
             let deviceName = self.deviceName
             let rawFiles = raw.0.files
             let hasPendingDownloads = raw.0.hasPendingDownloads
@@ -390,17 +424,16 @@ final class SyncService: ObservableObject {
 
             // 合并计算完成后、写回同步文件前再次确认本地快照没有变化。
             // 如果用户刚好在这段时间编辑，丢弃旧快照并立即基于最新状态重算，避免把过期标题发布出去。
-            let checkForLocalChanges = {
-                (
-                    state: provideState() != local,
-                    settings: provideSettings() != localSettings,
-                    examAnswers: ExamProgressStore.shared.answers != localExamAnswers,
-                    examSessions: ExamSessionStore.shared.sessions != localExamSessions
+            let currentSnapshot = {
+                SyncLocalSnapshot(
+                    state: provideState(),
+                    settings: provideSettings(),
+                    examAnswers: ExamProgressStore.shared.answers,
+                    examSessions: ExamSessionStore.shared.sessions
                 )
             }
-            let changesBeforeWrite = checkForLocalChanges()
-            if changesBeforeWrite.state || changesBeforeWrite.settings
-                || changesBeforeWrite.examAnswers || changesBeforeWrite.examSessions {
+            let changesBeforeWrite = localSnapshot.changes(to: currentSnapshot())
+            if changesBeforeWrite.hasAny {
                 pendingSync = true
                 finishSyncAttempt()
                 return
@@ -431,11 +464,11 @@ final class SyncService: ObservableObject {
             }
 
             // 写入/等待上传期间用户可能继续编辑：有更新时保留本机更改，立即补跑一轮同步再合并。
-            let changesAfterUpload = checkForLocalChanges()
-            let stateChangedDuringSync = changesAfterUpload.state
-            let settingsChangedDuringSync = changesAfterUpload.settings
-            let examAnswersChangedDuringSync = changesAfterUpload.examAnswers
-            let examSessionsChangedDuringSync = changesAfterUpload.examSessions
+            let changesAfterUpload = localSnapshot.changes(to: currentSnapshot())
+            let stateChangedDuringSync = changesAfterUpload.stateChanged
+            let settingsChangedDuringSync = changesAfterUpload.settingsChanged
+            let examAnswersChangedDuringSync = changesAfterUpload.examAnswersChanged
+            let examSessionsChangedDuringSync = changesAfterUpload.examSessionsChanged
             if stateChangedDuringSync || settingsChangedDuringSync || examAnswersChangedDuringSync || examSessionsChangedDuringSync {
                 pendingSync = true
             }
@@ -586,7 +619,7 @@ final class SyncService: ObservableObject {
 
     /// 纯计算阶段（后台线程）：解码各设备领域文件 → 条目/字段 LWW 合并 → 生成待发布的领域文件与新的 known 元数据。
     /// 只使用传入的快照，不触碰主线程状态。
-    private struct SyncComputation {
+    struct SyncComputation {
         let newState: PersistedState
         let newSettings: AppSettingsSnapshot
         let newExamAnswers: [String: [String: Int]]
@@ -596,7 +629,7 @@ final class SyncService: ObservableObject {
         let outcome: String
     }
 
-    nonisolated private static func computeSync(
+    nonisolated static func computeSync(
         local: PersistedState,
         localSettings: AppSettingsSnapshot,
         localExamAnswers: [String: [String: Int]],
@@ -604,7 +637,8 @@ final class SyncService: ObservableObject {
         rawFiles: [SyncDomain: [Data]],
         knownMeta: SyncKnownMeta,
         deviceID: UUID,
-        deviceName: String
+        deviceName: String,
+        now: Date = Date()
     ) throws -> SyncComputation {
         let clock = SyncRevisionClock(defaults: .standard, deviceID: deviceID, deviceName: deviceName)
         defer { clock.persistCounter() }
@@ -631,7 +665,10 @@ final class SyncService: ObservableObject {
         let studyRecords = try decodeMap(.studyLog, StudyDayRecord.self)
         let aiRecords = try decodeMap(.aiExplanations, AIExplanation.self)
         let wrongBookRecords = try decodeMap(.wrongBook, WrongBookEntry.self)
+        // 当前 v2 记录 + 旧版 `note-fields` / `notes` 的只读迁移记录一起参与合并，兼容尚未升级的设备与历史文件夹。
         let noteFieldRecords = try decodeMap(.noteFields, JSONValue.self)
+            + LegacyNoteMigration.convertedFieldRecords(try decodeMap(.legacyNoteFields, JSONValue.self))
+            + LegacyNoteMigration.convertedWholeNoteRecords(try decodeMap(.legacyNotes, UserNote.self))
         let sentenceRecords = try decodeMap(.sentenceAnalyses, SentenceAnalysisRecord.self)
         let examRecordRecords = try decodeMap(.examRecords, ExamRecord.self)
         let studySessionRecords = try decodeMap(.studySessions, StudySession.self)
@@ -670,19 +707,22 @@ final class SyncService: ObservableObject {
             records: wrongBookRecords,
             clock: clock
         )
-        // 笔记域按字段独立做合并：标题、正文、墨迹、OCR 结果与基线都是独立原子字段，
-        // 并以字段的真实编辑时间优先裁决，避免离线旧标题覆盖远端较新的标题。
+        // 笔记域按字段独立做合并：标题、正文、墨迹、OCR 结果与基线都是独立原子字段。
+        // 离线旧编辑因为同步前分配的版本较低会自然落败，不依赖各设备墙钟。
         let localNoteFields = NoteSyncCodec.items(for: state.notes ?? [:])
+        let existingNoteFieldKnown = knownMeta.known(for: .noteFields)
+        let noteFieldKnown = existingNoteFieldKnown.isEmpty
+            ? LegacyNoteMigration.migratedNoteFieldKnown(for: state.notes ?? [:], knownMeta: knownMeta)
+            : existingNoteFieldKnown
         var noteFields = try SyncMergeEngine.mergeCollection(
             domain: .noteFields,
             localItems: localNoteFields.items,
-            known: knownMeta.known(for: .noteFields),
+            known: noteFieldKnown,
             records: noteFieldRecords,
             clock: clock,
-            editedAt: { key, _ in localNoteFields.editedAt[key] },
-            preferEditedAt: true
+            editedAt: { key, _ in localNoteFields.editedAt[key] }
         )
-        let noteReconciliation = NoteSyncCodec.notesAndReconciliation(from: noteFields.items)
+        let noteReconciliation = NoteSyncCodec.notesAndReconciliation(from: noteFields.items, now: now)
         var mergedNotes = noteReconciliation.notes
         if noteReconciliation.reconciled {
             // 远端 OCR 结果与当前获胜墨迹不匹配时，按清除后的笔记重新发布一次，
@@ -694,10 +734,9 @@ final class SyncService: ObservableObject {
                 known: noteFields.known,
                 records: noteFieldRecords,
                 clock: clock,
-                editedAt: { key, _ in reconciledLocalFields.editedAt[key] },
-                preferEditedAt: true
+                editedAt: { key, _ in reconciledLocalFields.editedAt[key] }
             )
-            mergedNotes = NoteSyncCodec.notes(from: noteFields.items)
+            mergedNotes = NoteSyncCodec.notes(from: noteFields.items, now: now)
         }
         NoteSyncCodec.attachFieldEditedAt(from: noteFields.known, to: &mergedNotes)
         let sentences = try SyncMergeEngine.mergeCollection(domain: .sentenceAnalyses, localItems: state.sentenceAnalyses ?? [:], known: knownMeta.known(for: .sentenceAnalyses), records: sentenceRecords, clock: clock)
@@ -839,6 +878,9 @@ final class SyncService: ObservableObject {
         newKnown.setKnown(examSessions.known, for: .examSessions)
         newKnown.setKnown(examSessionAnswers.known, for: .examSessionAnswers)
         newKnown.setKnown(meta.known, for: .meta)
+        // 旧格式已迁移/兼容读取，清理残留的 known 记录，避免 sync-known.json 永久保留旧同步域。
+        newKnown.collections.removeValue(forKey: SyncDomain.legacyNotes.rawValue)
+        newKnown.collections.removeValue(forKey: SyncDomain.legacyNoteFields.rawValue)
 
         let isFirstSync = knownMeta.isEmpty
         let outcome: String

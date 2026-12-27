@@ -310,12 +310,13 @@ enum NoteSyncCodec {
         return (items, editedAt)
     }
 
-    static func notes(from items: [String: JSONValue]) -> [String: UserNote] {
-        notesAndReconciliation(from: items).notes
+    static func notes(from items: [String: JSONValue], now: Date = Date()) -> [String: UserNote] {
+        notesAndReconciliation(from: items, now: now).notes
     }
 
     /// 组装笔记并校验墨迹与 OCR 结果的一致性；reconciled 表示有 OCR 被判定为过期并清除。
-    static func notesAndReconciliation(from items: [String: JSONValue]) -> (
+    /// `now` 由调用方传入，确保同一份输入在同一轮同步中得到确定的结果。
+    static func notesAndReconciliation(from items: [String: JSONValue], now: Date = Date()) -> (
         notes: [String: UserNote],
         reconciled: Bool
     ) {
@@ -327,7 +328,7 @@ enum NoteSyncCodec {
         var result: [String: UserNote] = [:]
         var reconciled = false
         for (noteKey, fields) in grouped {
-            guard let decoded = decode(fields) else { continue }
+            guard let decoded = decode(fields, now: now) else { continue }
             result[noteKey] = decoded.note
             if decoded.reconciled { reconciled = true }
         }
@@ -415,7 +416,7 @@ enum NoteSyncCodec {
         ])
     }
 
-    private static func decode(_ fields: [NoteSyncField: JSONValue]) -> (note: UserNote, reconciled: Bool)? {
+    private static func decode(_ fields: [NoteSyncField: JSONValue], now: Date) -> (note: UserNote, reconciled: Bool)? {
         guard fields[.content] != nil else { return nil }
         let content = string(fields[.content]) ?? ""
         let updatedAt = date(fields[.updatedAt]) ?? Date(timeIntervalSince1970: 0)
@@ -463,7 +464,7 @@ enum NoteSyncCodec {
             let actualHash = HandwritingOCRService.inkHash(for: note.inkData ?? Data())
             if !note.hasInk || note.handwritingOCRInkHash != actualHash {
                 note.clearHandwritingOCR()
-                note.markSyncFieldsEdited([.ocrResult, .ocrBaseline], at: Date())
+                note.markSyncFieldsEdited([.ocrResult, .ocrBaseline], at: now)
                 reconciled = true
             }
         }
@@ -540,6 +541,387 @@ enum NoteSyncCodec {
     }
 }
 
+// MARK: - Legacy note domain migration
+
+/// 旧版本曾发布的两种笔记格式：
+/// - `notes`：整条 `UserNote` 作为条目；
+/// - `note-fields`：第一版按字段拆分格式，墨迹与 OCR 仍是多个扁平字段。
+/// 当前版本只读它们并转换为 v2 字段条目，继续写回 `note-fields-v2`，避免升级设备静默忽略旧版本写入的更新。
+private enum LegacyNoteField: String, CaseIterable {
+    case content
+    case createdAt
+    case updatedAt
+    case inkData
+    case title
+    case tags
+    case isPinned
+    case paperStyle
+    case paperDensity
+    case handwritingPageCount
+    case handwritingPageHeight
+    case handwritingOCRText
+    case handwritingOCRIndexText
+    case handwritingOCRLines
+    case handwritingOCRInkHash
+    case handwritingOCRStrokeIDs
+    case handwritingOCRVersion
+    case handwritingOCRUpdatedAt
+    case handwritingOCRBaselineText
+    case handwritingOCRBaselineLines
+    case handwritingOCRBaselineStrokeIDs
+    case handwritingOCRBaselineVersion
+
+    var currentField: NoteSyncField {
+        switch self {
+        case .content: return .content
+        case .createdAt: return .createdAt
+        case .updatedAt: return .updatedAt
+        case .inkData, .handwritingPageCount, .handwritingPageHeight: return .ink
+        case .title: return .title
+        case .tags: return .tags
+        case .isPinned: return .isPinned
+        case .paperStyle: return .paperStyle
+        case .paperDensity: return .paperDensity
+        case .handwritingOCRText, .handwritingOCRIndexText, .handwritingOCRLines,
+             .handwritingOCRInkHash, .handwritingOCRStrokeIDs, .handwritingOCRVersion,
+             .handwritingOCRUpdatedAt:
+            return .ocrResult
+        case .handwritingOCRBaselineText, .handwritingOCRBaselineLines,
+             .handwritingOCRBaselineStrokeIDs, .handwritingOCRBaselineVersion:
+            return .ocrBaseline
+        }
+    }
+
+    /// 是否属于 v2 中的对象分组字段（墨迹 / OCR 结果 / OCR 基线）。
+    var isGrouped: Bool {
+        switch self {
+        case .inkData, .handwritingPageCount, .handwritingPageHeight,
+             .handwritingOCRText, .handwritingOCRIndexText, .handwritingOCRLines,
+             .handwritingOCRInkHash, .handwritingOCRStrokeIDs, .handwritingOCRVersion,
+             .handwritingOCRUpdatedAt, .handwritingOCRBaselineText, .handwritingOCRBaselineLines,
+             .handwritingOCRBaselineStrokeIDs, .handwritingOCRBaselineVersion:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// 分组字段在 v2 对象中的键名。
+    var groupedKey: String {
+        switch self {
+        case .inkData: return "data"
+        case .handwritingPageCount: return "pageCount"
+        case .handwritingPageHeight: return "pageHeight"
+        case .handwritingOCRText, .handwritingOCRBaselineText: return "text"
+        case .handwritingOCRIndexText: return "indexText"
+        case .handwritingOCRLines, .handwritingOCRBaselineLines: return "lines"
+        case .handwritingOCRInkHash: return "inkHash"
+        case .handwritingOCRStrokeIDs, .handwritingOCRBaselineStrokeIDs: return "strokeIDs"
+        case .handwritingOCRVersion, .handwritingOCRBaselineVersion: return "version"
+        case .handwritingOCRUpdatedAt: return "updatedAt"
+        default: return rawValue
+        }
+    }
+
+}
+
+enum LegacyNoteMigration {
+    private static let fieldSeparator = "\u{1F}"
+    private struct FieldPart {
+        let field: LegacyNoteField
+        let entry: SyncedEntry<JSONValue>
+    }
+
+    /// 把第一版 `note-fields` 的扁平字段记录转换为当前 v2 分组字段记录。
+    static func convertedFieldRecords(
+        _ records: [SyncRecord<SyncedMap<JSONValue>>]
+    ) -> [SyncRecord<SyncedMap<JSONValue>>] {
+        records.map { record in
+            guard let payload = record.payload else {
+                return SyncRecord(
+                    revision: record.revision,
+                    deviceName: record.deviceName,
+                    updatedAt: record.updatedAt,
+                    payload: nil
+                )
+            }
+            var grouped: [String: [NoteSyncField: [FieldPart]]] = [:]
+            for (key, entry) in payload.entries {
+                guard let parsed = splitLegacyKey(key) else { continue }
+                grouped[parsed.noteKey, default: [:]][parsed.field.currentField, default: []].append(
+                    FieldPart(field: parsed.field, entry: entry)
+                )
+            }
+            var converted: [String: SyncedEntry<JSONValue>] = [:]
+            for (noteKey, fields) in grouped {
+                for (field, parts) in fields {
+                    guard let latest = newest(parts) else { continue }
+                    let value: JSONValue?
+                    if parts.allSatisfy({ $0.entry.value == nil }) {
+                        value = nil
+                    } else if field == .content || field == .createdAt || field == .updatedAt
+                                || field == .title || field == .tags || field == .isPinned
+                                || field == .paperStyle || field == .paperDensity {
+                        value = latest.entry.value
+                    } else if field != .ink && parts.allSatisfy({ isJSONNull($0.entry.value) }) {
+                        // v2 对没有 OCR 结果的笔记写 `.null` 而不是全空对象，迁移时保持相同规范化结果。
+                        value = .null
+                    } else {
+                        var object: [String: JSONValue] = [:]
+                        for part in parts {
+                            object[part.field.groupedKey] = part.entry.value ?? .null
+                        }
+                        value = .object(object)
+                    }
+                    converted[NoteSyncCodec.fieldKey(noteKey: noteKey, field: field)] = SyncedEntry(
+                        value: value,
+                        revision: latest.entry.revision,
+                        deletedAt: value == nil ? (parts.compactMap(\.entry.deletedAt).max() ?? latest.entry.editedAt) : nil,
+                        editedAt: parts.compactMap(\.entry.editedAt).max() ?? latest.entry.editedAt
+                    )
+                }
+            }
+            return SyncRecord(
+                revision: record.revision,
+                deviceName: record.deviceName,
+                updatedAt: record.updatedAt,
+                payload: SyncedMap(entries: converted)
+            )
+        }
+    }
+
+    /// 把旧版整条笔记记录转换为当前 v2 字段条目，保留原条目版本与字段真实编辑时间。
+    static func convertedWholeNoteRecords(
+        _ records: [SyncRecord<SyncedMap<UserNote>>]
+    ) -> [SyncRecord<SyncedMap<JSONValue>>] {
+        records.map { record in
+            guard let payload = record.payload else {
+                return SyncRecord(
+                    revision: record.revision,
+                    deviceName: record.deviceName,
+                    updatedAt: record.updatedAt,
+                    payload: nil
+                )
+            }
+            var converted: [String: SyncedEntry<JSONValue>] = [:]
+            for (noteKey, entry) in payload.entries {
+                if let note = entry.value {
+                    let fields = NoteSyncCodec.items(for: [noteKey: note])
+                    for field in NoteSyncField.allCases {
+                        let key = NoteSyncCodec.fieldKey(noteKey: noteKey, field: field)
+                        converted[key] = SyncedEntry(
+                            value: fields.items[key],
+                            revision: entry.revision,
+                            editedAt: fields.editedAt[key] ?? entry.editedAt
+                        )
+                    }
+                } else {
+                    for field in NoteSyncField.allCases {
+                        let key = NoteSyncCodec.fieldKey(noteKey: noteKey, field: field)
+                        converted[key] = SyncedEntry(
+                            value: nil,
+                            revision: entry.revision,
+                            deletedAt: entry.deletedAt ?? entry.editedAt,
+                            editedAt: entry.editedAt
+                        )
+                    }
+                }
+            }
+            return SyncRecord(
+                revision: record.revision,
+                deviceName: record.deviceName,
+                updatedAt: record.updatedAt,
+                payload: SyncedMap(entries: converted)
+            )
+        }
+    }
+
+    /// 旧 known 的摘要对应旧格式（整条 `UserNote` 或扁平字段值），不能直接拿来和 v2 分组摘要比较。
+    /// 首次升级到 v2 时用它对照本机笔记生成基线：未改字段沿用旧版本；已改或已删字段用哨兵摘要触发本地新版本，
+    /// 版本号仍从旧 known 基线递增，避免旧域远端的同版本数据把本机离线修改或删除覆盖掉。
+    static let migratedChangedDigest = "nihonlist.legacy-note-changed"
+
+    static func migratedNoteFieldKnown(
+        for notes: [String: UserNote],
+        knownMeta: SyncKnownMeta
+    ) -> [String: KnownEntry] {
+        let wholeKnown = knownMeta.collections[SyncDomain.legacyNotes.rawValue] ?? [:]
+        let fieldKnown = knownMeta.collections[SyncDomain.legacyNoteFields.rawValue] ?? [:]
+        var fieldNoteKeys = Set<String>()
+        for key in fieldKnown.keys {
+            guard let parsed = splitLegacyKey(key) else { continue }
+            fieldNoteKeys.insert(parsed.noteKey)
+        }
+        let allKeys = Set(notes.keys).union(wholeKnown.keys).union(fieldNoteKeys)
+        let componentsByField = Dictionary(grouping: LegacyNoteField.allCases, by: \.currentField)
+        var result: [String: KnownEntry] = [:]
+
+        func legacyFlatKey(_ noteKey: String, _ field: LegacyNoteField) -> String {
+            noteKey + fieldSeparator + field.rawValue
+        }
+        func latest(_ entries: [KnownEntry]) -> KnownEntry? {
+            entries.max { lhs, rhs in
+                if lhs.revision != rhs.revision { return lhs.revision < rhs.revision }
+                let lhsTime = lhs.editedAt ?? lhs.deletedAt ?? .distantPast
+                let rhsTime = rhs.editedAt ?? rhs.deletedAt ?? .distantPast
+                return lhsTime < rhsTime
+            }
+        }
+
+        for noteKey in allKeys {
+            let note = notes[noteKey]
+            let v2 = note.map { NoteSyncCodec.items(for: [noteKey: $0]) }
+            let flatValues = v2.map { legacyFlatValues(from: $0.items, noteKey: noteKey) }
+            var handled = Set<NoteSyncField>()
+
+            for field in NoteSyncField.allCases {
+                guard let components = componentsByField[field], !components.isEmpty else { continue }
+                let knownParts = components.compactMap { component -> (LegacyNoteField, KnownEntry)? in
+                    guard let entry = fieldKnown[legacyFlatKey(noteKey, component)] else { return nil }
+                    return (component, entry)
+                }
+                guard let newestPart = latest(knownParts.map(\.1)) else { continue }
+                handled.insert(field)
+                let key = NoteSyncCodec.fieldKey(noteKey: noteKey, field: field)
+                let maxEdited = knownParts.compactMap(\.1.editedAt).max()
+                let allPartsKnown = knownParts.count == components.count
+                let allDeleted = allPartsKnown && knownParts.allSatisfy { $0.1.digest == nil }
+
+                if allDeleted {
+                    let deletedAt = knownParts.compactMap { $0.1.deletedAt ?? $0.1.editedAt }.max() ?? newestPart.editedAt
+                    result[key] = KnownEntry(
+                        digest: nil,
+                        revision: newestPart.revision,
+                        deletedAt: deletedAt,
+                        editedAt: maxEdited ?? newestPart.editedAt
+                    )
+                    continue
+                }
+                guard let v2, let flatValues else {
+                    // 本地笔记已不存在，旧 known 仍记着有效字段：按本机删除生成本地墓碑。
+                    result[key] = KnownEntry(
+                        digest: migratedChangedDigest,
+                        revision: newestPart.revision,
+                        editedAt: maxEdited ?? newestPart.editedAt
+                    )
+                    continue
+                }
+                if allPartsKnown, knownParts.allSatisfy({ $0.1.digest != nil }) {
+                    let unchanged = components.allSatisfy { component in
+                        let entry = fieldKnown[legacyFlatKey(noteKey, component)]
+                        let value = flatValues[component] ?? .null
+                        return entry?.digest == SyncDigest.hash(value)
+                    }
+                    result[key] = KnownEntry(
+                        digest: unchanged ? SyncDigest.hash(v2.items[key] ?? .null) : migratedChangedDigest,
+                        revision: newestPart.revision,
+                        editedAt: maxEdited ?? v2.editedAt[key]
+                    )
+                } else {
+                    result[key] = KnownEntry(
+                        digest: migratedChangedDigest,
+                        revision: newestPart.revision,
+                        editedAt: maxEdited ?? v2.editedAt[key]
+                    )
+                }
+            }
+
+            // 兼容更早的整条笔记格式；同一字段若已有较新的扁平字段 known，则以扁平字段为准。
+            guard let whole = wholeKnown[noteKey] else { continue }
+            let remaining = NoteSyncField.allCases.filter { !handled.contains($0) }
+            guard !remaining.isEmpty else { continue }
+            if whole.digest == nil {
+                let deletedAt = whole.deletedAt ?? whole.editedAt
+                for field in remaining {
+                    result[NoteSyncCodec.fieldKey(noteKey: noteKey, field: field)] = KnownEntry(
+                        digest: nil,
+                        revision: whole.revision,
+                        deletedAt: deletedAt,
+                        editedAt: whole.editedAt
+                    )
+                }
+                continue
+            }
+            guard let note, let v2 else {
+                for field in remaining {
+                    result[NoteSyncCodec.fieldKey(noteKey: noteKey, field: field)] = KnownEntry(
+                        digest: migratedChangedDigest,
+                        revision: whole.revision,
+                        editedAt: whole.editedAt
+                    )
+                }
+                continue
+            }
+            // 旧版整条笔记摘要不包含 v2 才加入的本地字段编辑时间。
+            var legacyNote = note
+            legacyNote.syncFieldEditedAt = nil
+            let unchanged = SyncDigest.hash(legacyNote) == whole.digest
+            for field in remaining {
+                let key = NoteSyncCodec.fieldKey(noteKey: noteKey, field: field)
+                if unchanged {
+                    result[key] = KnownEntry(
+                        digest: SyncDigest.hash(v2.items[key] ?? .null),
+                        revision: whole.revision,
+                        editedAt: whole.editedAt ?? v2.editedAt[key]
+                    )
+                } else {
+                    result[key] = KnownEntry(
+                        digest: migratedChangedDigest,
+                        revision: whole.revision,
+                        editedAt: whole.editedAt
+                    )
+                }
+            }
+        }
+        return result
+    }
+
+    private static func legacyFlatValues(
+        from items: [String: JSONValue],
+        noteKey: String
+    ) -> [LegacyNoteField: JSONValue] {
+        var values: [LegacyNoteField: JSONValue] = [:]
+        for field in LegacyNoteField.allCases {
+            let value = items[NoteSyncCodec.fieldKey(noteKey: noteKey, field: field.currentField)]
+            if field.isGrouped {
+                if case .object(let object)? = value {
+                    values[field] = object[field.groupedKey] ?? .null
+                } else {
+                    values[field] = .null
+                }
+            } else {
+                values[field] = value ?? .null
+            }
+        }
+        return values
+    }
+
+    private static func splitLegacyKey(_ key: String) -> (noteKey: String, field: LegacyNoteField)? {
+        guard let range = key.range(of: fieldSeparator, options: .backwards),
+              let field = LegacyNoteField(rawValue: String(key[range.upperBound...])) else {
+            return nil
+        }
+        return (String(key[..<range.lowerBound]), field)
+    }
+
+    private static func isJSONNull(_ value: JSONValue?) -> Bool {
+        guard let value else { return true }
+        if case .null = value { return true }
+        return false
+    }
+
+    private static func newest(_ parts: [FieldPart]) -> FieldPart? {
+        parts.max { lhs, rhs in
+            if lhs.entry.revision != rhs.entry.revision {
+                return lhs.entry.revision < rhs.entry.revision
+            }
+            let lhsTime = lhs.entry.editedAt ?? lhs.entry.deletedAt ?? .distantPast
+            let rhsTime = rhs.entry.editedAt ?? rhs.entry.deletedAt ?? .distantPast
+            return lhsTime < rhsTime
+        }
+    }
+}
+
 // MARK: - Domain files
 
 enum SyncDomain: String, CaseIterable {
@@ -551,6 +933,9 @@ enum SyncDomain: String, CaseIterable {
     case studyLog = "study-log"
     case aiExplanations = "ai-explanations"
     case wrongBook = "wrong-book"
+    // 只读兼容：旧版整条笔记与第一版按字段拆分格式，升级后仍读取并迁移到 v2。
+    case legacyNotes = "notes"
+    case legacyNoteFields = "note-fields"
     // 笔记按字段独立合并；升级原子墨迹/OCR 分组后使用新领域文件，避免读取上一版字段结构。
     case noteFields = "note-fields-v2"
     case sentenceAnalyses = "sentence-analyses"
@@ -970,19 +1355,14 @@ enum SyncMergeEngine {
     /// 远端设备离线超过该时长后重新同步，可能让已删除条目重新出现，因此取值足够长。
     static let tombstoneRetention: TimeInterval = 180 * 24 * 60 * 60
 
-    /// 同版本冲突裁决：先比较逻辑计数器；计数器相同则比较实际编辑时间；仍相同才用设备 ID 兜底。
+    /// 逻辑版本冲突裁决：先比较逻辑计数器；仅计数器相同再比较实际编辑时间，仍相同才用设备 ID 兜底。
+    /// 实际编辑时间只作为同版本的 tie-break，不参与跨版本裁决，避免单台设备系统时钟偏差长期压过逻辑版本。
     static func isNewer<Value: Codable & Equatable>(
         _ candidate: SyncedEntry<Value>,
-        than current: SyncedEntry<Value>,
-        preferEditedAt: Bool = false
+        than current: SyncedEntry<Value>
     ) -> Bool {
         let candidateTime = candidate.editedAt ?? candidate.deletedAt
         let currentTime = current.editedAt ?? current.deletedAt
-        // 笔记字段优先按实际编辑时间裁决：离线旧编辑即使晚同步拿到更高计数器，
-        // 也不能覆盖另一台设备已经发布的较新编辑。
-        if preferEditedAt, let candidateTime, let currentTime, candidateTime != currentTime {
-            return candidateTime > currentTime
-        }
         if candidate.revision.counter != current.revision.counter {
             return candidate.revision.counter > current.revision.counter
         }
@@ -992,33 +1372,37 @@ enum SyncMergeEngine {
         return current.revision < candidate.revision
     }
 
-    /// 集合域：读远端所有设备的文件，观察版本，记录本机改动，按条目 LWW 合并，生成自己的发布视图。
-    /// editedAt 用于给本机新编辑的条目附上实际编辑时间，在逻辑计数器碰撞时决定胜负。
+    /// 集合域：记录本机改动、观察远端版本，按条目 LWW 合并，生成自己的发布视图。
+    /// `editedAt` 用于给本机新编辑的条目附上实际编辑时间，在逻辑计数器碰撞时决定胜负。
+    ///
+    /// 本机改动必须在观察远端版本之前分配逻辑版本：离线期间基于旧版本产生的编辑不能因为同步时
+    /// 看到了更高远端计数器，就被抬成比远端更新的版本而反过来覆盖远端较新的编辑。
     static func mergeCollection<Value: Codable & Equatable>(
         domain: SyncDomain,
         localItems: [String: Value],
         known: [String: KnownEntry],
         records: [SyncRecord<SyncedMap<Value>>],
         clock: SyncRevisionClock,
-        editedAt: ((String, Value) -> Date?)? = nil,
-        preferEditedAt: Bool = false
+        editedAt: ((String, Value) -> Date?)? = nil
     ) throws -> CollectionMergeResult<Value> {
-        for record in records {
-            clock.observe(record.revision)
-            if let payload = record.payload {
-                for entry in payload.entries.values { clock.observe(entry.revision) }
-            }
-        }
-
         let now = Date()
         var known = known
+        // 离线编辑的版本只能从本域上次同步的 known 基线递增，不能使用共享 clock 的当前值：
+        // 同一轮同步中其它域可能已观察过远端的更高版本，借用它会抬高旧编辑并反超远端较新的修改。
+        var localCounter = known.values.map(\.revision.counter).max() ?? 0
+        func nextLocalRevision() throws -> SyncRevision {
+            let (next, overflow) = localCounter.addingReportingOverflow(1)
+            guard !overflow else { throw SyncFileError.corrupt("同步版本号异常。") }
+            localCounter = next
+            return SyncRevision(counter: next, deviceID: clock.deviceID)
+        }
         var localEdits = false
         for (key, value) in localItems {
             let digest = SyncDigest.hash(value)
             if known[key]?.digest != digest {
                 known[key] = KnownEntry(
                     digest: digest,
-                    revision: try clock.nextRevision(),
+                    revision: try nextLocalRevision(),
                     editedAt: editedAt?(key, value) ?? now
                 )
                 localEdits = true
@@ -1028,11 +1412,20 @@ enum SyncMergeEngine {
         for key in Array(known.keys) where known[key]?.digest != nil && localItems[key] == nil {
             known[key] = KnownEntry(
                 digest: nil,
-                revision: try clock.nextRevision(),
+                revision: try nextLocalRevision(),
                 deletedAt: now,
                 editedAt: now
             )
             localEdits = true
+        }
+
+        // 观察本域已知与远端版本仅用于后续发布信封取号，不再影响上面已分配的条目版本。
+        for entry in known.values { clock.observe(entry.revision) }
+        for record in records {
+            clock.observe(record.revision)
+            if let payload = record.payload {
+                for entry in payload.entries.values { clock.observe(entry.revision) }
+            }
         }
 
         var winners: [String: SyncedEntry<Value>] = [:]
@@ -1055,7 +1448,7 @@ enum SyncMergeEngine {
             for (key, entry) in payload.entries {
                 if entry.value == nil, let deletedAt = entry.deletedAt, deletedAt < tombstoneCutoff { continue }
                 if let current = winners[key],
-                   !isNewer(entry, than: current, preferEditedAt: preferEditedAt) { continue }
+                   !isNewer(entry, than: current) { continue }
                 winners[key] = entry
             }
         }
@@ -1113,19 +1506,21 @@ enum SyncMergeEngine {
         records: [SyncRecord<SyncedMap<JSONValue>>],
         clock: SyncRevisionClock
     ) throws -> PreferencesMergeResult {
-        for record in records {
-            clock.observe(record.revision)
-            if let payload = record.payload {
-                for entry in payload.entries.values { clock.observe(entry.revision) }
-            }
-        }
-
         let localFields = SyncSettingsCodec.settingsFields(local)
         let now = Date()
         var known = known
         var localEdits = false
         var winners: [String: SyncedEntry<JSONValue>] = [:]
         let tombstoneCutoff = now.addingTimeInterval(-Self.tombstoneRetention)
+
+        func observeRemoteRecords() {
+            for record in records {
+                clock.observe(record.revision)
+                if let payload = record.payload {
+                    for entry in payload.entries.values { clock.observe(entry.revision) }
+                }
+            }
+        }
 
         func mergeRemoteEntries(from record: SyncRecord<SyncedMap<JSONValue>>) {
             guard let payload = record.payload else { return }
@@ -1137,7 +1532,8 @@ enum SyncMergeEngine {
         }
 
         if known.isEmpty {
-            // 首次连接：先取云端已发布的配置字段
+            // 首次连接：先观察云端版本并取云端已发布的配置字段
+            observeRemoteRecords()
             for record in records {
                 mergeRemoteEntries(from: record)
             }
@@ -1147,23 +1543,32 @@ enum SyncMergeEngine {
                 localEdits = true
             }
         } else {
+            // 与集合域一致：本地修改只从本域 known 基线递增，避免被其它域观察到的远端高版本抬高。
+            var localCounter = known.values.map(\.revision.counter).max() ?? 0
+            func nextLocalRevision() throws -> SyncRevision {
+                let (next, overflow) = localCounter.addingReportingOverflow(1)
+                guard !overflow else { throw SyncFileError.corrupt("同步版本号异常。") }
+                localCounter = next
+                return SyncRevision(counter: next, deviceID: clock.deviceID)
+            }
             for (key, value) in localFields {
                 let digest = SyncDigest.hash(value)
                 if known[key]?.digest != digest {
-                    known[key] = KnownEntry(digest: digest, revision: try clock.nextRevision(), editedAt: now)
+                    known[key] = KnownEntry(digest: digest, revision: try nextLocalRevision(), editedAt: now)
                     localEdits = true
                 }
             }
-            let deleteTime = Date()
+            let deleteTime = now
             for key in Array(known.keys) where known[key]?.digest != nil && localFields[key] == nil {
                 known[key] = KnownEntry(
                     digest: nil,
-                    revision: try clock.nextRevision(),
+                    revision: try nextLocalRevision(),
                     deletedAt: deleteTime,
                     editedAt: deleteTime
                 )
                 localEdits = true
             }
+            observeRemoteRecords()
             for (key, entry) in known {
                 if entry.digest == nil {
                     if let deletedAt = entry.deletedAt, deletedAt < tombstoneCutoff { continue }
