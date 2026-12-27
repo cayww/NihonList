@@ -109,6 +109,81 @@ final class NoteEditingTests: XCTestCase {
     }
 
     @MainActor
+    func testHandwritingOCRResultPersistsAndClearsWhenInkChanges() throws {
+        let store = AppStore(initialLoadStarter: { _ in })
+        let key = "word:OCR"
+        let firstInk = Data([0x01, 0x02])
+        let firstHash = HandwritingOCRService.inkHash(for: firstInk)
+        store.setNote("笔记", inkData: firstInk, for: key, handwritingPageCount: 2)
+        let before = try XCTUnwrap(store.state.notes?[key])
+
+        let line = NoteHandwritingLine(
+            text: "にほんご",
+            page: 1,
+            x: 0.1,
+            y: 0.2,
+            width: 0.4,
+            height: 0.05,
+            confidence: 0.9
+        )
+        let result = HandwritingOCRResult(
+            text: "にほんご",
+            lines: [line],
+            inkHash: firstHash,
+            version: HandwritingOCRService.recognitionVersion,
+            recognizedAt: Date()
+        )
+        store.applyHandwritingOCRResult(result, for: key)
+
+        let recognized = try XCTUnwrap(store.state.notes?[key])
+        XCTAssertEqual(recognized.handwritingOCRText, "にほんご")
+        XCTAssertEqual(recognized.handwritingOCRLines, [line])
+        XCTAssertEqual(recognized.handwritingOCRInkHash, firstHash)
+        XCTAssertEqual(recognized.updatedAt, before.updatedAt)
+        XCTAssertTrue(recognized.hasSearchableHandwriting)
+
+        // 只改文字、不换墨迹时保留已识别结果。
+        store.setNote("补充文字", inkData: firstInk, for: key, handwritingPageCount: 2)
+        XCTAssertEqual(store.state.notes?[key]?.handwritingOCRText, "にほんご")
+
+        // 墨迹变化后旧识别结果必须失效，等待重新识别。
+        let secondInk = Data([0x03, 0x04])
+        store.setNote("补充文字", inkData: secondInk, for: key, handwritingPageCount: 2)
+        let updated = try XCTUnwrap(store.state.notes?[key])
+        XCTAssertNil(updated.handwritingOCRText)
+        XCTAssertNil(updated.handwritingOCRLines)
+        XCTAssertNil(updated.handwritingOCRInkHash)
+        XCTAssertNil(updated.handwritingOCRVersion)
+        XCTAssertNil(updated.handwritingOCRUpdatedAt)
+    }
+
+    @MainActor
+    func testHandwritingOCRRejectsStaleInkHash() throws {
+        let store = AppStore(initialLoadStarter: { _ in })
+        let key = "custom:ocr-stale"
+        let ink = Data([0x05])
+        store.setCustomNote(
+            key: key,
+            title: "标题",
+            content: "",
+            inkData: ink,
+            tags: [],
+            isPinned: false,
+            paperStyle: .blank,
+            handwritingPageCount: 1
+        )
+        let stale = HandwritingOCRResult(
+            text: "旧结果",
+            lines: [],
+            inkHash: "not-current",
+            version: HandwritingOCRService.recognitionVersion,
+            recognizedAt: Date()
+        )
+        store.applyHandwritingOCRResult(stale, for: key)
+        XCTAssertNil(store.state.notes?[key]?.handwritingOCRText)
+    }
+
+    @MainActor
     func testListFormattingMixedSelectionDoesNotDoublePrefix() {
         let textView = UITextView()
         textView.text = "- item\ntodo"

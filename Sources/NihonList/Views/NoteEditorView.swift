@@ -781,6 +781,7 @@ struct NoteEditorView: View {
                 handwritingPageCount: pageCount
             )
         }
+        HandwritingOCRService.shared.scheduleRecognition(for: noteKey, store: store)
     }
 
     private func exportMarkdown() {
@@ -1281,8 +1282,35 @@ struct NotesListView: View {
                     .foregroundColor(.secondary)
                     .lineLimit(2)
             }
+            if let handwritingPreview = handwritingMatchPreview(for: item) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Image(systemName: "pencil.tip")
+                        .font(.system(size: 11))
+                        .foregroundColor(.brandAccent)
+                    Text("手写命中：\(handwritingPreview)")
+                        .font(.system(size: 13))
+                        .foregroundColor(.secondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+            }
         }
         .padding(.vertical, 2)
+    }
+
+    /// 当前搜索词命中手写识别文本时，返回用于列表提示的简短 OCR 摘要。
+    private func handwritingMatchPreview(for item: NoteListItem) -> String? {
+        let tokens = SearchIndex.tokens(from: settledQuery)
+        guard !tokens.isEmpty,
+              let raw = item.note.handwritingOCRText,
+              !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return nil
+        }
+        let normalized = SearchTextNormalizer.normalize(raw)
+        guard tokens.allSatisfy({ normalized.contains($0) }) else { return nil }
+        let compact = raw.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        guard !compact.isEmpty else { return nil }
+        return compact.count > 80 ? String(compact.prefix(80)) + "…" : compact
     }
 
     /// 列表卡片里的标签胶囊：最多显示前三个，超出用 +N 收起，避免撑高行高。
@@ -1314,7 +1342,8 @@ struct NotesListView: View {
             let info = title(for: entry.key, note: entry.note)
             let inkTag = entry.note.hasInk ? "手写" : ""
             let tagText = entry.note.effectiveTags.map { "#\($0)" }.joined(separator: " ")
-            let text = SearchTextNormalizer.normalize("\(entry.note.content) \(inkTag) \(tagText) \(entry.key) \(info.title) \(info.subtitle) \(info.kind)")
+            let handwritingText = entry.note.handwritingOCRText ?? ""
+            let text = SearchTextNormalizer.normalize("\(entry.note.content) \(handwritingText) \(inkTag) \(tagText) \(entry.key) \(info.title) \(info.subtitle) \(info.kind)")
             return NoteListItem(
                 key: entry.key,
                 note: entry.note,

@@ -494,6 +494,27 @@ enum NotePaperDensity: String, Codable, CaseIterable, Identifiable, Hashable {
     var accessibilityTitle: String { "\(title)线距" }
 }
 
+/// 手写识别出的一行文字及其在整篇手写页面中的位置。
+/// `x/y/width/height` 为相对整篇手写文档宽高的归一化坐标，`page` 为 1 开始的页码。
+struct NoteHandwritingLine: Codable, Hashable, Sendable {
+    var text: String
+    var page: Int
+    var x: Double
+    var y: Double
+    var width: Double
+    var height: Double
+    var confidence: Float
+}
+
+/// 一次手写识别任务的完整结果；`inkHash` 对应被识别墨迹的 SHA256，用于丢弃过期结果。
+struct HandwritingOCRResult: Codable, Hashable, Sendable {
+    var text: String
+    var lines: [NoteHandwritingLine]
+    var inkHash: String
+    var version: Int
+    var recognizedAt: Date
+}
+
 /// 用户个人笔记（Markdown 文字 + 可选 Apple Pencil 手写墨迹）。
 /// 既挂在单词 / 语法 / 题目上，也支持 `custom:<UUID>` 的独立自定义笔记。
 struct UserNote: Codable, Hashable {
@@ -516,8 +537,32 @@ struct UserNote: Codable, Hashable {
     var paperDensity: NotePaperDensity? = nil
     /// 手写画布页数；nil 表示按笔迹范围自动推断。
     var handwritingPageCount: Int? = nil
+    /// 手写识别文本；nil 表示尚未识别，空字符串表示已识别但没有文字。
+    var handwritingOCRText: String? = nil
+    /// 手写逐行识别结果，供后续按页定位与高亮。
+    var handwritingOCRLines: [NoteHandwritingLine]? = nil
+    /// 上述识别结果对应的墨迹 SHA256。
+    var handwritingOCRInkHash: String? = nil
+    /// 识别模型 / 算法版本；升级后可据此重新识别。
+    var handwritingOCRVersion: Int? = nil
+    /// 最近一次手写识别完成时间。
+    var handwritingOCRUpdatedAt: Date? = nil
 
     var hasInk: Bool { !(inkData ?? Data()).isEmpty }
+
+    /// 清除与旧墨迹绑定的手写识别结果；墨迹变化后旧结果不能再用于搜索或定位。
+    mutating func clearHandwritingOCR() {
+        handwritingOCRText = nil
+        handwritingOCRLines = nil
+        handwritingOCRInkHash = nil
+        handwritingOCRVersion = nil
+        handwritingOCRUpdatedAt = nil
+    }
+
+    /// 是否有可用于搜索的手写识别文本。
+    var hasSearchableHandwriting: Bool {
+        !(handwritingOCRText ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     /// 统一读取标签：新数据直接读 `tags`；旧数据里若只有分组，就把原分组当作一个标签。
     var effectiveTags: [String] {

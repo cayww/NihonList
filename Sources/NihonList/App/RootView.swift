@@ -61,6 +61,7 @@ struct RootView: View {
                 SyncService.shared.handleForeground()
                 store.syncAppBadge()
                 store.beginStudySession()
+                HandwritingOCRService.shared.scheduleAllPending(store: store)
             case .background, .inactive:
                 store.endStudySession()
                 SyncService.shared.handleBackground()
@@ -89,6 +90,7 @@ struct RootView: View {
         SyncService.shared.handleForeground()
         store.syncAppBadge()
         store.beginStudySession()
+        HandwritingOCRService.shared.scheduleAllPending(store: store)
     }
 }
 

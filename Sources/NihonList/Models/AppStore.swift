@@ -571,13 +571,13 @@ final class AppStore: ObservableObject {
             return
         }
         let existing = map[key]
+        let existingInk = existing?.hasInk == true ? existing?.inkData : nil
         let targetPaperStyle = paperStyle ?? existing?.paperStyle ?? .blank
         let targetPaperDensity = paperDensity ?? existing?.paperDensity ?? .standard
         let targetPageCount: Int? = ink == nil
             ? nil
             : max(handwritingPageCount ?? existing?.handwritingPageCount ?? 1, 1)
         if let existing {
-            let existingInk = existing.hasInk ? existing.inkData : nil
             let existingPaperStyle = existing.paperStyle ?? .blank
             let existingPaperDensity = existing.paperDensity ?? .standard
             if existing.content == content,
@@ -596,6 +596,9 @@ final class AppStore: ObservableObject {
         updated.paperStyle = targetPaperStyle == .blank ? nil : targetPaperStyle
         updated.paperDensity = targetPaperDensity == .standard ? nil : targetPaperDensity
         updated.handwritingPageCount = targetPageCount
+        if existingInk != ink {
+            updated.clearHandwritingOCR()
+        }
         map[key] = updated
         state.notes = map.isEmpty ? nil : map
         scheduleSave()
@@ -625,11 +628,12 @@ final class AppStore: ObservableObject {
             scheduleSave()
             return
         }
+        let existing = map[key]
+        let existingInk = existing?.hasInk == true ? existing?.inkData : nil
         let targetPageCount: Int? = ink == nil
             ? nil
-            : max(handwritingPageCount ?? map[key]?.handwritingPageCount ?? 1, 1)
-        if let existing = map[key] {
-            let existingInk = existing.hasInk ? existing.inkData : nil
+            : max(handwritingPageCount ?? existing?.handwritingPageCount ?? 1, 1)
+        if let existing {
             let existingPinned = existing.isPinned ?? false
             let existingTags = existing.effectiveTags
             let existingPaperStyle = existing.paperStyle ?? .blank
@@ -647,7 +651,7 @@ final class AppStore: ObservableObject {
             }
         }
         let now = Date()
-        var updated = map[key] ?? UserNote(content: content, createdAt: now, updatedAt: now)
+        var updated = existing ?? UserNote(content: content, createdAt: now, updatedAt: now)
         updated.title = cleanTitle.isEmpty ? nil : cleanTitle
         updated.content = content
         updated.updatedAt = now
@@ -659,6 +663,9 @@ final class AppStore: ObservableObject {
         updated.paperStyle = paperStyle == .blank ? nil : paperStyle
         updated.paperDensity = paperDensity == .standard ? nil : paperDensity
         updated.handwritingPageCount = targetPageCount
+        if existingInk != ink {
+            updated.clearHandwritingOCR()
+        }
         map[key] = updated
         state.notes = map.isEmpty ? nil : map
         scheduleSave()
@@ -685,6 +692,32 @@ final class AppStore: ObservableObject {
     func allNotes() -> [(key: String, note: UserNote)] {
         (state.notes ?? [:]).map { ($0.key, $0.value) }
             .sorted { $0.note.updatedAt > $1.note.updatedAt }
+    }
+
+    /// 回写后台手写识别结果。只有当前墨迹哈希仍与识别时一致才写入，避免旧任务覆盖新笔迹。
+    /// 不改变笔记的 `updatedAt`，避免识别完成把笔记顶到列表最前面。
+    func applyHandwritingOCRResult(_ result: HandwritingOCRResult, for key: String) {
+        guard var map = state.notes,
+              var note = map[key],
+              let ink = note.inkData,
+              !ink.isEmpty,
+              HandwritingOCRService.inkHash(for: ink) == result.inkHash else {
+            return
+        }
+        if note.handwritingOCRInkHash == result.inkHash,
+           note.handwritingOCRVersion == result.version,
+           note.handwritingOCRText == result.text,
+           note.handwritingOCRLines == result.lines {
+            return
+        }
+        note.handwritingOCRText = result.text
+        note.handwritingOCRLines = result.lines
+        note.handwritingOCRInkHash = result.inkHash
+        note.handwritingOCRVersion = result.version
+        note.handwritingOCRUpdatedAt = result.recognizedAt
+        map[key] = note
+        state.notes = map
+        scheduleSave()
     }
 
     /// 清空笔记本（全部文字与手写笔记）。

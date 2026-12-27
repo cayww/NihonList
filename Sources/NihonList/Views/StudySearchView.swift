@@ -98,6 +98,10 @@ struct StudySearchView: View {
                 guard !settledQuery.isEmpty else { return }
                 scheduleSearch(settledQuery)
             }
+            .onChange(of: store.state.notes) { _, _ in
+                guard !settledQuery.isEmpty else { return }
+                scheduleSearch(settledQuery)
+            }
             .onDisappear {
                 searchTask?.cancel()
             }
@@ -441,6 +445,12 @@ struct StudySearchView: View {
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                 }
+                if hit.matchedHandwriting {
+                    Label("手写命中", systemImage: "pencil.tip")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(.brandAccent)
+                        .accessibilityLabel("手写命中")
+                }
                 snippetView(hit.snippet)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -560,6 +570,7 @@ struct StudyNoteHit: Identifiable {
     let title: String
     let subtitle: String
     let hasInk: Bool
+    let matchedHandwriting: Bool
     let snippet: AttributedString?
     var id: String { key }
 }
@@ -809,13 +820,19 @@ enum StudySearchEngine {
             }
             fields.append(info.kind)
             if entry.note.hasInk { fields.append("手写") }
+            let handwritingText = (entry.note.handwritingOCRText ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !handwritingText.isEmpty { fields.append(handwritingText) }
             guard MatchText.matches(fields, tokens: tokens) else { continue }
+            let matchedHandwriting = !handwritingText.isEmpty
+                && MatchText.matches([handwritingText], tokens: tokens)
             results.notes.append(StudyNoteHit(
                 key: entry.key,
                 kindLabel: "笔记 · \(info.kind)",
                 title: info.title.isEmpty ? "笔记" : info.title,
                 subtitle: info.subtitle,
                 hasInk: entry.note.hasInk,
+                matchedHandwriting: matchedHandwriting,
                 snippet: MatchText.snippet(fields: fields, tokens: tokens)
             ))
             if results.notes.count >= maxNoteHits { break }
