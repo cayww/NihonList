@@ -637,6 +637,8 @@ private enum ExamTextRegex {
     static let newlines: NSRegularExpression? = try? NSRegularExpression(pattern: "\n+")
     static let underlineOpen: NSRegularExpression? = try? NSRegularExpression(pattern: "<u(?:\\s[^>]*)?>", options: [.caseInsensitive])
     static let underlineClose: NSRegularExpression? = try? NSRegularExpression(pattern: "</u\\s*>", options: [.caseInsensitive])
+    static let markupTag: NSRegularExpression? = try? NSRegularExpression(pattern: "<[^>]+>")
+    static let blockBreak: NSRegularExpression? = try? NSRegularExpression(pattern: "<br\\s*/?>|</p\\s*>|</div\\s*>|</li\\s*>", options: [.caseInsensitive])
     static let numericEntity: NSRegularExpression? = try? NSRegularExpression(pattern: "&#(?:[xX]([0-9A-Fa-f]+)|([0-9]+));")
     /// `<ruby>` 里给不支持 ruby 的环境看的括号回退，不能留在正文里。
     static let rubyFallback: NSRegularExpression? = try? NSRegularExpression(pattern: "<rp(?:\\s[^>]*)?>.*?</rp>", options: [.caseInsensitive, .dotMatchesLineSeparators])
@@ -672,13 +674,34 @@ private enum ExamTextRegex {
 
 /// 把试卷里的简单 HTML 转成可读纯文本：保留段落换行、去掉标签与常见实体。
 func examPlainText(_ raw: String) -> String {
+    examCleanedText(raw, stripsMarkup: true)
+}
+
+/// 单行文本（题干、选项）：段落合并为空格。
+func examSingleLine(_ raw: String) -> String {
+    examSingleLineText(examPlainText(raw))
+}
+
+private func examSingleLineText(_ plainText: String) -> String {
+    var s = plainText
+    if let newlines = ExamTextRegex.newlines {
+        s = ExamTextRegex.replace(newlines, in: s, with: " ")
+    }
+    return s.trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+/// 实体解码与空白规整的统一入口。
+/// `stripsMarkup` 为 false 时输入已经由富文本解析器剥掉标签，跳过正则去标签，避免重复扫描。
+private func examCleanedText(_ raw: String, stripsMarkup: Bool) -> String {
     guard !raw.isEmpty else { return "" }
     var s = raw
-    if let rubyFallback = ExamTextRegex.rubyFallback {
-        s = ExamTextRegex.replace(rubyFallback, in: s, with: "")
-    }
-    for (regex, replacement) in ExamTextRegex.tagRules {
-        s = ExamTextRegex.replace(regex, in: s, with: replacement)
+    if stripsMarkup {
+        if let rubyFallback = ExamTextRegex.rubyFallback {
+            s = ExamTextRegex.replace(rubyFallback, in: s, with: "")
+        }
+        for (regex, replacement) in ExamTextRegex.tagRules {
+            s = ExamTextRegex.replace(regex, in: s, with: replacement)
+        }
     }
     let entities: [(String, String)] = [
         ("&nbsp;", " "), ("&emsp;", " "), ("&ensp;", " "), ("&#160;", " "),
@@ -721,40 +744,12 @@ func examPlainText(_ raw: String) -> String {
     return output.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
-/// 单行文本（题干、选项）：段落合并为空格。
-func examSingleLine(_ raw: String) -> String {
-    var s = examPlainText(raw)
-    if let newlines = ExamTextRegex.newlines {
-        s = ExamTextRegex.replace(newlines, in: s, with: " ")
-    }
-    return s.trimmingCharacters(in: .whitespacesAndNewlines)
-}
-
-/// 把试卷 HTML 转成带下划线的富文本：保留 `<u>…</u>` 的下划线样式（用来标出要选的词 / 填空位置），
-/// 其余标签剥离、实体解码与空白规整都复用 `examPlainText` 的规则。
+/// 下划线解析使用的内部标记：仅在解析过程中存在，不会进入最终正文。
 private enum ExamUnderlineMarker {
     static let open = "\u{E001}U\u{E001}"
     static let close = "\u{E001}/U\u{E001}"
-    /// 临时保护 `<u>` 内的填空空格，避免 `examPlainText` 把它压缩或裁掉。
+    /// 临时保护 `<u>` 内的填空空格，避免空白规整时被压缩或裁掉。
     static let space = "\u{E000}"
-
-    /// 只保护下划线内部的 `&nbsp;`，其余空白仍沿用纯文本清洗规则。
-    static func protectSpaces(in text: String) -> String {
-        var result = ""
-        var rest = text[...]
-        while let openRange = rest.range(of: open) {
-            result += rest[..<openRange.upperBound]
-            rest = rest[openRange.upperBound...]
-            guard let closeRange = rest.range(of: close) else { break }
-            result += rest[..<closeRange.lowerBound]
-                .replacingOccurrences(of: "&nbsp;", with: space)
-                .replacingOccurrences(of: "&#160;", with: space)
-                .replacingOccurrences(of: "\u{00A0}", with: space)
-            rest = rest[closeRange.lowerBound...]
-        }
-        result += rest
-        return result
-    }
 }
 
 private final class ExamAttributedTextBox: NSObject {
@@ -771,48 +766,134 @@ private enum ExamAttributedCache {
     }()
 }
 
+/// 试卷富文本解析器：按输入顺序扫描全部标签，维护下划线深度。
+/// 相比“先找开始标记、找不到再找闭合标记”，顺序扫描可以正确处理相邻的 `</u><u>`、空标签、
+/// 嵌套标签、孤立闭合标签和未闭合标签，且 HTML 实体与空白规整仍复用 `examCleanedText`。
+private enum ExamUnderlineParser {
+    /// 单次扫描原始 HTML，剥掉其他标签，只留下下划线标记、正文与换行。
+    static func markedText(from raw: String) -> String {
+        // 数据里若出现内部标记字符，先移除，避免被误当成控制标记。
+        var s = raw
+            .replacingOccurrences(of: "\u{E000}", with: "")
+            .replacingOccurrences(of: "\u{E001}", with: "")
+        if let rubyFallback = ExamTextRegex.rubyFallback {
+            s = ExamTextRegex.replace(rubyFallback, in: s, with: "")
+        }
+        guard let tagRegex = ExamTextRegex.markupTag else { return s }
+        let ns = s as NSString
+        let matches = tagRegex.matches(in: s, options: [], range: NSRange(location: 0, length: ns.length))
+        var output = ""
+        output.reserveCapacity(s.utf8.count)
+        var underlineDepth = 0
+        var cursor = s.startIndex
+
+        func appendText(_ range: Range<String.Index>) {
+            guard range.lowerBound < range.upperBound else { return }
+            var text = String(s[range])
+            if underlineDepth > 0 {
+                text = text
+                    .replacingOccurrences(of: "&nbsp;", with: ExamUnderlineMarker.space)
+                    .replacingOccurrences(of: "&#160;", with: ExamUnderlineMarker.space)
+                    .replacingOccurrences(of: "&#xA0;", with: ExamUnderlineMarker.space, options: .caseInsensitive)
+                    .replacingOccurrences(of: "\u{00A0}", with: ExamUnderlineMarker.space)
+            }
+            output += text
+        }
+
+        for match in matches {
+            guard let range = Range(match.range, in: s) else { continue }
+            if cursor < range.lowerBound {
+                appendText(cursor..<range.lowerBound)
+            }
+            let tag = String(s[range])
+            if isFullMatch(ExamTextRegex.underlineOpen, tag) {
+                if underlineDepth == 0 { output += ExamUnderlineMarker.open }
+                underlineDepth += 1
+            } else if isFullMatch(ExamTextRegex.underlineClose, tag) {
+                if underlineDepth > 0 {
+                    underlineDepth -= 1
+                    if underlineDepth == 0 { output += ExamUnderlineMarker.close }
+                }
+            } else if isFullMatch(ExamTextRegex.blockBreak, tag) {
+                output += "\n"
+            }
+            cursor = range.upperBound
+        }
+        if cursor < s.endIndex {
+            appendText(cursor..<s.endIndex)
+        }
+        if underlineDepth > 0 { output += ExamUnderlineMarker.close }
+        return output
+    }
+
+    /// 把带内部标记的规整文本转成富文本：相邻同状态片段合并成一个 run，下划线连续不中断。
+    static func attributed(from text: String) -> AttributedString {
+        var result = AttributedString()
+        var buffer = ""
+        var bufferUnderlined = false
+        var depth = 0
+
+        func flush() {
+            guard !buffer.isEmpty else { return }
+            var attr = AttributedString(buffer)
+            if bufferUnderlined { attr.underlineStyle = .single }
+            result.append(attr)
+            buffer.removeAll(keepingCapacity: true)
+        }
+
+        func appendChunk(_ chunk: String) {
+            let underlined = depth > 0
+            if underlined != bufferUnderlined {
+                flush()
+                bufferUnderlined = underlined
+            }
+            buffer += chunk
+        }
+
+        var index = text.startIndex
+        while index < text.endIndex {
+            if text[index...].hasPrefix(ExamUnderlineMarker.open) {
+                depth += 1
+                index = text.index(index, offsetBy: ExamUnderlineMarker.open.count)
+            } else if text[index...].hasPrefix(ExamUnderlineMarker.close) {
+                depth = max(0, depth - 1)
+                index = text.index(index, offsetBy: ExamUnderlineMarker.close.count)
+            } else {
+                let nextOpen = text[index...].range(of: ExamUnderlineMarker.open)?.lowerBound ?? text.endIndex
+                let nextClose = text[index...].range(of: ExamUnderlineMarker.close)?.lowerBound ?? text.endIndex
+                let end = min(nextOpen, nextClose)
+                if end > index {
+                    let chunk = String(text[index..<end])
+                        .replacingOccurrences(of: ExamUnderlineMarker.space, with: " ")
+                    if !chunk.isEmpty { appendChunk(chunk) }
+                }
+                if end == text.endIndex { break }
+                index = end
+            }
+        }
+        flush()
+        return result
+    }
+
+    private static func isFullMatch(_ regex: NSRegularExpression?, _ text: String) -> Bool {
+        guard let regex else { return false }
+        let ns = text as NSString
+        let range = NSRange(location: 0, length: ns.length)
+        guard let match = regex.firstMatch(in: text, options: [], range: range) else { return false }
+        return match.range == range
+    }
+}
+
 func examAttributedText(_ raw: String, singleLine: Bool = false) -> AttributedString {
     guard !raw.isEmpty else { return AttributedString("") }
     let cacheKey = ((singleLine ? "1:" : "0:") + raw) as NSString
     if let cached = ExamAttributedCache.shared.object(forKey: cacheKey) {
         return cached.value
     }
-    var s = raw
-    if let open = ExamTextRegex.underlineOpen {
-        s = ExamTextRegex.replace(open, in: s, with: ExamUnderlineMarker.open)
-    }
-    if let close = ExamTextRegex.underlineClose {
-        s = ExamTextRegex.replace(close, in: s, with: ExamUnderlineMarker.close)
-    }
-    var result = AttributedString()
-    let protected = ExamUnderlineMarker.protectSpaces(in: s)
-    let plain = singleLine ? examSingleLine(protected) : examPlainText(protected)
-    var underlined = false
-    let scanner = plain
-    var index = scanner.startIndex
-    while index < scanner.endIndex {
-        if scanner[index...].hasPrefix(ExamUnderlineMarker.open) {
-            underlined = true
-            index = scanner.index(index, offsetBy: ExamUnderlineMarker.open.count)
-        } else if scanner[index...].hasPrefix(ExamUnderlineMarker.close) {
-            underlined = false
-            index = scanner.index(index, offsetBy: ExamUnderlineMarker.close.count)
-        } else {
-            // 相邻的 </u><u> 会让闭合标记比下一个开始标记更早出现；必须取两者位置靠前的那个，
-            // 否则闭合标记会被当成正文一起输出成 □/U□。
-            let nextOpen = scanner[index...].range(of: ExamUnderlineMarker.open)?.lowerBound ?? scanner.endIndex
-            let nextClose = scanner[index...].range(of: ExamUnderlineMarker.close)?.lowerBound ?? scanner.endIndex
-            let end = min(nextOpen, nextClose)
-            let chunk = String(scanner[index..<end])
-                .replacingOccurrences(of: ExamUnderlineMarker.space, with: " ")
-            if !chunk.isEmpty {
-                var attr = AttributedString(chunk)
-                if underlined { attr.underlineStyle = .single }
-                result.append(attr)
-            }
-            index = end
-        }
-    }
+    let marked = ExamUnderlineParser.markedText(from: raw)
+    let cleaned = examCleanedText(marked, stripsMarkup: false)
+    let plain = singleLine ? examSingleLineText(cleaned) : cleaned
+    let result = ExamUnderlineParser.attributed(from: plain)
     ExamAttributedCache.shared.setObject(ExamAttributedTextBox(result), forKey: cacheKey)
     return result
 }
