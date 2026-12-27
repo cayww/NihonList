@@ -102,6 +102,12 @@ struct ExamDetailView: View {
         isActive && isExam && reviewRecord == nil && !examStarted && sessionStore.session(for: examID) != nil
     }
 
+    /// 按当前试卷的题目 ID 统计未答数量，避免用「总题数 - 答案字典数量」被历史残留答案干扰。
+    private var examUnansweredCount: Int {
+        guard let paper = loader.paper else { return 0 }
+        return paper.orderedQuestions.filter { examAnswers[$0.id] == nil }.count
+    }
+
     private var examDurationSeconds: TimeInterval {
         ExamStore.durationSeconds(tag: exam.tag)
     }
@@ -206,10 +212,13 @@ struct ExamDetailView: View {
             } else if examStarted {
                 ExamCountdownView(
                     initialRemaining: examInitialRemaining,
-                    unanswered: max(0, (loader.paper?.totalQuestions ?? 0) - examAnswers.count),
+                    unanswered: examUnansweredCount,
                     onExpire: { finishExam(remaining: 0) },
                     onSubmit: { remaining in finishExam(remaining: remaining) },
                     onRestart: { restartExamFromScratch() },
+                    onReviewUnanswered: {
+                        DispatchQueue.main.async { showQuestionMap = true }
+                    },
                     isPaused: audioPauseBinding,
                     timer: examTimer
                 )
@@ -2538,24 +2547,25 @@ private struct ExamCountdownView: View {
     let onExpire: () -> Void
     let onSubmit: (Int) -> Void
     let onRestart: () -> Void
+    let onReviewUnanswered: () -> Void
     @Binding var isPaused: Bool
     let timer: ExamTimerReference
     @State private var remaining: Int
     @State private var showSubmitConfirm = false
     @State private var showRestartConfirm = false
 
-    init(initialRemaining: Int, unanswered: Int, onExpire: @escaping () -> Void, onSubmit: @escaping (Int) -> Void, onRestart: @escaping () -> Void, isPaused: Binding<Bool>, timer: ExamTimerReference) {
+    init(initialRemaining: Int, unanswered: Int, onExpire: @escaping () -> Void, onSubmit: @escaping (Int) -> Void, onRestart: @escaping () -> Void, onReviewUnanswered: @escaping () -> Void, isPaused: Binding<Bool>, timer: ExamTimerReference) {
         self.unanswered = unanswered
         self.onExpire = onExpire
         self.onSubmit = onSubmit
         self.onRestart = onRestart
+        self.onReviewUnanswered = onReviewUnanswered
         self._isPaused = isPaused
         self.timer = timer
         self._remaining = State(initialValue: initialRemaining)
     }
 
     private var expired: Bool { remaining <= 0 }
-    private var canSubmit: Bool { unanswered == 0 }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -2576,14 +2586,13 @@ private struct ExamCountdownView: View {
                 } label: {
                     Text("交卷")
                         .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(canSubmit ? Color.brandAccent : .secondary)
+                        .foregroundColor(Color.brandAccent)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
-                        .background(Capsule(style: .continuous).fill(canSubmit ? Color.brandAccent.opacity(0.12) : Color.softFill))
+                        .background(Capsule(style: .continuous).fill(Color.brandAccent.opacity(0.12)))
                 }
                 .buttonStyle(.plain)
-                .disabled(!canSubmit)
-                .accessibilityHint(Text(canSubmit ? "确认后进入评卷模式" : "还有 \(unanswered) 题未作答"))
+                .accessibilityHint(Text(unanswered == 0 ? "确认后进入评卷模式" : "还有 \(unanswered) 题未作答，仍可交卷"))
                 Button {
                     isPaused.toggle()
                 } label: {
@@ -2612,10 +2621,17 @@ private struct ExamCountdownView: View {
         .padding(.vertical, 12)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.card))
         .alert("交卷", isPresented: $showSubmitConfirm) {
-            Button("交卷", role: .destructive) { onSubmit(remaining) }
-            Button("取消", role: .cancel) {}
+            Button(unanswered == 0 ? "交卷" : "仍然交卷", role: .destructive) { onSubmit(remaining) }
+            if unanswered > 0 {
+                Button("查看未答题") { onReviewUnanswered() }
+            }
+            Button(unanswered == 0 ? "取消" : "继续作答", role: .cancel) {}
         } message: {
-            Text("交卷后将停表并进入评卷模式，可查看全部题目的答案与解析。")
+            if unanswered > 0 {
+                Text("还有 \(unanswered) 题未作答。交卷后将停表并进入评卷模式，可查看全部题目的答案与解析。")
+            } else {
+                Text("交卷后将停表并进入评卷模式，可查看全部题目的答案与解析。")
+            }
         }
         .alert("重新开始考试", isPresented: $showRestartConfirm) {
             Button("重新开始", role: .destructive) { onRestart() }
