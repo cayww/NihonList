@@ -6,6 +6,7 @@ struct SettingsView: View {
     @EnvironmentObject var store: AppStore
     @Environment(\.dismiss) private var dismiss
     @AppStorage(MotionDefaults.animationsEnabledKey) private var animationsEnabled = true
+    @AppStorage(HapticDefaults.feedbackEnabledKey) private var hapticFeedbackEnabled = true
 
     private var enabledDictionaryCount: Int {
         store.settings.dictionaries.filter { $0.enabled }.count
@@ -45,6 +46,10 @@ struct SettingsView: View {
                     Toggle("界面动画", isOn: $animationsEnabled)
                         .onChange(of: animationsEnabled) { _, _ in
                             ToolHaptic.tap()
+                        }
+                    Toggle("震动反馈", isOn: $hapticFeedbackEnabled)
+                        .onChange(of: hapticFeedbackEnabled) { _, enabled in
+                            if enabled { ToolHaptic.tap() }
                         }
                 } header: {
                     Text("显示")

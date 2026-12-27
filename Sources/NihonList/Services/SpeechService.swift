@@ -217,8 +217,19 @@ func pronounce(_ word: VocabWord, rate: Double) {
     SpeechService.shared.speak(word: word, rate: rate)
 }
 
+enum HapticDefaults {
+    /// 设置 → 显示 →「震动反馈」；默认开启。
+    static let feedbackEnabledKey = "hapticFeedbackEnabled"
+}
+
 enum ToolHaptic {
+    /// 读取「震动反馈」开关；未设置时默认开启。
+    static var isEnabled: Bool {
+        UserDefaults.standard.object(forKey: HapticDefaults.feedbackEnabledKey) as? Bool ?? true
+    }
+
     static func tap() {
+        guard isEnabled else { return }
         #if canImport(UIKit)
         let generator = UIImpactFeedbackGenerator(style: .light)
         generator.impactOccurred()
@@ -226,6 +237,7 @@ enum ToolHaptic {
     }
 
     static func success() {
+        guard isEnabled else { return }
         #if canImport(UIKit)
         let generator = UINotificationFeedbackGenerator()
         generator.notificationOccurred(.success)
@@ -233,6 +245,7 @@ enum ToolHaptic {
     }
 
     static func warning() {
+        guard isEnabled else { return }
         #if canImport(UIKit)
         let generator = UINotificationFeedbackGenerator()
         generator.notificationOccurred(.warning)
