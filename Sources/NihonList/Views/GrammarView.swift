@@ -237,6 +237,8 @@ struct GrammarLibraryView: View {
                 .listStyle(.insetGrouped)
                 .scrollDismissesKeyboard(.interactively)
             }
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(AppBackground())
             .navigationTitle(masteredOnly ? "已掌握语法" : "全部语法")
             .navigationBarTitleDisplayMode(.inline)
@@ -245,7 +247,7 @@ struct GrammarLibraryView: View {
                     Button("完成") { dismiss() }
                 }
             }
-            .sheet(item: $detailPoint) { point in
+            .adaptiveFullScreen(item: $detailPoint) { point in
                 NavigationStack {
                     GrammarDetailView(point: point)
                         .toolbar {

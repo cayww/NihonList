@@ -78,11 +78,11 @@ struct StudyView: View {
         }
         .background(AppBackground())
         .sheet(isPresented: $showPlan) { PlanSheet() }
-        .sheet(isPresented: $showSearch) { SearchView() }
-        .sheet(isPresented: $showStats) { StatsView(initialScope: .words) }
-        .sheet(isPresented: $showQuiz) { QuizView() }
-        .sheet(isPresented: $showWordbook) { WordbookView() }
-        .sheet(isPresented: $showNotes) { NotesListView(scope: .word) }
+        .adaptiveFullScreen(isPresented: $showSearch) { SearchView() }
+        .adaptiveFullScreen(isPresented: $showStats) { StatsView(initialScope: .words) }
+        .adaptiveFullScreen(isPresented: $showQuiz) { QuizView() }
+        .adaptiveFullScreen(isPresented: $showWordbook) { WordbookView() }
+        .adaptiveFullScreen(isPresented: $showNotes) { NotesListView(scope: .word) }
         .sheet(isPresented: $showPlanCenter) {
             PlanCenterView(subject: .words)
         }
@@ -97,14 +97,14 @@ struct StudyView: View {
             }
             .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: $showDictation) {
+        .adaptiveFullScreen(isPresented: $showDictation) {
             DictationView(words: baseWords, title: task?.displayName ?? "")
         }
-        .sheet(isPresented: $showSpelling) {
+        .adaptiveFullScreen(isPresented: $showSpelling) {
             SpellingView()
         }
-        .sheet(item: $detailWord) { w in DictionarySheet(word: w, listIndex: task?.listIndex) }
-        .sheet(item: $knownTarget) { t in KnownListView(listIndex: t.id) }
+        .adaptiveFullScreen(item: $detailWord) { w in DictionarySheet(word: w, listIndex: task?.listIndex) }
+        .adaptiveFullScreen(item: $knownTarget) { t in KnownListView(listIndex: t.id) }
         .confirmationDialog(
             "词单操作",
             isPresented: $showListMenu,

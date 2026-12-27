@@ -154,26 +154,26 @@ struct GrammarPlanStudyView: View {
             }
         }
         .background(AppBackground())
-        .sheet(item: $libraryTarget) { target in
+        .adaptiveFullScreen(item: $libraryTarget) { target in
             GrammarLibraryView(startSearch: target.startSearch, masteredOnly: target.masteredOnly)
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showPlan) {
             GrammarPlanSheet()
         }
-        .sheet(isPresented: $showQuiz) {
+        .adaptiveFullScreen(isPresented: $showQuiz) {
             GrammarQuizView()
         }
-        .sheet(isPresented: $showSpelling) {
+        .adaptiveFullScreen(isPresented: $showSpelling) {
             GrammarSpellingView()
         }
-        .sheet(isPresented: $showStats) {
+        .adaptiveFullScreen(isPresented: $showStats) {
             StatsView(initialScope: .grammar)
         }
-        .sheet(isPresented: $showGrammarBook) {
+        .adaptiveFullScreen(isPresented: $showGrammarBook) {
             GrammarBookView()
         }
-        .sheet(isPresented: $showNotes) {
+        .adaptiveFullScreen(isPresented: $showNotes) {
             NotesListView(scope: .grammar)
         }
         .sheet(isPresented: $showPlanCenter) {
@@ -190,7 +190,7 @@ struct GrammarPlanStudyView: View {
             }
             .presentationDragIndicator(.visible)
         }
-        .sheet(item: $detailPoint) { point in
+        .adaptiveFullScreen(item: $detailPoint) { point in
             NavigationStack {
                 GrammarDetailView(point: point)
                     .toolbar {

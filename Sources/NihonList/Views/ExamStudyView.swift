@@ -56,7 +56,7 @@ struct ExamStudyView: View {
             }
         }
         .background(AppBackground())
-        .sheet(item: $sheetItem) { sheet in
+        .adaptiveFullScreen(item: $sheetItem) { sheet in
             sheetContent(for: sheet)
         }
     }

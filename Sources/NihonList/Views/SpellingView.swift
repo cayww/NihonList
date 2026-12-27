@@ -98,7 +98,7 @@ struct SpellingView: View {
             } message: {
                 Text(emptyHint)
             }
-            .sheet(item: $detailWord) { word in
+            .adaptiveFullScreen(item: $detailWord) { word in
                 DictionarySheet(word: word)
             }
         }

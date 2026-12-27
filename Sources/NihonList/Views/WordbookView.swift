@@ -130,7 +130,7 @@ struct WordbookView: View {
             .onChange(of: sort) { _, _ in rebuild() }
             .onDebouncedSearch(query) { value in settledQuery = value }
             .sheet(item: $editing) { word in MeaningEditor(word: word) }
-            .sheet(item: $detailWord) { word in DictionarySheet(word: word) }
+            .adaptiveFullScreen(item: $detailWord) { word in DictionarySheet(word: word) }
         }
         .presentationDragIndicator(.visible)
     }

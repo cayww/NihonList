@@ -98,6 +98,8 @@ struct ExamRecordsView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(AppBackground())
             .navigationTitle("真题成绩")
             .navigationBarTitleDisplayMode(.inline)
@@ -116,7 +118,7 @@ struct ExamRecordsView: View {
                     Button("完成") { dismiss() }
                 }
             }
-            .sheet(isPresented: $showHistory) {
+            .adaptiveFullScreen(isPresented: $showHistory) {
                 ExamHistoryView()
             }
             .alert("清空考试记录", isPresented: $showClearConfirm) {
@@ -212,6 +214,7 @@ private struct ExamHistoryView: View {
                     .scrollContentBackground(.hidden)
                 }
             }
+            .frame(maxWidth: 760)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(AppBackground())
             .navigationTitle("考试记录")

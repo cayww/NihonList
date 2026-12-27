@@ -95,7 +95,7 @@ struct StudySearchView: View {
             .onDisappear {
                 searchTask?.cancel()
             }
-            .sheet(item: $target) { item in
+            .adaptiveFullScreen(item: $target) { item in
                 destination(for: item)
             }
         }

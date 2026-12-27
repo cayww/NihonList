@@ -87,7 +87,7 @@ struct StudyToolsView: View {
                     Button("完成") { dismiss() }
                 }
             }
-            .sheet(item: $tool) { item in
+            .adaptiveFullScreen(item: $tool) { item in
                 switch item {
                 case .search: StudySearchView()
                 case .wordbook: WordbookView()

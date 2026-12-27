@@ -55,6 +55,8 @@ struct DictionarySheet: View {
                 onlineDictionariesSection
             }
             .listStyle(.insetGrouped)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(AppBackground())
             .navigationTitle("词典查询")
             .navigationBarTitleDisplayMode(.inline)

@@ -88,6 +88,9 @@ struct GrammarQuizView: View {
                     questionView
                 }
             }
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(AppBackground())
             .navigationTitle("强化测试")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -97,7 +100,7 @@ struct GrammarQuizView: View {
             }
         }
         .presentationDragIndicator(.visible)
-        .sheet(item: $detailPoint) { point in
+        .adaptiveFullScreen(item: $detailPoint) { point in
             NavigationStack {
                 GrammarDetailView(point: point)
                     .toolbar {

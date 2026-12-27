@@ -137,7 +137,7 @@ struct SentenceAnalysisView: View {
                 }
             }
         }
-        .sheet(isPresented: $showHistory) {
+        .adaptiveFullScreen(isPresented: $showHistory) {
             SentenceHistoryView()
         }
         .presentationDragIndicator(.visible)
@@ -202,6 +202,8 @@ struct SentenceHistoryView: View {
     var body: some View {
         NavigationStack {
             content
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(AppBackground())
                 .navigationTitle("句法解析历史")
                 .navigationBarTitleDisplayMode(.inline)

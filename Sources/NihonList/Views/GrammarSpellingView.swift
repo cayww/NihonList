@@ -121,7 +121,7 @@ struct GrammarSpellingView: View {
             } message: {
                 Text(emptyHint)
             }
-            .sheet(item: $detailPoint) { point in
+            .adaptiveFullScreen(item: $detailPoint) { point in
                 NavigationStack {
                     GrammarDetailView(point: point)
                         .toolbar {

@@ -55,7 +55,7 @@ struct PlanCenterView: View {
             } message: { item in
                 Text("今天的打卡记录会保留。「\(item.title)」要从明天开始，还是今天就开始学？")
             }
-            .sheet(isPresented: $showNewPlan) {
+            .adaptiveFullScreen(isPresented: $showNewPlan) {
                 NewPlanFlowView(subject: subject, showsCancel: true) {
                     showNewPlan = false
                     dismiss()

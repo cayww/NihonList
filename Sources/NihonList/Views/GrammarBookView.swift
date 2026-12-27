@@ -124,7 +124,7 @@ struct GrammarBookView: View {
             .onChange(of: settledQuery) { _, _ in rebuild() }
             .onChange(of: sort) { _, _ in rebuild() }
             .onDebouncedSearch(query) { value in settledQuery = value }
-            .sheet(item: $detailPoint) { point in
+            .adaptiveFullScreen(item: $detailPoint) { point in
                 NavigationStack {
                     GrammarDetailView(point: point)
                         .toolbar {
