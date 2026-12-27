@@ -178,7 +178,7 @@ final class SyncCoreTests: XCTestCase {
         let clock = SyncRevisionClock(defaults: defaults, deviceID: localID, deviceName: "Local")
 
         let result = try SyncMergeEngine.mergeCollection(
-            domain: .notes,
+            domain: .noteFields,
             localItems: ["k": localValue],
             known: known,
             records: [record],
@@ -367,6 +367,122 @@ final class SyncCoreTests: XCTestCase {
         )
         XCTAssertEqual(second.settings.vocabLibraryRaw, "extended")
         XCTAssertFalse(second.localEdits)
+    }
+
+    func testNoteFieldsPreserveRemoteTitleWhenLocalEditsOnlyBody() throws {
+        let localID = UUID()
+        let remoteID = UUID()
+        let oldTime = Date(timeIntervalSince1970: 1_000)
+        let editTime = Date(timeIntervalSince1970: 2_000)
+        let remoteTime = Date(timeIntervalSince1970: 2_100)
+
+        var oldNote = UserNote(content: "旧正文", createdAt: oldTime, updatedAt: oldTime)
+        oldNote.title = "旧标题"
+        var localNote = oldNote
+        localNote.content = "本地新正文"
+        localNote.updatedAt = editTime
+        var remoteNote = oldNote
+        remoteNote.title = "远端新标题"
+        remoteNote.updatedAt = remoteTime
+
+        let oldFields = NoteSyncCodec.items(for: ["custom:1": oldNote])
+        let localFields = NoteSyncCodec.items(for: ["custom:1": localNote])
+        let remoteFields = NoteSyncCodec.items(for: ["custom:1": remoteNote])
+        let oldRevision = SyncRevision(counter: 1, deviceID: localID)
+        let known = Dictionary(uniqueKeysWithValues: oldFields.items.map { key, value in
+            (key, KnownEntry(digest: SyncDigest.hash(value), revision: oldRevision, editedAt: oldFields.editedAt[key]))
+        })
+
+        let remoteRevision = SyncRevision(counter: 5, deviceID: remoteID)
+        var map = SyncedMap<JSONValue>()
+        for (key, value) in remoteFields.items {
+            map.entries[key] = SyncedEntry(value: value, revision: remoteRevision, editedAt: remoteFields.editedAt[key])
+        }
+        let record = SyncRecord(revision: remoteRevision, deviceName: "Remote", payload: map)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "SyncCoreTests-\(UUID().uuidString)"))
+        let clock = SyncRevisionClock(defaults: defaults, deviceID: localID, deviceName: "Local")
+
+        let result = try SyncMergeEngine.mergeCollection(
+            domain: .noteFields,
+            localItems: localFields.items,
+            known: known,
+            records: [record],
+            clock: clock,
+            editedAt: { key, _ in localFields.editedAt[key] }
+        )
+        let merged = NoteSyncCodec.notes(from: result.items)
+
+        XCTAssertTrue(result.localEdits)
+        XCTAssertEqual(merged["custom:1"]?.title, "远端新标题")
+        XCTAssertEqual(merged["custom:1"]?.content, "本地新正文")
+    }
+
+    func testNoteFieldConflictSameCounterUsesEditTimeInsteadOfDeviceID() throws {
+        let sortedIDs = [UUID(), UUID()].sorted { $0.uuidString < $1.uuidString }
+        // 本地设备 ID 字典序更大：如果仍按 UUID 兜底，本地旧标题会错误胜出。
+        let localID = sortedIDs[1]
+        let remoteID = sortedIDs[0]
+        let oldTime = Date(timeIntervalSince1970: 1_000)
+        let newerTime = Date(timeIntervalSince1970: 2_000)
+
+        var localNote = UserNote(content: "正文", createdAt: oldTime, updatedAt: newerTime)
+        localNote.title = "旧标题"
+        var remoteNote = localNote
+        remoteNote.title = "新标题"
+        remoteNote.updatedAt = newerTime.addingTimeInterval(60)
+
+        let localFields = NoteSyncCodec.items(for: ["custom:1": localNote])
+        let remoteFields = NoteSyncCodec.items(for: ["custom:1": remoteNote])
+        let sharedRevision = SyncRevision(counter: 1, deviceID: localID)
+        let known = Dictionary(uniqueKeysWithValues: localFields.items.map { key, value in
+            (key, KnownEntry(digest: SyncDigest.hash(value), revision: sharedRevision, editedAt: localFields.editedAt[key]))
+        })
+
+        let remoteRevision = SyncRevision(counter: 1, deviceID: remoteID)
+        var map = SyncedMap<JSONValue>()
+        for (key, value) in remoteFields.items {
+            map.entries[key] = SyncedEntry(value: value, revision: remoteRevision, editedAt: remoteFields.editedAt[key])
+        }
+        let record = SyncRecord(revision: remoteRevision, deviceName: "Remote", payload: map)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "SyncCoreTests-\(UUID().uuidString)"))
+        let clock = SyncRevisionClock(defaults: defaults, deviceID: localID, deviceName: "Local")
+
+        let result = try SyncMergeEngine.mergeCollection(
+            domain: .noteFields,
+            localItems: localFields.items,
+            known: known,
+            records: [record],
+            clock: clock,
+            editedAt: { key, _ in localFields.editedAt[key] }
+        )
+        let merged = NoteSyncCodec.notes(from: result.items)
+
+        XCTAssertEqual(merged["custom:1"]?.title, "新标题")
+    }
+
+    func testNoteFieldCodecRoundTripsStructuredFields() throws {
+        let created = Date(timeIntervalSince1970: 100)
+        let updated = Date(timeIntervalSince1970: 200)
+        var note = UserNote(content: "正文", createdAt: created, updatedAt: updated)
+        note.title = "标题"
+        note.tags = ["日语", "复习"]
+        note.isPinned = true
+        note.paperStyle = .grid
+        note.paperDensity = .wide
+        note.inkData = Data([1, 2, 3, 4])
+        note.handwritingPageCount = 2
+        note.handwritingPageHeight = 900
+        note.handwritingOCRText = "识别文本"
+        note.handwritingOCRUpdatedAt = updated
+        note.handwritingOCRLines = [
+            NoteHandwritingLine(text: "一行", page: 1, x: 0.1, y: 0.2, width: 0.3, height: 0.04, confidence: 0.9)
+        ]
+        note.handwritingOCRStrokeIDs = ["s1"]
+
+        let fields = NoteSyncCodec.items(for: ["custom:2": note])
+        let decoded = try XCTUnwrap(NoteSyncCodec.notes(from: fields.items)["custom:2"])
+
+        XCTAssertEqual(decoded, note)
     }
 
 }

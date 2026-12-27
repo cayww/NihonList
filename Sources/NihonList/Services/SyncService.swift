@@ -17,8 +17,9 @@ final class SyncService: ObservableObject {
     @Published private(set) var errorMessage: String?
 
     /// 本地改动停止多久后自动上传；前台定期拉取间隔。
-    private let localChangeDebounceNanos: UInt64 = 15_000_000_000
-    private let periodicRefreshNanos: UInt64 = 120_000_000_000
+    /// 标题等轻量改动不应等待十几秒；前台轮询也需要足够短才能接近实时。
+    private let localChangeDebounceNanos: UInt64 = 2_000_000_000
+    private let periodicRefreshNanos: UInt64 = 20_000_000_000
 
     private enum Keys {
         static let enabled = "sync.enabled"
@@ -37,6 +38,7 @@ final class SyncService: ObservableObject {
     private var applySettings: ((AppSettingsSnapshot) -> Void)?
     private var debounceTask: Task<Void, Never>?
     private var periodicTask: Task<Void, Never>?
+    private var manualFollowUpTask: Task<Void, Never>?
     private var uploadCheckTask: Task<Void, Never>?
     private var uploadCheckToken: UUID?
     private var uploadBackgroundTask: UIBackgroundTaskIdentifier = .invalid
@@ -219,6 +221,7 @@ final class SyncService: ObservableObject {
         connectionGeneration += 1
         debounceTask?.cancel(); debounceTask = nil
         periodicTask?.cancel(); periodicTask = nil
+        manualFollowUpTask?.cancel(); manualFollowUpTask = nil
         uploadCheckTask?.cancel(); uploadCheckTask = nil
         uploadCheckToken = nil
         endUploadBackgroundTask()
@@ -309,6 +312,23 @@ final class SyncService: ObservableObject {
         }
         startPeriodicRefresh()
         triggerImmediateSync()
+        scheduleManualSyncFollowUp()
+    }
+
+    /// 手动同步通常是在等另一台设备刚发布的更新：完成一次后隔一小段时间强制补跑一轮，
+    /// 覆盖「第一次读到时 iCloud 尚未把远端新文件暴露出来」的情况。
+    private func scheduleManualSyncFollowUp() {
+        manualFollowUpTask?.cancel()
+        manualFollowUpTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard !Task.isCancelled, let self else { return }
+            guard self.enabled, self.connected else { return }
+            if self.isSyncing {
+                self.pendingSync = true
+            } else {
+                await self.performSync()
+            }
+        }
     }
 
     // MARK: - Sync
@@ -593,7 +613,7 @@ final class SyncService: ObservableObject {
         let studyRecords = try decodeMap(.studyLog, StudyDayRecord.self)
         let aiRecords = try decodeMap(.aiExplanations, AIExplanation.self)
         let wrongBookRecords = try decodeMap(.wrongBook, WrongBookEntry.self)
-        let notesRecords = try decodeMap(.notes, UserNote.self)
+        let noteFieldRecords = try decodeMap(.noteFields, JSONValue.self)
         let sentenceRecords = try decodeMap(.sentenceAnalyses, SentenceAnalysisRecord.self)
         let examRecordRecords = try decodeMap(.examRecords, ExamRecord.self)
         let studySessionRecords = try decodeMap(.studySessions, StudySession.self)
@@ -608,7 +628,7 @@ final class SyncService: ObservableObject {
         }
         let hadRemoteEntries = hasEntries(preferenceRecords) || hasEntries(wordRecords) || hasEntries(grammarRecords)
             || hasEntries(wordPlanRecords) || hasEntries(grammarPlanRecords) || hasEntries(studyRecords)
-            || hasEntries(aiRecords) || hasEntries(wrongBookRecords) || hasEntries(notesRecords)
+            || hasEntries(aiRecords) || hasEntries(wrongBookRecords) || hasEntries(noteFieldRecords)
             || hasEntries(sentenceRecords) || hasEntries(examRecordRecords) || hasEntries(studySessionRecords)
             || hasEntries(quizBucketRecords) || hasEntries(examAnswerRecords)
             || hasEntries(examSessionRecords) || hasEntries(examSessionAnswerRecords) || hasEntries(metaRecords)
@@ -632,7 +652,18 @@ final class SyncService: ObservableObject {
             records: wrongBookRecords,
             clock: clock
         )
-        let notes = try SyncMergeEngine.mergeCollection(domain: .notes, localItems: state.notes ?? [:], known: knownMeta.known(for: .notes), records: notesRecords, clock: clock)
+        // 笔记域按字段独立做 LWW：标题、正文、墨迹、OCR 各用各的版本与编辑时间，
+        // 任意一个字段更新不会把其它字段的旧值重新顶成新版本。
+        let localNoteFields = NoteSyncCodec.items(for: state.notes ?? [:])
+        let noteFields = try SyncMergeEngine.mergeCollection(
+            domain: .noteFields,
+            localItems: localNoteFields.items,
+            known: knownMeta.known(for: .noteFields),
+            records: noteFieldRecords,
+            clock: clock,
+            editedAt: { key, _ in localNoteFields.editedAt[key] }
+        )
+        let mergedNotes = NoteSyncCodec.notes(from: noteFields.items)
         let sentences = try SyncMergeEngine.mergeCollection(domain: .sentenceAnalyses, localItems: state.sentenceAnalyses ?? [:], known: knownMeta.known(for: .sentenceAnalyses), records: sentenceRecords, clock: clock)
         let examRecords = try SyncMergeEngine.mergeCollection(
             domain: .examRecords,
@@ -699,7 +730,7 @@ final class SyncService: ObservableObject {
         newState.studyLog = study.items
         newState.aiExplanations = ai.items
         newState.wrongBook = wrongBook.items.values.sorted { $0.addedAt > $1.addedAt }
-        newState.notes = notes.items.isEmpty ? nil : notes.items
+        newState.notes = mergedNotes.isEmpty ? nil : mergedNotes
         newState.sentenceAnalyses = sentences.items.isEmpty ? nil : sentences.items
         newState.examRecords = examRecords.items.isEmpty ? nil : examRecords.items.values.sorted { $0.finishedAt > $1.finishedAt }
         newState.studySessions = studySessions.items.isEmpty ? nil : studySessions.items.values.sorted { $0.startedAt < $1.startedAt }
@@ -721,7 +752,7 @@ final class SyncService: ObservableObject {
 
         let anyLocalEdits = preferences.localEdits || words.localEdits || grammar.localEdits || wordPlans.localEdits
             || grammarPlans.localEdits || study.localEdits
-            || ai.localEdits || wrongBook.localEdits || notes.localEdits || sentences.localEdits
+            || ai.localEdits || wrongBook.localEdits || noteFields.localEdits || sentences.localEdits
             || examRecords.localEdits || studySessions.localEdits || quizBuckets.localEdits
             || examAnswers.localEdits || examSessions.localEdits || examSessionAnswers.localEdits
             || meta.localEdits
@@ -744,7 +775,7 @@ final class SyncService: ObservableObject {
         try appendWrite(.studyLog, study.payload, study.needsPublish)
         try appendWrite(.aiExplanations, ai.payload, ai.needsPublish)
         try appendWrite(.wrongBook, wrongBook.payload, wrongBook.needsPublish)
-        try appendWrite(.notes, notes.payload, notes.needsPublish)
+        try appendWrite(.noteFields, noteFields.payload, noteFields.needsPublish)
         try appendWrite(.sentenceAnalyses, sentences.payload, sentences.needsPublish)
         try appendWrite(.examRecords, examRecords.payload, examRecords.needsPublish)
         try appendWrite(.studySessions, studySessions.payload, studySessions.needsPublish)
@@ -763,7 +794,7 @@ final class SyncService: ObservableObject {
         newKnown.setKnown(study.known, for: .studyLog)
         newKnown.setKnown(ai.known, for: .aiExplanations)
         newKnown.setKnown(wrongBook.known, for: .wrongBook)
-        newKnown.setKnown(notes.known, for: .notes)
+        newKnown.setKnown(noteFields.known, for: .noteFields)
         newKnown.setKnown(sentences.known, for: .sentenceAnalyses)
         newKnown.setKnown(examRecords.known, for: .examRecords)
         newKnown.setKnown(studySessions.known, for: .studySessions)

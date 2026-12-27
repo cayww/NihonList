@@ -118,6 +118,8 @@ struct KnownEntry: Codable, Equatable {
     var digest: String?
     var revision: SyncRevision
     var deletedAt: Date? = nil
+    /// 实际编辑时间，仅在逻辑版本计数器相同时用于冲突裁决。
+    var editedAt: Date? = nil
 }
 
 struct SyncKnownMeta: Codable, Equatable {
@@ -150,11 +152,14 @@ struct SyncedEntry<Value: Codable & Equatable>: Codable, Equatable {
     let revision: SyncRevision
     /// 墓碑创建时间（仅 value == nil 时有意义）；随条目一起传播，便于各设备按同一时间点回收。
     var deletedAt: Date? = nil
+    /// 实际编辑时间，仅在逻辑版本计数器相同时用于冲突裁决。
+    var editedAt: Date? = nil
 
-    init(value: Value?, revision: SyncRevision, deletedAt: Date? = nil) {
+    init(value: Value?, revision: SyncRevision, deletedAt: Date? = nil, editedAt: Date? = nil) {
         self.value = value
         self.revision = revision
         self.deletedAt = deletedAt
+        self.editedAt = editedAt
     }
 }
 
@@ -257,6 +262,221 @@ enum SyncSettingsCodec {
     }
 }
 
+// MARK: - Note field codec
+
+/// 笔记同步字段：每条笔记拆成独立字段条目，避免墨迹 / 正文 / OCR 更新携带旧标题覆盖远端新标题。
+enum NoteSyncField: String, CaseIterable {
+    case content
+    case createdAt
+    case updatedAt
+    case inkData
+    case title
+    case tags
+    case isPinned
+    case paperStyle
+    case paperDensity
+    case handwritingPageCount
+    case handwritingPageHeight
+    case handwritingOCRText
+    case handwritingOCRIndexText
+    case handwritingOCRLines
+    case handwritingOCRInkHash
+    case handwritingOCRStrokeIDs
+    case handwritingOCRVersion
+    case handwritingOCRUpdatedAt
+    case handwritingOCRBaselineText
+    case handwritingOCRBaselineLines
+    case handwritingOCRBaselineStrokeIDs
+    case handwritingOCRBaselineVersion
+
+    var isOCRResultField: Bool {
+        switch self {
+        case .handwritingOCRText, .handwritingOCRIndexText, .handwritingOCRLines,
+             .handwritingOCRInkHash, .handwritingOCRStrokeIDs, .handwritingOCRVersion,
+             .handwritingOCRUpdatedAt:
+            return true
+        default:
+            return false
+        }
+    }
+}
+
+enum NoteSyncCodec {
+    private static let fieldSeparator = "\u{1F}"
+
+    static func fieldKey(noteKey: String, field: NoteSyncField) -> String {
+        noteKey + fieldSeparator + field.rawValue
+    }
+
+    static func splitKey(_ key: String) -> (noteKey: String, field: NoteSyncField)? {
+        guard let range = key.range(of: fieldSeparator, options: .backwards),
+              let field = NoteSyncField(rawValue: String(key[range.upperBound...])) else {
+            return nil
+        }
+        return (String(key[..<range.lowerBound]), field)
+    }
+
+    /// 将本地笔记拆成「笔记键 + 字段」条目，并给出各字段对应的编辑时间。
+    static func items(for notes: [String: UserNote]) -> (items: [String: JSONValue], editedAt: [String: Date]) {
+        var items: [String: JSONValue] = [:]
+        var editedAt: [String: Date] = [:]
+        for (noteKey, note) in notes {
+            let fields = encode(note)
+            for field in NoteSyncField.allCases {
+                let key = fieldKey(noteKey: noteKey, field: field)
+                items[key] = fields[field] ?? .null
+                editedAt[key] = timestamp(for: field, in: note)
+            }
+        }
+        return (items, editedAt)
+    }
+
+    /// 把合并后的字段条目重新组装成笔记；缺失正文字段的残缺分组直接忽略。
+    static func notes(from items: [String: JSONValue]) -> [String: UserNote] {
+        var grouped: [String: [NoteSyncField: JSONValue]] = [:]
+        for (key, value) in items {
+            guard let parsed = splitKey(key) else { continue }
+            grouped[parsed.noteKey, default: [:]][parsed.field] = value
+        }
+        var result: [String: UserNote] = [:]
+        for (noteKey, fields) in grouped {
+            if let note = decode(fields) {
+                result[noteKey] = note
+            }
+        }
+        return result
+    }
+
+    private static func timestamp(for field: NoteSyncField, in note: UserNote) -> Date {
+        if field == .createdAt { return note.createdAt }
+        if field.isOCRResultField {
+            return note.handwritingOCRUpdatedAt ?? note.updatedAt
+        }
+        return note.updatedAt
+    }
+
+    private static func encode(_ note: UserNote) -> [NoteSyncField: JSONValue] {
+        [
+            .content: .string(note.content),
+            .createdAt: dateValue(note.createdAt),
+            .updatedAt: dateValue(note.updatedAt),
+            .inkData: note.inkData.flatMap { $0.isEmpty ? nil : $0 }.map { .string($0.base64EncodedString()) } ?? .null,
+            .title: note.title.map(JSONValue.string) ?? .null,
+            .tags: note.tags.map { .array($0.map(JSONValue.string)) } ?? .null,
+            .isPinned: note.isPinned.map(JSONValue.bool) ?? .null,
+            .paperStyle: note.paperStyle.map { .string($0.rawValue) } ?? .null,
+            .paperDensity: note.paperDensity.map { .string($0.rawValue) } ?? .null,
+            .handwritingPageCount: note.handwritingPageCount.map { .int($0) } ?? .null,
+            .handwritingPageHeight: note.handwritingPageHeight.map { .double($0) } ?? .null,
+            .handwritingOCRText: note.handwritingOCRText.map(JSONValue.string) ?? .null,
+            .handwritingOCRIndexText: note.handwritingOCRIndexText.map(JSONValue.string) ?? .null,
+            .handwritingOCRLines: encodedJSON(note.handwritingOCRLines),
+            .handwritingOCRInkHash: note.handwritingOCRInkHash.map(JSONValue.string) ?? .null,
+            .handwritingOCRStrokeIDs: note.handwritingOCRStrokeIDs.map { .array($0.map(JSONValue.string)) } ?? .null,
+            .handwritingOCRVersion: note.handwritingOCRVersion.map { .int($0) } ?? .null,
+            .handwritingOCRUpdatedAt: dateValue(note.handwritingOCRUpdatedAt),
+            .handwritingOCRBaselineText: note.handwritingOCRBaselineText.map(JSONValue.string) ?? .null,
+            .handwritingOCRBaselineLines: encodedJSON(note.handwritingOCRBaselineLines),
+            .handwritingOCRBaselineStrokeIDs: note.handwritingOCRBaselineStrokeIDs.map { .array($0.map(JSONValue.string)) } ?? .null,
+            .handwritingOCRBaselineVersion: note.handwritingOCRBaselineVersion.map { .int($0) } ?? .null,
+        ]
+    }
+
+    private static func decode(_ fields: [NoteSyncField: JSONValue]) -> UserNote? {
+        guard fields[.content] != nil else { return nil }
+        let content = string(fields[.content]) ?? ""
+        let updatedAt = date(fields[.updatedAt]) ?? Date(timeIntervalSince1970: 0)
+        let createdAt = date(fields[.createdAt]) ?? updatedAt
+        var note = UserNote(content: content, createdAt: createdAt, updatedAt: updatedAt)
+        note.inkData = inkData(fields[.inkData])
+        note.title = string(fields[.title])
+        note.tags = stringArray(fields[.tags])
+        if let pinned = boolean(fields[.isPinned]) {
+            note.isPinned = pinned ? true : nil
+        }
+        note.paperStyle = string(fields[.paperStyle]).flatMap(NotePaperStyle.init(rawValue:))
+        note.paperDensity = string(fields[.paperDensity]).flatMap(NotePaperDensity.init(rawValue:))
+        note.handwritingPageCount = integer(fields[.handwritingPageCount])
+        note.handwritingPageHeight = double(fields[.handwritingPageHeight])
+        note.handwritingOCRText = string(fields[.handwritingOCRText])
+        note.handwritingOCRIndexText = string(fields[.handwritingOCRIndexText])
+        note.handwritingOCRLines = decodedJSON(fields[.handwritingOCRLines], as: [NoteHandwritingLine].self)
+        note.handwritingOCRInkHash = string(fields[.handwritingOCRInkHash])
+        note.handwritingOCRStrokeIDs = stringArray(fields[.handwritingOCRStrokeIDs])
+        note.handwritingOCRVersion = integer(fields[.handwritingOCRVersion])
+        note.handwritingOCRUpdatedAt = date(fields[.handwritingOCRUpdatedAt])
+        note.handwritingOCRBaselineText = string(fields[.handwritingOCRBaselineText])
+        note.handwritingOCRBaselineLines = decodedJSON(fields[.handwritingOCRBaselineLines], as: [NoteHandwritingLine].self)
+        note.handwritingOCRBaselineStrokeIDs = stringArray(fields[.handwritingOCRBaselineStrokeIDs])
+        note.handwritingOCRBaselineVersion = integer(fields[.handwritingOCRBaselineVersion])
+        return note
+    }
+
+    private static func dateValue(_ date: Date?) -> JSONValue {
+        date.map { .double($0.timeIntervalSince1970) } ?? .null
+    }
+
+    private static func encodedJSON<T: Encodable>(_ value: T?) -> JSONValue {
+        guard let value,
+              let data = try? JSONEncoder().encode(value),
+              let json = try? JSONDecoder().decode(JSONValue.self, from: data) else {
+            return .null
+        }
+        return json
+    }
+
+    private static func decodedJSON<T: Decodable>(_ value: JSONValue?, as type: T.Type) -> T? {
+        guard let value, value != .null,
+              let data = try? JSONEncoder().encode(value) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
+    private static func string(_ value: JSONValue?) -> String? {
+        guard case .string(let text)? = value else { return nil }
+        return text
+    }
+
+    private static func boolean(_ value: JSONValue?) -> Bool? {
+        guard case .bool(let flag)? = value else { return nil }
+        return flag
+    }
+
+    private static func integer(_ value: JSONValue?) -> Int? {
+        switch value {
+        case .int(let number)?: return number
+        case .double(let number)? where number.isFinite: return Int(number)
+        default: return nil
+        }
+    }
+
+    private static func double(_ value: JSONValue?) -> Double? {
+        switch value {
+        case .double(let number)?: return number.isFinite ? number : nil
+        case .int(let number)?: return Double(number)
+        default: return nil
+        }
+    }
+
+    private static func date(_ value: JSONValue?) -> Date? {
+        double(value).map { Date(timeIntervalSince1970: $0) }
+    }
+
+    private static func stringArray(_ value: JSONValue?) -> [String]? {
+        guard case .array(let values)? = value else { return nil }
+        return values.compactMap { item in
+            guard case .string(let text) = item else { return nil }
+            return text
+        }
+    }
+
+    private static func inkData(_ value: JSONValue?) -> Data? {
+        guard let encoded = string(value),
+              let data = Data(base64Encoded: encoded),
+              !data.isEmpty else { return nil }
+        return data
+    }
+}
+
 // MARK: - Domain files
 
 enum SyncDomain: String, CaseIterable {
@@ -268,7 +488,8 @@ enum SyncDomain: String, CaseIterable {
     case studyLog = "study-log"
     case aiExplanations = "ai-explanations"
     case wrongBook = "wrong-book"
-    case notes
+    // 笔记按字段独立合并，使用新领域文件避免读取上一版整条笔记格式。
+    case noteFields = "note-fields"
     case sentenceAnalyses = "sentence-analyses"
     case examRecords = "exam-records"
     case studySessions = "study-sessions"
@@ -686,13 +907,31 @@ enum SyncMergeEngine {
     /// 远端设备离线超过该时长后重新同步，可能让已删除条目重新出现，因此取值足够长。
     static let tombstoneRetention: TimeInterval = 180 * 24 * 60 * 60
 
+    /// 同版本冲突裁决：先比较逻辑计数器；计数器相同则比较实际编辑时间；仍相同才用设备 ID 兜底。
+    static func isNewer<Value: Codable & Equatable>(
+        _ candidate: SyncedEntry<Value>,
+        than current: SyncedEntry<Value>
+    ) -> Bool {
+        if candidate.revision.counter != current.revision.counter {
+            return candidate.revision.counter > current.revision.counter
+        }
+        let candidateTime = candidate.editedAt ?? candidate.deletedAt
+        let currentTime = current.editedAt ?? current.deletedAt
+        if let candidateTime, let currentTime, candidateTime != currentTime {
+            return candidateTime > currentTime
+        }
+        return current.revision < candidate.revision
+    }
+
     /// 集合域：读远端所有设备的文件，观察版本，记录本机改动，按条目 LWW 合并，生成自己的发布视图。
+    /// editedAt 用于给本机新编辑的条目附上实际编辑时间，在逻辑计数器碰撞时决定胜负。
     static func mergeCollection<Value: Codable & Equatable>(
         domain: SyncDomain,
         localItems: [String: Value],
         known: [String: KnownEntry],
         records: [SyncRecord<SyncedMap<Value>>],
-        clock: SyncRevisionClock
+        clock: SyncRevisionClock,
+        editedAt: ((String, Value) -> Date?)? = nil
     ) throws -> CollectionMergeResult<Value> {
         for record in records {
             clock.observe(record.revision)
@@ -701,19 +940,28 @@ enum SyncMergeEngine {
             }
         }
 
+        let now = Date()
         var known = known
         var localEdits = false
         for (key, value) in localItems {
             let digest = SyncDigest.hash(value)
             if known[key]?.digest != digest {
-                known[key] = KnownEntry(digest: digest, revision: try clock.nextRevision())
+                known[key] = KnownEntry(
+                    digest: digest,
+                    revision: try clock.nextRevision(),
+                    editedAt: editedAt?(key, value) ?? now
+                )
                 localEdits = true
             }
         }
-        let now = Date()
         let tombstoneCutoff = now.addingTimeInterval(-SyncMergeEngine.tombstoneRetention)
         for key in Array(known.keys) where known[key]?.digest != nil && localItems[key] == nil {
-            known[key] = KnownEntry(digest: nil, revision: try clock.nextRevision(), deletedAt: now)
+            known[key] = KnownEntry(
+                digest: nil,
+                revision: try clock.nextRevision(),
+                deletedAt: now,
+                editedAt: now
+            )
             localEdits = true
         }
 
@@ -722,16 +970,21 @@ enum SyncMergeEngine {
             if entry.digest == nil {
                 // 过期墓碑视为不存在，本机/远端仍存在的数据可以重新生效。
                 if let deletedAt = entry.deletedAt, deletedAt < tombstoneCutoff { continue }
-                winners[key] = SyncedEntry(value: nil, revision: entry.revision, deletedAt: entry.deletedAt)
+                winners[key] = SyncedEntry(
+                    value: nil,
+                    revision: entry.revision,
+                    deletedAt: entry.deletedAt,
+                    editedAt: entry.editedAt ?? entry.deletedAt
+                )
             } else if let value = localItems[key] {
-                winners[key] = SyncedEntry(value: value, revision: entry.revision)
+                winners[key] = SyncedEntry(value: value, revision: entry.revision, editedAt: entry.editedAt)
             }
         }
         for record in records {
             guard let payload = record.payload else { continue }
             for (key, entry) in payload.entries {
                 if entry.value == nil, let deletedAt = entry.deletedAt, deletedAt < tombstoneCutoff { continue }
-                if let current = winners[key], !(current.revision < entry.revision) { continue }
+                if let current = winners[key], !isNewer(entry, than: current) { continue }
                 winners[key] = entry
             }
         }
@@ -746,18 +999,32 @@ enum SyncMergeEngine {
         for (key, entry) in winners {
             if let value = entry.value {
                 items[key] = value
-                newKnown[key] = KnownEntry(digest: SyncDigest.hash(value), revision: entry.revision)
+                newKnown[key] = KnownEntry(
+                    digest: SyncDigest.hash(value),
+                    revision: entry.revision,
+                    editedAt: entry.editedAt
+                )
             } else {
-                newKnown[key] = KnownEntry(digest: nil, revision: entry.revision, deletedAt: entry.deletedAt)
+                newKnown[key] = KnownEntry(
+                    digest: nil,
+                    revision: entry.revision,
+                    deletedAt: entry.deletedAt,
+                    editedAt: entry.editedAt ?? entry.deletedAt
+                )
             }
         }
 
         var ownEntries: [String: SyncedEntry<Value>] = [:]
         for (key, entry) in newKnown {
             if entry.digest == nil {
-                ownEntries[key] = SyncedEntry(value: nil, revision: entry.revision, deletedAt: entry.deletedAt)
+                ownEntries[key] = SyncedEntry(
+                    value: nil,
+                    revision: entry.revision,
+                    deletedAt: entry.deletedAt,
+                    editedAt: entry.editedAt
+                )
             } else if let value = items[key] {
-                ownEntries[key] = SyncedEntry(value: value, revision: entry.revision)
+                ownEntries[key] = SyncedEntry(value: value, revision: entry.revision, editedAt: entry.editedAt)
             }
         }
         let payload = SyncedMap(entries: ownEntries)
@@ -783,16 +1050,17 @@ enum SyncMergeEngine {
         }
 
         let localFields = SyncSettingsCodec.settingsFields(local)
+        let now = Date()
         var known = known
         var localEdits = false
         var winners: [String: SyncedEntry<JSONValue>] = [:]
-        let tombstoneCutoff = Date().addingTimeInterval(-Self.tombstoneRetention)
+        let tombstoneCutoff = now.addingTimeInterval(-Self.tombstoneRetention)
 
         func mergeRemoteEntries(from record: SyncRecord<SyncedMap<JSONValue>>) {
             guard let payload = record.payload else { return }
             for (key, entry) in payload.entries {
                 if entry.value == nil, let deletedAt = entry.deletedAt, deletedAt < tombstoneCutoff { continue }
-                if let current = winners[key], !(current.revision < entry.revision) { continue }
+                if let current = winners[key], !isNewer(entry, than: current) { continue }
                 winners[key] = entry
             }
         }
@@ -804,28 +1072,38 @@ enum SyncMergeEngine {
             }
             // 云端没有的本机字段补上
             for (key, value) in localFields where winners[key] == nil {
-                winners[key] = SyncedEntry(value: value, revision: try clock.nextRevision())
+                winners[key] = SyncedEntry(value: value, revision: try clock.nextRevision(), editedAt: now)
                 localEdits = true
             }
         } else {
             for (key, value) in localFields {
                 let digest = SyncDigest.hash(value)
                 if known[key]?.digest != digest {
-                    known[key] = KnownEntry(digest: digest, revision: try clock.nextRevision())
+                    known[key] = KnownEntry(digest: digest, revision: try clock.nextRevision(), editedAt: now)
                     localEdits = true
                 }
             }
             let deleteTime = Date()
             for key in Array(known.keys) where known[key]?.digest != nil && localFields[key] == nil {
-                known[key] = KnownEntry(digest: nil, revision: try clock.nextRevision(), deletedAt: deleteTime)
+                known[key] = KnownEntry(
+                    digest: nil,
+                    revision: try clock.nextRevision(),
+                    deletedAt: deleteTime,
+                    editedAt: deleteTime
+                )
                 localEdits = true
             }
             for (key, entry) in known {
                 if entry.digest == nil {
                     if let deletedAt = entry.deletedAt, deletedAt < tombstoneCutoff { continue }
-                    winners[key] = SyncedEntry(value: nil, revision: entry.revision, deletedAt: entry.deletedAt)
+                    winners[key] = SyncedEntry(
+                        value: nil,
+                        revision: entry.revision,
+                        deletedAt: entry.deletedAt,
+                        editedAt: entry.editedAt ?? entry.deletedAt
+                    )
                 } else if let value = localFields[key] {
-                    winners[key] = SyncedEntry(value: value, revision: entry.revision)
+                    winners[key] = SyncedEntry(value: value, revision: entry.revision, editedAt: entry.editedAt)
                 }
             }
             for record in records {
@@ -844,9 +1122,18 @@ enum SyncMergeEngine {
         for (key, entry) in winners {
             if let value = entry.value {
                 mergedFields[key] = value
-                newKnown[key] = KnownEntry(digest: SyncDigest.hash(value), revision: entry.revision)
+                newKnown[key] = KnownEntry(
+                    digest: SyncDigest.hash(value),
+                    revision: entry.revision,
+                    editedAt: entry.editedAt
+                )
             } else {
-                newKnown[key] = KnownEntry(digest: nil, revision: entry.revision, deletedAt: entry.deletedAt)
+                newKnown[key] = KnownEntry(
+                    digest: nil,
+                    revision: entry.revision,
+                    deletedAt: entry.deletedAt,
+                    editedAt: entry.editedAt ?? entry.deletedAt
+                )
             }
         }
         let mergedSettings = SyncSettingsCodec.settings(fromFields: mergedFields)
@@ -854,9 +1141,14 @@ enum SyncMergeEngine {
         var ownEntries: [String: SyncedEntry<JSONValue>] = [:]
         for (key, entry) in newKnown {
             if entry.digest == nil {
-                ownEntries[key] = SyncedEntry(value: nil, revision: entry.revision, deletedAt: entry.deletedAt)
+                ownEntries[key] = SyncedEntry(
+                    value: nil,
+                    revision: entry.revision,
+                    deletedAt: entry.deletedAt,
+                    editedAt: entry.editedAt
+                )
             } else if let value = mergedFields[key] {
-                ownEntries[key] = SyncedEntry(value: value, revision: entry.revision)
+                ownEntries[key] = SyncedEntry(value: value, revision: entry.revision, editedAt: entry.editedAt)
             }
         }
         let payload = SyncedMap(entries: ownEntries)
