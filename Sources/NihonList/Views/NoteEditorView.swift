@@ -37,6 +37,7 @@ struct NoteEditorView: View {
     @State private var handwritingMatchIndex = 0
     @State private var showDeleteConfirm = false
     @State private var showClearInkConfirm = false
+    @State private var showHandwritingCorrection = false
     @State private var isDeleted = false
     @State private var contextExpanded = true
     @State private var showContextMaterial = false
@@ -260,6 +261,13 @@ struct NoteEditorView: View {
                             Label("分享 PDF", systemImage: "doc.richtext")
                         }
                         if !ink.isEmpty {
+                            Button {
+                                showHandwritingCorrection = true
+                            } label: {
+                                Label("校正手写识别", systemImage: "character.cursor.ibeam")
+                            }
+                        }
+                        if !ink.isEmpty {
                             Button(role: .destructive) {
                                 showClearInkConfirm = true
                             } label: {
@@ -299,6 +307,9 @@ struct NoteEditorView: View {
         }
         .sheet(item: $exportFile) { file in
             NoteShareSheet(items: [file.url])
+        }
+        .sheet(isPresented: $showHandwritingCorrection) {
+            HandwritingOCRCorrectionSheet(noteKey: noteKey)
         }
     }
 
@@ -1459,16 +1470,19 @@ struct NotesListView: View {
     }
 
     /// 当前搜索词命中手写识别文本时，返回用于列表提示的简短 OCR 摘要。
+    /// 主识别文本没命中但候选命中时，摘要展示真正命中的候选，避免让人误以为搜错了。
     private func handwritingMatchPreview(for item: NoteListItem) -> String? {
         let tokens = SearchIndex.tokens(from: settledQuery)
         guard !tokens.isEmpty,
-              let raw = item.note.handwritingOCRText,
-              !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+              let raw = item.note.handwritingSearchText,
+              HandwritingOCRSearch.matchesText(raw, tokens: tokens) else {
             return nil
         }
-        let normalized = SearchTextNormalizer.normalize(raw)
-        guard tokens.allSatisfy({ normalized.contains($0) }) else { return nil }
-        let compact = raw.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        let candidates = item.note.handwritingSearchCandidates
+        let matched = candidates.first { candidate in
+            HandwritingOCRSearch.matchesText(candidate, tokens: tokens)
+        } ?? item.note.handwritingOCRText ?? raw
+        let compact = matched.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
         guard !compact.isEmpty else { return nil }
         return compact.count > 80 ? String(compact.prefix(80)) + "…" : compact
     }
@@ -1502,7 +1516,7 @@ struct NotesListView: View {
             let info = title(for: entry.key, note: entry.note)
             let inkTag = entry.note.hasInk ? "手写" : ""
             let tagText = entry.note.effectiveTags.map { "#\($0)" }.joined(separator: " ")
-            let handwritingText = entry.note.handwritingOCRText ?? ""
+            let handwritingText = entry.note.handwritingSearchText ?? ""
             let text = SearchTextNormalizer.normalize("\(entry.note.content) \(handwritingText) \(inkTag) \(tagText) \(entry.key) \(info.title) \(info.subtitle) \(info.kind)")
             return NoteListItem(
                 key: entry.key,
@@ -1575,7 +1589,9 @@ struct NotesListView: View {
             items = ordered
         } else {
             items = ordered.filter { item in
-                toks.allSatisfy { item.searchText.contains($0) }
+                if toks.allSatisfy({ item.searchText.contains($0) }) { return true }
+                guard let handwritingText = item.note.handwritingSearchText else { return false }
+                return HandwritingOCRSearch.matchesText(handwritingText, tokens: toks)
             }
         }
         examGroups = groupsExamNotes ? makeExamGroups(items) : []

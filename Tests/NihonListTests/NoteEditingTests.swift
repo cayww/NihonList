@@ -226,6 +226,124 @@ final class NoteEditingTests: XCTestCase {
         XCTAssertTrue(HandwritingOCRSearch.matchingLines(in: [line1, line2], query: "").isEmpty)
     }
 
+    func testHandwritingSearchMatchesAlternativesAndFuzzyForMultiCharacterQuery() {
+        let lineWithAlternative = NoteHandwritingLine(
+            text: "死の魔女 イレイナ",
+            page: 1,
+            x: 0,
+            y: 0,
+            width: 0.6,
+            height: 0.05,
+            confidence: 0.8,
+            alternatives: ["灰の魔女 イレイナ"]
+        )
+        XCTAssertEqual(
+            HandwritingOCRSearch.matchingLines(in: [lineWithAlternative], query: "灰の魔女"),
+            [lineWithAlternative]
+        )
+
+        // 没有候选时，多字查询允许 1 个编辑距离的模糊命中。
+        let lineWithoutAlternative = NoteHandwritingLine(
+            text: "死の魔女 イレイナ",
+            page: 1,
+            x: 0,
+            y: 0,
+            width: 0.6,
+            height: 0.05,
+            confidence: 0.8
+        )
+        XCTAssertEqual(
+            HandwritingOCRSearch.matchingLines(in: [lineWithoutAlternative], query: "灰の魔女"),
+            [lineWithoutAlternative]
+        )
+
+        // 单字查询不启用模糊，避免把「灰」误当成「死」。
+        let singleCharacterLine = NoteHandwritingLine(
+            text: "死の魔女",
+            page: 1,
+            x: 0,
+            y: 0,
+            width: 0.3,
+            height: 0.05,
+            confidence: 0.8
+        )
+        XCTAssertTrue(HandwritingOCRSearch.matchingLines(in: [singleCharacterLine], query: "灰").isEmpty)
+        XCTAssertTrue(HandwritingOCRSearch.matchesText(
+            "死の魔女 イレイナ\n灰の魔女 イレイナ",
+            tokens: SearchIndex.tokens(from: "灰の魔女")
+        ))
+    }
+
+    @MainActor
+    func testHandwritingOCRManualCorrectionPersistsAndClearsWhenInkChanges() throws {
+        let store = AppStore(initialLoadStarter: { _ in })
+        let key = "custom:ocr-correction"
+        let ink = Data([0x0A, 0x0B])
+        store.setCustomNote(
+            key: key,
+            title: "",
+            content: "",
+            inkData: ink,
+            tags: [],
+            isPinned: false,
+            paperStyle: .blank,
+            handwritingPageCount: 1
+        )
+        let hash = HandwritingOCRService.inkHash(for: ink)
+        let line = NoteHandwritingLine(
+            text: "死の魔女 イレイナ",
+            page: 1,
+            x: 0.1,
+            y: 0.2,
+            width: 0.5,
+            height: 0.05,
+            confidence: 0.8
+        )
+        store.applyHandwritingOCRResult(
+            HandwritingOCRResult(
+                text: "死の魔女 イレイナ",
+                lines: [line],
+                indexText: "死の魔女 イレイナ\n灰の魔女 イレイナ",
+                inkHash: hash,
+                version: HandwritingOCRService.recognitionVersion,
+                recognizedAt: Date()
+            ),
+            for: key
+        )
+
+        var correctedLine = line
+        correctedLine.text = "灰の魔女 イレイナ"
+        correctedLine.alternatives = nil
+        store.applyHandwritingOCRCorrection(
+            text: correctedLine.text,
+            lines: [correctedLine],
+            for: key
+        )
+
+        let corrected = try XCTUnwrap(store.state.notes?[key])
+        XCTAssertEqual(corrected.handwritingOCRText, "灰の魔女 イレイナ")
+        XCTAssertNil(corrected.handwritingOCRIndexText)
+        XCTAssertEqual(corrected.handwritingOCRLines, [correctedLine])
+        XCTAssertEqual(corrected.handwritingOCRInkHash, hash)
+        XCTAssertEqual(corrected.handwritingOCRVersion, HandwritingOCRService.recognitionVersion)
+
+        // 手动校正绑定当前墨迹；墨迹变化后仍要清空并重新识别。
+        let newInk = Data([0x0C])
+        store.setCustomNote(
+            key: key,
+            title: "",
+            content: "",
+            inkData: newInk,
+            tags: [],
+            isPinned: false,
+            paperStyle: .blank,
+            handwritingPageCount: 1
+        )
+        let updated = try XCTUnwrap(store.state.notes?[key])
+        XCTAssertNil(updated.handwritingOCRText)
+        XCTAssertNil(updated.handwritingOCRLines)
+    }
+
     @MainActor
     func testListFormattingMixedSelectionDoesNotDoublePrefix() {
         let textView = UITextView()

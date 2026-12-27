@@ -1,17 +1,27 @@
 import CryptoKit
 import Foundation
+import PencilKit
 import UIKit
 import Vision
 import os
 
-/// 本地手写识别服务：后台把 PencilKit 墨迹分块渲染成页面图片，使用 Vision 识别日 / 中 / 英文字，
-/// 然后把识别文本、逐行位置和墨迹哈希写回笔记。识别结果只作为可重建的派生数据，不修改原始 `inkData`。
+/// 本地手写识别服务：
+/// - iOS 27+：直接使用 PencilKit `PKStrokeRecognizer` 对笔画识别，并用 `indexableContent` 补充候选索引。
+/// - iOS 17–26：把墨迹分块渲染成页面图片，分别向日文、中文、英文发出独立的 Vision 请求，
+///   再按假名 / 汉字 / 拉丁字母特征与置信度融合主文本，并保留多语言候选供搜索。
+/// 识别结果只是可重建的派生数据，不修改原始 `inkData`。
 @MainActor
 final class HandwritingOCRService {
     static let shared = HandwritingOCRService()
 
-    /// 识别流程版本；修改分块、语言或模型后递增即可让旧笔记重新识别。
-    nonisolated static let recognitionVersion = 1
+    /// 识别流程版本；修改分块、语言、融合策略或识别引擎后递增即可让旧笔记重新识别。
+    /// iOS 27 的笔画识别与旧版 Vision 结果不能混用，因此返回不同版本号。
+    nonisolated static var recognitionVersion: Int {
+        if #available(iOS 27.0, *) {
+            return 1000 + PKStrokeRecognizer.recognitionVersion
+        }
+        return 2
+    }
 
     /// 识别渲染宽度（点）。2x 输出约 2048px 宽，接近 A4 200dpi，兼顾小字识别与内存占用。
     nonisolated static let renderWidth: CGFloat = 1024
@@ -35,6 +45,23 @@ final class HandwritingOCRService {
     /// 被识别墨迹的 SHA256，用于判断识别结果是否仍对应当前手写内容。
     nonisolated static func inkHash(for data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// 把用户手动校正过的文本加入本地自定义词库，后续 Vision 请求会通过 `customWords` 参考。
+    nonisolated static func recordCorrectedWords(_ texts: [String]) {
+        for text in texts {
+            for line in text.components(separatedBy: .newlines) {
+                let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { continue }
+                HandwritingUserLexicon.add(trimmed)
+                let parts = trimmed.components(separatedBy: CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters))
+                for part in parts {
+                    let token = part.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard token.count >= 1, token.count <= 24 else { continue }
+                    HandwritingUserLexicon.add(token)
+                }
+            }
+        }
     }
 
     /// 保存笔记后调用：仅当墨迹非空且缺失 / 过期识别结果时排队。
@@ -118,8 +145,13 @@ final class HandwritingOCRService {
 
         activeKey = key
         let pageCount = max(note.handwritingPageCount ?? 1, 1)
+        let contextWords = Self.contextWords(for: note, userWords: HandwritingUserLexicon.words())
         Task.detached(priority: .utility) { [weak self, weak store] in
-            let result = Self.recognize(inkData: ink, pageCount: pageCount)
+            let result = await Self.recognize(
+                inkData: ink,
+                pageCount: pageCount,
+                customWords: contextWords
+            )
             await MainActor.run { [weak self, weak store] in
                 guard let self else { return }
                 if let store, let result {
@@ -156,9 +188,216 @@ final class HandwritingOCRService {
             || job.storedVersion != recognitionVersion
     }
 
-    // MARK: - Rendering + Vision
+    /// 从笔记标题、标签、正文短词以及用户纠错词库生成 `customWords` 候选。
+    nonisolated static func contextWords(for note: UserNote, userWords: [String]) -> [String] {
+        var words: [String] = []
+        func append(_ raw: String) {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, trimmed.count <= 24, !words.contains(trimmed) else { return }
+            words.append(trimmed)
+        }
+        func appendTokens(_ raw: String, limit: Int) {
+            var added = 0
+            for line in raw.components(separatedBy: .newlines) {
+                let trimmedLine = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmedLine.isEmpty else { continue }
+                if trimmedLine.count <= 24 {
+                    append(trimmedLine)
+                    added += 1
+                }
+                let separators = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters)
+                for part in line.components(separatedBy: separators) {
+                    let token = part.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard token.count >= 1, token.count <= 16 else { continue }
+                    append(token)
+                    added += 1
+                    if added >= limit { return }
+                }
+                if added >= limit { return }
+            }
+        }
 
-    nonisolated private static func recognize(inkData: Data, pageCount: Int) -> HandwritingOCRResult? {
+        appendTokens(note.content, limit: 80)
+        if let title = note.title {
+            appendTokens(title, limit: 20)
+        }
+        for tag in note.effectiveTags {
+            append(tag)
+        }
+        for word in userWords {
+            append(word)
+        }
+        return Array(words.prefix(200))
+    }
+
+    // MARK: - Recognition entry
+
+    nonisolated private static func recognize(
+        inkData: Data,
+        pageCount: Int,
+        customWords: [String]
+    ) async -> HandwritingOCRResult? {
+        if #available(iOS 27.0, *) {
+            if let result = await recognizeWithStrokeRecognizer(
+                inkData: inkData,
+                pageCount: pageCount,
+                customWords: customWords
+            ) {
+                return result
+            }
+        }
+        return recognizeWithVision(
+            inkData: inkData,
+            pageCount: pageCount,
+            customWords: customWords
+        )
+    }
+
+    // MARK: - iOS 27+ PencilKit stroke recognition
+
+    @available(iOS 27.0, *)
+    nonisolated private static func recognizeWithStrokeRecognizer(
+        inkData: Data,
+        pageCount: Int,
+        customWords: [String]
+    ) async -> HandwritingOCRResult? {
+        guard let layout = HandwritingImageRenderer.layout(data: inkData, width: renderWidth),
+              let drawing = try? PKDrawing(data: inkData),
+              !drawing.strokes.isEmpty else {
+            return nil
+        }
+
+        let preferred = ["ja", "zh-Hans", "zh-Hant", "en"].map { Locale.Language(identifier: $0) }
+        let supported = PKStrokeRecognizer.supportedLanguages
+        let filtered = preferred.filter { supported.contains($0) }
+        let recognizer = PKStrokeRecognizer(preferredLanguages: filtered.isEmpty ? nil : filtered)
+        await recognizer.updateDrawing(drawing)
+
+        let rawText = await recognizer.recognizedText() ?? ""
+        let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+
+        let indexable = (await recognizer.indexableContent ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let lines = await strokeRecognizerLines(
+            recognizer: recognizer,
+            layout: layout,
+            text: text,
+            pageCount: pageCount
+        )
+        return HandwritingOCRResult(
+            text: text,
+            lines: lines,
+            indexText: indexable.isEmpty ? nil : indexable,
+            inkHash: inkHash(for: inkData),
+            version: recognitionVersion,
+            recognizedAt: Date()
+        )
+    }
+
+    @available(iOS 27.0, *)
+    nonisolated private static func strokeRecognizerLines(
+        recognizer: PKStrokeRecognizer,
+        layout: HandwritingImageRenderer.Layout,
+        text: String,
+        pageCount: Int
+    ) async -> [NoteHandwritingLine] {
+        let safePageCount = max(pageCount, 1)
+        let rawLines = text
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        var lines: [NoteHandwritingLine] = []
+
+        for lineText in rawLines {
+            var results = await recognizer.search(
+                lineText,
+                fullWordsOnly: false,
+                caseMatchingOnly: false
+            )
+            if results.isEmpty {
+                let compact = lineText.replacingOccurrences(of: " ", with: "")
+                if compact != lineText {
+                    results = await recognizer.search(
+                        compact,
+                        fullWordsOnly: false,
+                        caseMatchingOnly: false
+                    )
+                }
+            }
+            guard let first = results.first else { continue }
+            let bounds = results.dropFirst().reduce(first.bounds) { $0.union($1.bounds) }
+            let normX = (bounds.minX - layout.pageOrigin.x) / layout.pageWidth
+            let normY = (bounds.minY - layout.pageOrigin.y) / layout.pageHeight
+            let normWidth = bounds.width / layout.pageWidth
+            let normHeight = bounds.height / layout.pageHeight
+            guard normX.isFinite, normY.isFinite, normWidth.isFinite, normHeight.isFinite else { continue }
+            let page = min(max(Int((normY + normHeight / 2) * CGFloat(safePageCount)) + 1, 1), safePageCount)
+            lines.append(NoteHandwritingLine(
+                text: lineText,
+                page: page,
+                x: Double(normX),
+                y: Double(normY),
+                width: Double(max(normWidth, 0.001)),
+                height: Double(max(normHeight, 0.001)),
+                confidence: 1,
+                alternatives: nil
+            ))
+        }
+
+        guard lines.isEmpty else { return lines }
+        // 极少数情况下整段文本能识别但按行检索不到笔画位置；保留一个整页行，至少让搜索能命中并定位到页面。
+        return [NoteHandwritingLine(
+            text: text,
+            page: 1,
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 1,
+            confidence: 1,
+            alternatives: nil
+        )]
+    }
+
+    // MARK: - iOS 17–26 Vision multi-language recognition
+
+    private enum OCRLanguage: String, CaseIterable, Sendable {
+        case japanese
+        case chinese
+        case english
+    }
+
+    private struct OCRPass {
+        let language: OCRLanguage
+        let languages: [String]
+        let usesLanguageCorrection: Bool
+        let customWords: [String]
+    }
+
+    private struct OCRPassCandidate: Sendable {
+        let language: OCRLanguage
+        let text: String
+        let confidence: Float
+        /// 同一语言请求返回的其它 topCandidates（已去掉主候选）。
+        let alternatives: [String]
+    }
+
+    private struct OCRPassObservation: Sendable {
+        let language: OCRLanguage
+        let candidates: [OCRPassCandidate]
+        let boundingBox: CGRect
+    }
+
+    private struct OCRLineGroup {
+        var globalRect: CGRect
+        var candidates: [OCRPassCandidate]
+    }
+
+    nonisolated private static func recognizeWithVision(
+        inkData: Data,
+        pageCount: Int,
+        customWords: [String]
+    ) -> HandwritingOCRResult? {
         guard let layout = HandwritingImageRenderer.layout(data: inkData, width: renderWidth) else {
             return nil
         }
@@ -167,7 +406,7 @@ final class HandwritingOCRService {
 
         let safePageCount = max(pageCount, 1)
         let approxPageHeight = totalHeight / CGFloat(safePageCount)
-        var candidates: [OCRLineCandidate] = []
+        var groups: [OCRLineGroup] = []
         var yStart: CGFloat = 0
 
         while yStart < totalHeight - 0.5 {
@@ -186,12 +425,9 @@ final class HandwritingOCRService {
             }
             guard let image else { break }
 
-            let observations = recognizeLines(in: image)
+            let observations = recognizeLines(in: image, customWords: customWords)
             for observation in observations {
-                guard let candidate = observation.topCandidates(1).first else { continue }
-                let text = candidate.string.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !text.isEmpty else { continue }
-
+                guard !observation.candidates.isEmpty else { continue }
                 let box = observation.boundingBox
                 let globalRect = CGRect(
                     x: box.minX * renderWidth,
@@ -199,86 +435,279 @@ final class HandwritingOCRService {
                     width: box.width * renderWidth,
                     height: box.height * height
                 )
-                let normalizedRect = CGRect(
-                    x: globalRect.minX / renderWidth,
-                    y: globalRect.minY / max(totalHeight, 1),
-                    width: globalRect.width / renderWidth,
-                    height: globalRect.height / max(totalHeight, 1)
-                )
-                let page = min(
-                    max(Int(globalRect.midY / max(approxPageHeight, 1)) + 1, 1),
-                    safePageCount
-                )
-                let line = NoteHandwritingLine(
-                    text: text,
-                    page: page,
-                    x: normalizedRect.minX,
-                    y: normalizedRect.minY,
-                    width: normalizedRect.width,
-                    height: normalizedRect.height,
-                    confidence: candidate.confidence
-                )
-                let normalizedText = normalizedForOverlap(text)
-                if let index = candidates.firstIndex(where: { existing in
+                let topText = observation.candidates[0].text
+                let normalizedText = normalizedForOverlap(topText)
+                if let index = groups.firstIndex(where: { existing in
                     let overlap = intersectionOverUnion(existing.globalRect, globalRect)
                     if overlap > 0.5 { return true }
-                    guard !normalizedText.isEmpty, existing.normalizedText == normalizedText else {
-                        return false
+                    guard !normalizedText.isEmpty else { return false }
+                    let sameLanguageText = existing.candidates.contains {
+                        $0.language == observation.language
+                            && normalizedForOverlap($0.text) == normalizedText
                     }
+                    guard sameLanguageText else { return false }
                     let dx = abs(existing.globalRect.midX - globalRect.midX)
                     let dy = abs(existing.globalRect.midY - globalRect.midY)
                     return dx < renderWidth * 0.015 && dy < chunkOverlap * 0.75
                 }) {
-                    if candidate.confidence > candidates[index].line.confidence {
-                        candidates[index] = OCRLineCandidate(
-                            line: line,
-                            globalRect: globalRect,
-                            normalizedText: normalizedText
-                        )
-                    }
+                    merge(observation.candidates, into: &groups[index])
                 } else {
-                    candidates.append(OCRLineCandidate(
-                        line: line,
-                        globalRect: globalRect,
-                        normalizedText: normalizedText
-                    ))
+                    groups.append(OCRLineGroup(globalRect: globalRect, candidates: observation.candidates))
                 }
             }
             yStart += chunkHeight
         }
 
-        candidates.sort { a, b in
+        groups.sort { a, b in
             if abs(a.globalRect.midY - b.globalRect.midY) > 6 {
                 return a.globalRect.midY < b.globalRect.midY
             }
             return a.globalRect.midX < b.globalRect.midX
         }
-        let lines = candidates.map(\.line)
+
+        var lines: [NoteHandwritingLine] = []
+        var indexParts: [String] = []
+        for group in groups {
+            let prepared = prepareLine(from: group, contextWords: customWords)
+            guard let line = prepared.line else { continue }
+            let normalizedRect = CGRect(
+                x: group.globalRect.minX / renderWidth,
+                y: group.globalRect.minY / max(totalHeight, 1),
+                width: group.globalRect.width / renderWidth,
+                height: group.globalRect.height / max(totalHeight, 1)
+            )
+            let page = min(
+                max(Int(group.globalRect.midY / max(approxPageHeight, 1)) + 1, 1),
+                safePageCount
+            )
+            let finalLine = NoteHandwritingLine(
+                text: line.text,
+                page: page,
+                x: normalizedRect.minX,
+                y: normalizedRect.minY,
+                width: normalizedRect.width,
+                height: normalizedRect.height,
+                confidence: line.confidence,
+                alternatives: prepared.alternatives.isEmpty ? nil : prepared.alternatives
+            )
+            lines.append(finalLine)
+            indexParts.append(finalLine.text)
+            indexParts.append(contentsOf: prepared.alternatives)
+        }
+
         let text = lines.map(\.text).joined(separator: "\n")
+        var uniqueIndexParts: [String] = []
+        var seenIndex: Set<String> = []
+        for part in indexParts {
+            let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let key = normalizedForOverlap(trimmed)
+            guard seenIndex.insert(key).inserted else { continue }
+            uniqueIndexParts.append(trimmed)
+        }
+        let indexText = uniqueIndexParts.joined(separator: "\n")
         return HandwritingOCRResult(
             text: text,
             lines: lines,
+            indexText: indexText.isEmpty ? nil : indexText,
             inkHash: inkHash(for: inkData),
             version: recognitionVersion,
             recognizedAt: Date()
         )
     }
 
-    nonisolated private static func recognizeLines(in image: UIImage) -> [VNRecognizedTextObservation] {
+    nonisolated private static func merge(_ incoming: [OCRPassCandidate], into group: inout OCRLineGroup) {
+        for candidate in incoming {
+            if let existingIndex = group.candidates.firstIndex(where: {
+                $0.language == candidate.language && $0.text == candidate.text
+            }) {
+                if candidate.confidence > group.candidates[existingIndex].confidence {
+                    group.candidates[existingIndex] = candidate
+                }
+            } else {
+                group.candidates.append(candidate)
+            }
+        }
+    }
+
+    private struct PreparedLine {
+        let text: String
+        let confidence: Float
+        let alternatives: [String]
+    }
+
+    /// 多语言候选用同一套规则融合：含假名优先日文，纯拉丁优先英文，纯汉字按置信度并略偏向日文；
+    /// 其它语言 / 引擎候选保留为 alternatives 供搜索与手动纠错。
+    nonisolated private static func prepareLine(
+        from group: OCRLineGroup,
+        contextWords: [String]
+    ) -> (line: PreparedLine?, alternatives: [String]) {
+        let contextKeys = contextWords
+            .map { normalizedForOverlap($0) }
+            .filter { $0.count >= 2 }
+        let sorted = group.candidates.sorted {
+            candidateScore($0, contextKeys: contextKeys) > candidateScore($1, contextKeys: contextKeys)
+        }
+        guard let primary = sorted.first else { return (nil, []) }
+        var alternatives: [String] = []
+        var seen: Set<String> = [normalizedForOverlap(primary.text)]
+        for candidate in sorted {
+            let pool = [candidate.text] + candidate.alternatives
+            for raw in pool {
+                let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { continue }
+                let key = normalizedForOverlap(trimmed)
+                guard !key.isEmpty, seen.insert(key).inserted else { continue }
+                alternatives.append(trimmed)
+                if alternatives.count >= 8 { break }
+            }
+            if alternatives.count >= 8 { break }
+        }
+        return (PreparedLine(
+            text: primary.text,
+            confidence: primary.confidence,
+            alternatives: alternatives
+        ), alternatives)
+    }
+
+    nonisolated private static func candidateScore(
+        _ candidate: OCRPassCandidate,
+        contextKeys: [String]
+    ) -> Float {
+        let normalized = normalizedForOverlap(candidate.text)
+        var score = candidate.confidence
+        if contextKeys.contains(where: { normalized.contains($0) }) {
+            score += 0.05
+        }
+        if containsKana(candidate.text) {
+            score += 0.20
+        } else if containsHan(candidate.text) {
+            switch candidate.language {
+            case .japanese: score += 0.008
+            case .chinese: score += 0.004
+            case .english: break
+            }
+        } else if isLatinText(candidate.text) {
+            if candidate.language == .english { score += 0.02 }
+        }
+        return score
+    }
+
+    nonisolated private static func recognizeLines(
+        in image: UIImage,
+        customWords: [String]
+    ) -> [OCRPassObservation] {
         guard let cgImage = image.cgImage else { return [] }
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = true
-        request.recognitionLanguages = ["ja-JP", "zh-Hans", "zh-Hant", "en-US"]
-        request.minimumTextHeight = 0.008
+
+        let passes: [OCRPass] = [
+            OCRPass(
+                language: .japanese,
+                languages: ["ja-JP"],
+                usesLanguageCorrection: true,
+                customWords: customWordsForPass(.japanese, from: customWords)
+            ),
+            OCRPass(
+                language: .chinese,
+                languages: ["zh-Hans", "zh-Hant"],
+                usesLanguageCorrection: false,
+                customWords: []
+            ),
+            OCRPass(
+                language: .english,
+                languages: ["en-US"],
+                usesLanguageCorrection: true,
+                customWords: customWordsForPass(.english, from: customWords)
+            )
+        ]
+
+        let requests = passes.map { pass -> VNRecognizeTextRequest in
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.recognitionLanguages = pass.languages
+            request.usesLanguageCorrection = pass.usesLanguageCorrection
+            if pass.usesLanguageCorrection && !pass.customWords.isEmpty {
+                request.customWords = pass.customWords
+            }
+            request.minimumTextHeight = 0.008
+            request.automaticallyDetectsLanguage = false
+            return request
+        }
 
         let handler = VNImageRequestHandler(cgImage: cgImage, orientation: .up, options: [:])
         do {
-            try handler.perform([request])
+            try handler.perform(requests)
         } catch {
             return []
         }
-        return request.results ?? []
+
+        var observations: [OCRPassObservation] = []
+        for (pass, request) in zip(passes, requests) {
+            for observation in request.results ?? [] {
+                let rawCandidates = observation.topCandidates(3)
+                var candidates: [OCRPassCandidate] = []
+                var seen: Set<String> = []
+                for candidate in rawCandidates {
+                    let text = candidate.string.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !text.isEmpty, seen.insert(text).inserted else { continue }
+                    candidates.append(OCRPassCandidate(
+                        language: pass.language,
+                        text: text,
+                        confidence: candidate.confidence,
+                        alternatives: []
+                    ))
+                }
+                guard !candidates.isEmpty else { continue }
+                let primary = candidates[0]
+                let alternatives = candidates.dropFirst().map(\.text)
+                observations.append(OCRPassObservation(
+                    language: pass.language,
+                    candidates: [OCRPassCandidate(
+                        language: primary.language,
+                        text: primary.text,
+                        confidence: primary.confidence,
+                        alternatives: alternatives
+                    )],
+                    boundingBox: observation.boundingBox
+                ))
+            }
+        }
+        return observations
+    }
+
+    nonisolated private static func customWordsForPass(_ language: OCRLanguage, from words: [String]) -> [String] {
+        switch language {
+        case .japanese:
+            return Array(words.filter { containsKana($0) || containsHan($0) }.prefix(200))
+        case .chinese:
+            // Vision 目前不支持中文语言修正与 customWords，独立中文请求只启用候选融合。
+            return []
+        case .english:
+            return Array(words.filter { isLatinText($0) }.prefix(200))
+        }
+    }
+
+    nonisolated private static func containsKana(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            (0x3040...0x309F).contains(scalar.value)
+                || (0x30A0...0x30FF).contains(scalar.value)
+                || (0x31F0...0x31FF).contains(scalar.value)
+                || (0xFF66...0xFF9F).contains(scalar.value)
+        }
+    }
+
+    nonisolated private static func containsHan(_ text: String) -> Bool {
+        text.unicodeScalars.contains { scalar in
+            (0x4E00...0x9FFF).contains(scalar.value)
+                || (0x3400...0x4DBF).contains(scalar.value)
+                || (0xF900...0xFAFF).contains(scalar.value)
+        }
+    }
+
+    nonisolated private static func isLatinText(_ text: String) -> Bool {
+        let hasLatin = text.unicodeScalars.contains { scalar in
+            (0x41...0x5A).contains(scalar.value) || (0x61...0x7A).contains(scalar.value)
+        }
+        return hasLatin && !containsHan(text) && !containsKana(text)
     }
 
     nonisolated private static func normalizedForOverlap(_ text: String) -> String {
@@ -294,10 +723,27 @@ final class HandwritingOCRService {
     }
 }
 
-private struct OCRLineCandidate {
-    let line: NoteHandwritingLine
-    let globalRect: CGRect
-    let normalizedText: String
+/// 用户手动纠正过的词，保存在本机 UserDefaults，用于后续 Vision 的 `customWords`。
+/// 该词库只是一条纠错提示，不参与同步，也不会修改已有笔记的原文。
+enum HandwritingUserLexicon {
+    nonisolated private static let storageKey = "handwritingOCR.customWords"
+    nonisolated private static let maxCount = 200
+
+    nonisolated static func words() -> [String] {
+        UserDefaults.standard.stringArray(forKey: storageKey) ?? []
+    }
+
+    nonisolated static func add(_ raw: String) {
+        let word = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !word.isEmpty, word.count <= 32 else { return }
+        var list = words()
+        guard !list.contains(word) else { return }
+        list.append(word)
+        if list.count > maxCount {
+            list.removeFirst(list.count - maxCount)
+        }
+        UserDefaults.standard.set(list, forKey: storageKey)
+    }
 }
 
 /// 后台扫描快照，仅携带判断是否需要识别所需的字段。
@@ -310,6 +756,7 @@ private struct PendingOCRScanJob: Sendable {
 }
 
 /// 按搜索关键词筛选手写识别行：优先返回同时包含全部关键词的行；多词跨行时退回包含任一关键词的行。
+/// 除精确匹配外还支持候选文本与轻量编辑距离模糊匹配，单字查询不做模糊以免噪声过大。
 enum HandwritingOCRSearch {
     nonisolated static func matchingLines(
         in lines: [NoteHandwritingLine],
@@ -317,13 +764,99 @@ enum HandwritingOCRSearch {
     ) -> [NoteHandwritingLine] {
         let tokens = SearchIndex.tokens(from: query)
         guard !tokens.isEmpty, !lines.isEmpty else { return [] }
-        let normalized = lines.map { ($0, SearchTextNormalizer.normalize($0.text)) }
+        let normalized = lines.map { line -> (NoteHandwritingLine, [String]) in
+            var texts: [String] = []
+            func append(_ raw: String) {
+                let value = SearchTextNormalizer.normalize(raw)
+                guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                      !texts.contains(value) else { return }
+                texts.append(value)
+            }
+            append(line.text)
+            for alternative in line.alternatives ?? [] {
+                append(alternative)
+            }
+            return (line, texts)
+        }
         let strong = normalized
-            .filter { _, text in tokens.allSatisfy { text.contains($0) } }
+            .filter { _, texts in
+                tokens.allSatisfy { token in
+                    texts.contains { $0.contains(token) }
+                }
+            }
             .map { $0.0 }
         if !strong.isEmpty { return strong }
         return normalized
-            .filter { _, text in tokens.contains { text.contains($0) } }
+            .filter { _, texts in
+                tokens.contains { token in
+                    texts.contains { fuzzyContains(token, in: $0) }
+                }
+            }
             .map { $0.0 }
+    }
+
+    /// 列表 / 全局搜索使用：在合并后的手写文本中匹配全部 token，先精确、再模糊。
+    nonisolated static func matchesText(_ text: String, tokens: [String]) -> Bool {
+        guard !tokens.isEmpty else { return false }
+        let normalized = SearchTextNormalizer.normalize(text)
+        guard !normalized.isEmpty else { return false }
+        if tokens.allSatisfy({ normalized.contains($0) }) { return true }
+        return tokens.allSatisfy { fuzzyContains($0, in: normalized) }
+    }
+
+    nonisolated static func fuzzyContains(_ token: String, in text: String) -> Bool {
+        guard !token.isEmpty, !text.isEmpty else { return false }
+        if text.contains(token) { return true }
+        let tokenChars = Array(token)
+        guard tokenChars.count >= 2 else { return false }
+        let threshold = fuzzyThreshold(for: tokenChars.count)
+        guard threshold > 0 else { return false }
+        // 按空白切成行 / 词附近的小片段，避免对整篇超长 OCR 文本逐个窗口计算编辑距离。
+        let segments = text.split(whereSeparator: { $0.isWhitespace })
+        for segment in segments {
+            let chars = Array(segment)
+            guard chars.count >= tokenChars.count - 1 else { continue }
+            if editDistance(tokenChars, chars) <= threshold { return true }
+            let minWindow = max(1, tokenChars.count - 1)
+            let maxWindow = min(chars.count, tokenChars.count + 1)
+            guard minWindow <= maxWindow else { continue }
+            for windowLength in minWindow...maxWindow {
+                guard windowLength <= chars.count else { continue }
+                for start in 0...(chars.count - windowLength) {
+                    let window = Array(chars[start..<(start + windowLength)])
+                    if editDistance(tokenChars, window) <= threshold { return true }
+                }
+            }
+        }
+        return false
+    }
+
+    nonisolated private static func fuzzyThreshold(for count: Int) -> Int {
+        switch count {
+        case 0...2: return 0
+        case 3...5: return 1
+        default: return 2
+        }
+    }
+
+    /// Levenshtein 编辑距离；只在较短的行 / 查询窗口上调用。
+    nonisolated private static func editDistance(_ lhs: [Character], _ rhs: [Character]) -> Int {
+        if lhs.isEmpty { return rhs.count }
+        if rhs.isEmpty { return lhs.count }
+        var previous = Array(0...rhs.count)
+        var current = Array(repeating: 0, count: rhs.count + 1)
+        for (i, left) in lhs.enumerated() {
+            current[0] = i + 1
+            for (j, right) in rhs.enumerated() {
+                let cost = left == right ? 0 : 1
+                current[j + 1] = min(
+                    previous[j + 1] + 1,
+                    current[j] + 1,
+                    previous[j] + cost
+                )
+            }
+            swap(&previous, &current)
+        }
+        return previous[rhs.count]
     }
 }

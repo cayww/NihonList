@@ -826,7 +826,7 @@ enum StudySearchEngine {
             }
             textFields.append(info.kind)
             if entry.note.hasInk { textFields.append("手写") }
-            let handwritingText = (entry.note.handwritingOCRText ?? "")
+            let handwritingText = (entry.note.handwritingSearchText ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let match = Self.noteMatchResult(
                 textFields: textFields,
@@ -889,7 +889,7 @@ enum StudySearchEngine {
         let trimmedHandwriting = handwritingText.trimmingCharacters(in: .whitespacesAndNewlines)
         let matchedText = MatchText.matches(textFields, tokens: tokens)
         let matchedHandwritingText = !trimmedHandwriting.isEmpty
-            && MatchText.matches([trimmedHandwriting], tokens: tokens)
+            && HandwritingOCRSearch.matchesText(trimmedHandwriting, tokens: tokens)
         return (matchedText || matchedHandwritingText, matchedHandwritingText && !matchedText)
     }
 

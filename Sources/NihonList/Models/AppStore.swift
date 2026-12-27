@@ -704,14 +704,50 @@ final class AppStore: ObservableObject {
         if note.handwritingOCRInkHash == result.inkHash,
            note.handwritingOCRVersion == result.version,
            note.handwritingOCRText == result.text,
+           note.handwritingOCRIndexText == result.indexText,
            note.handwritingOCRLines == result.lines {
             return
         }
         note.handwritingOCRText = result.text
+        note.handwritingOCRIndexText = result.indexText
         note.handwritingOCRLines = result.lines
         note.handwritingOCRInkHash = result.inkHash
         note.handwritingOCRVersion = result.version
         note.handwritingOCRUpdatedAt = result.recognizedAt
+        map[key] = note
+        state.notes = map
+        scheduleSave()
+    }
+
+    /// 写回用户对识别结果的手动校正。保留墨迹哈希和识别版本，避免后台扫描把校正覆盖掉；
+    /// 墨迹以后发生变化时仍会由 `clearHandwritingOCR()` 一并清理。
+    func applyHandwritingOCRCorrection(
+        text: String,
+        lines: [NoteHandwritingLine]?,
+        for key: String
+    ) {
+        guard var map = state.notes,
+              var note = map[key],
+              note.hasInk else {
+            return
+        }
+        let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let lines {
+            let cleanedLines = lines.compactMap { raw -> NoteHandwritingLine? in
+                var line = raw
+                let trimmed = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { return nil }
+                line.text = trimmed
+                return line
+            }
+            note.handwritingOCRLines = cleanedLines
+            note.handwritingOCRText = cleanedLines.map(\.text).joined(separator: "\n")
+        } else {
+            note.handwritingOCRText = trimmedText
+        }
+        // 旧候选文本可能仍包含被用户纠正掉的错误写法，保留它会绕过手动校正继续命中。
+        note.handwritingOCRIndexText = nil
+        note.handwritingOCRUpdatedAt = Date()
         map[key] = note
         state.notes = map
         scheduleSave()

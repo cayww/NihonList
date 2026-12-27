@@ -502,12 +502,16 @@ struct NoteHandwritingLine: Codable, Hashable, Sendable {
     var width: Double
     var height: Double
     var confidence: Float
+    /// 同一位置其它识别引擎 / 语言请求给出的候选文本，用于多语言融合后的检索与纠错。
+    var alternatives: [String]? = nil
 }
 
 /// 一次手写识别任务的完整结果；`inkHash` 对应被识别墨迹的 SHA256，用于丢弃过期结果。
 struct HandwritingOCRResult: Codable, Hashable, Sendable {
     var text: String
     var lines: [NoteHandwritingLine]
+    /// 整篇文档可检索的候选文本（包含多语言候选 / PKStrokeRecognizer 的 indexableContent）。
+    var indexText: String? = nil
     var inkHash: String
     var version: Int
     var recognizedAt: Date
@@ -535,6 +539,8 @@ struct UserNote: Codable, Hashable {
     var handwritingPageCount: Int? = nil
     /// 手写识别文本；nil 表示尚未识别，空字符串表示已识别但没有文字。
     var handwritingOCRText: String? = nil
+    /// 多语言候选 / 引擎索引文本；与主文本一起参与搜索，不直接展示在界面上。
+    var handwritingOCRIndexText: String? = nil
     /// 手写逐行识别结果，供后续按页定位与高亮。
     var handwritingOCRLines: [NoteHandwritingLine]? = nil
     /// 上述识别结果对应的墨迹 SHA256。
@@ -549,15 +555,48 @@ struct UserNote: Codable, Hashable {
     /// 清除与旧墨迹绑定的手写识别结果；墨迹变化后旧结果不能再用于搜索或定位。
     mutating func clearHandwritingOCR() {
         handwritingOCRText = nil
+        handwritingOCRIndexText = nil
         handwritingOCRLines = nil
         handwritingOCRInkHash = nil
         handwritingOCRVersion = nil
         handwritingOCRUpdatedAt = nil
     }
 
+    /// 当前手写内容的所有可检索文本候选：主文本、引擎索引文本以及逐行候选。
+    var handwritingSearchCandidates: [String] {
+        var result: [String] = []
+        func append(_ raw: String?) {
+            guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !trimmed.isEmpty,
+                  !result.contains(trimmed) else { return }
+            result.append(trimmed)
+        }
+        append(handwritingOCRText)
+        if let lines = handwritingOCRLines {
+            for line in lines {
+                append(line.text)
+                for alternative in line.alternatives ?? [] {
+                    append(alternative)
+                }
+            }
+        }
+        if let indexText = handwritingOCRIndexText {
+            for part in indexText.components(separatedBy: .newlines) {
+                append(part)
+            }
+        }
+        return result
+    }
+
+    /// 合并后的手写检索文本；不是 nil 时参与列表 / 全局搜索。
+    var handwritingSearchText: String? {
+        let candidates = handwritingSearchCandidates
+        return candidates.isEmpty ? nil : candidates.joined(separator: "\n")
+    }
+
     /// 是否有可用于搜索的手写识别文本。
     var hasSearchableHandwriting: Bool {
-        !(handwritingOCRText ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        handwritingSearchText != nil
     }
 
     /// 清洗后的标签列表。
