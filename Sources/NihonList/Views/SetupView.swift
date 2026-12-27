@@ -9,7 +9,7 @@ struct SetupView: View {
         appAnimationsEnabled ? (reduceMotion ? MotionSpec.quick : MotionSpec.screen) : nil
     }
 
-    /// 记录用户是否在首次引导里选择了「跳过」：跳过时不创建计划，直接进入主界面。
+    /// 首次引导是否已经结束：无论创建计划还是选择跳过，都记录为已结束，之后删除全部计划也不再回到引导。
     static let skippedKey = AppStore.setupSkippedKey
     @AppStorage(SetupView.skippedKey) private var setupSkipped = false
 
@@ -182,7 +182,7 @@ struct SetupView: View {
 
     private func start() {
         guard canStartNow else { return }
-        setupSkipped = false
+        setupSkipped = true
         let wordOn = wordEnabled
         let grammarOn = grammarEnabled
         withAnimation(setupAnimation) {

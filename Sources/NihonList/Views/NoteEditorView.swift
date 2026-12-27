@@ -5,6 +5,9 @@ import Combine
 /// 纯手写或空笔记直接进入编辑。编辑状态统一管理 Markdown 文字与 Apple Pencil 手写两种输入，
 /// 离开页面或点「完成」自动保存；文字与手写都为空时删除笔记。
 struct NoteEditorView: View {
+    /// 手写工具栏第二行统一控件高度：搜索图标与标签、纸张、页数胶囊同高，避免首次落笔时标题栏增高导致画布抖动。
+    private static let headerControlHeight: CGFloat = 28
+
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -536,7 +539,7 @@ struct NoteEditorView: View {
                 .accessibilityHint("多个标签可用空格、逗号或顿号分隔")
         }
         .padding(.horizontal, 9)
-        .frame(minWidth: 92, maxWidth: 180, minHeight: 28, alignment: .leading)
+        .frame(minWidth: 92, maxWidth: 180, minHeight: Self.headerControlHeight, maxHeight: Self.headerControlHeight, alignment: .leading)
         .background(Capsule().fill(Color.softFill))
     }
 
@@ -610,7 +613,7 @@ struct NoteEditorView: View {
                                 Image(systemName: showHandwritingSearch ? "magnifyingglass.circle.fill" : "magnifyingglass")
                                     .font(.system(size: 15, weight: .medium))
                                     .foregroundColor(showHandwritingSearch ? .brandAccent : .primary)
-                                    .frame(width: 28, height: 28)
+                                    .frame(width: Self.headerControlHeight, height: Self.headerControlHeight)
                                     .background(Circle().fill(Color.softFill))
                             }
                             .buttonStyle(.plain)
@@ -644,7 +647,7 @@ struct NoteEditorView: View {
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundColor(.primary)
                                 .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
+                                .frame(height: Self.headerControlHeight)
                                 .background(Capsule().fill(Color.softFill))
                         }
                         .accessibilityLabel("第 \(ink.currentPage) 页，共 \(ink.totalPages) 页")
@@ -658,7 +661,7 @@ struct NoteEditorView: View {
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundColor(.brandAccent)
                                 .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
+                                .frame(height: Self.headerControlHeight)
                                 .background(
                                     Capsule().fill(Color.brandAccent.opacity(0.12))
                                 )
@@ -668,6 +671,7 @@ struct NoteEditorView: View {
                         .accessibilityHint("在下方追加一页并滚动过去")
                     }
                 }
+                .frame(height: Self.headerControlHeight)
             }
             if isEditing && editMode == .ink && showHandwritingSearch {
                 handwritingSearchBar
@@ -835,7 +839,7 @@ struct NoteEditorView: View {
                 .foregroundColor(.primary)
                 .lineLimit(1)
                 .padding(.horizontal, 8)
-                .padding(.vertical, 4)
+                .frame(height: Self.headerControlHeight)
                 .background(Capsule().fill(Color.softFill))
         }
         .accessibilityLabel(paperStyle == .blank ? "纸张样式：空白" : "纸张样式：\(paperStyle.title)，\(paperDensity.accessibilityTitle)")

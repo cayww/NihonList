@@ -35,7 +35,7 @@ final class AppStore: ObservableObject {
     @Published var toast: String?
 
     static let reviewOffsets = PlanConfig.defaultReviewOffsets
-    /// 首次引导「跳过」标记；与 SetupView / RootView 的 @AppStorage 共用。
+    /// 首次引导已结束标记（创建计划或跳过都算结束）；与 SetupView / RootView 的 @AppStorage 共用。
     static let setupSkippedKey = "setup.skipped"
     private static let collectionPrefix = "collection:"
 
@@ -1665,7 +1665,8 @@ final class AppStore: ObservableObject {
             word: word,
             grammar: grammar,
             todayCheckedIn: checkedInToday,
-            deferredNotice: notice
+            deferredNotice: notice,
+            hasPlan: plan != nil || grammarPlan != nil
         )
     }
 

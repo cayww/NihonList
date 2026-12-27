@@ -645,6 +645,8 @@ struct HomeView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: expands ? .infinity : nil, alignment: .center)
                 .padding(.vertical, 4)
+            } else if !plan.hasPlan {
+                noPlanContent
             } else {
                 emptyPlanContent
             }
@@ -653,6 +655,15 @@ struct HomeView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .frame(maxHeight: expands ? .infinity : nil, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.card))
+    }
+
+    /// 没有任何学习计划时，主卡只显示简洁提示，不展示会让人误以为仍在加载的骨架占位。
+    private var noPlanContent: some View {
+        Text("暂时没有学习计划")
+            .font(.system(size: 15))
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, minHeight: 180, maxHeight: .infinity, alignment: .center)
     }
 
     /// 今日没有学习任务时保持主卡高度，用骨架屏式占位撑起结构：

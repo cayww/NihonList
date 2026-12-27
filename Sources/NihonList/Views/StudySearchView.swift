@@ -179,14 +179,17 @@ struct StudySearchView: View {
     // MARK: - Header
 
     private func header(_ results: StudySearchResults) -> some View {
-        VStack(spacing: 8) {
+        let statusText = headerText(results)
+        return VStack(spacing: 8) {
             SearchField(placeholder: "搜索单词、语法、生词本、笔记、真题…", text: $query)
             filterChips
-            HStack {
-                Text(headerText(results))
-                    .font(.system(size: 13))
-                    .foregroundColor(.secondary)
-                Spacer(minLength: 0)
+            if !statusText.isEmpty {
+                HStack {
+                    Text(statusText)
+                        .font(.system(size: 13))
+                        .foregroundColor(.secondary)
+                    Spacer(minLength: 0)
+                }
             }
         }
         .padding(.horizontal, 16)
@@ -220,7 +223,7 @@ struct StudySearchView: View {
     }
 
     private func headerText(_ results: StudySearchResults) -> String {
-        if tokens.isEmpty { return "覆盖完整单词库、语法库与全部学习本" }
+        if tokens.isEmpty { return "" }
         if !hasVisibleResults(results) { return "没有找到匹配的内容" }
         let prefix = results.isFuzzy ? "找到相近结果：" : "找到 "
         switch filter {
@@ -244,18 +247,18 @@ struct StudySearchView: View {
 
     private var emptyHintSection: some View {
         Section {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("一次搜遍单词库、语法库与全部学习本")
+            VStack(alignment: .leading, spacing: 10) {
+                Text("可搜索内容")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundColor(.primary)
-                hintLine("book", .blue, "完整单词库与语法库：搜单词、假名、释义、句型与语法说明")
-                hintLine("character.book.closed", .orange, "生词本 \(store.starredWords().count) 个词 · 语法本 \(store.starredGrammarCount()) 条语法会优先展示并标记来源")
-                hintLine("bookmark.fill", .red, "错题本与收藏本 \(store.wrongBookEntries().count) 道题：题干、原文、选项、答案、解析都会命中")
-                hintLine("note.text", .purple, "笔记本 \(store.allNotes().count) 篇：打字内容、标题与所属题目上下文")
-                if let index = searchStore.examIndex {
-                    hintLine("doc.text", .blue, "含本机已缓存试卷题目 \(index.questions.count) 道及其答案、解析")
+                hintLine("book", .blue, "单词：单词、假名、释义、音调、例句（生词本优先）")
+                hintLine("character.book.closed", .orange, "语法：句型、读音、释义、接续、说明、注意、例句（语法本优先）")
+                hintLine("bookmark.fill", .red, "错题与收藏：题干、原文、选项、译文、答案、解析")
+                hintLine("note.text", .purple, "笔记：正文、标题、标签、手写内容、关联上下文")
+                if searchStore.examIndex != nil {
+                    hintLine("doc.text", .blue, "真题：已缓存试卷的题干、选项、答案、解析、分类")
                 } else {
-                    hintLine("doc.text", .blue, "正在索引本机已缓存的试卷题目…")
+                    hintLine("doc.text", .blue, "真题：正在索引本机已缓存试卷…")
                 }
             }
             .padding(.vertical, 8)

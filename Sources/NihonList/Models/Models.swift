@@ -937,6 +937,8 @@ struct TodayPlanSummary: Equatable {
     var todayCheckedIn: Bool = false
     /// 例如「单词新计划明天开始」；nil 表示没有延后计划。
     var deferredNotice: String? = nil
+    /// 当前是否存在任意学习计划（当日任务为空时用于区分“没有计划”和“今天没任务”）。
+    var hasPlan: Bool = true
 
     var hasTasks: Bool { word != nil || grammar != nil }
 

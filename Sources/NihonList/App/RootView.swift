@@ -7,7 +7,7 @@ struct RootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var store = AppStore()
     @StateObject private var examPresenter = ExamDetailPresenter()
-    /// 首次引导点了「跳过」后不再强制回到引导页（仍可在主界面里创建计划）。
+    /// 首次引导完成后不再强制回到引导页；之后即使删光全部计划也留在主界面。
     @AppStorage(SetupView.skippedKey) private var setupSkipped = false
     /// 设置里的「界面动画」开关；默认开启，关闭后所有界面动效直接完成。
     @AppStorage(MotionDefaults.animationsEnabledKey) private var animationsEnabled = true
@@ -80,6 +80,10 @@ struct RootView: View {
     /// 启动加载完成后再触发提醒 / 同步 / 打卡，避免用空的初始状态执行副作用。
     private func bootstrapIfReady() {
         guard store.isReady else { return }
+        // 已有计划的旧安装也标记引导已结束，避免后续删除全部计划时被送回首次引导。
+        if store.plan != nil || store.grammarPlan != nil {
+            setupSkipped = true
+        }
         let s = store.settings
         // 即使提醒已关闭也调用一次，确保关闭/重置后能清掉系统中遗留的待触发通知。
         NotificationService.shared.sync(
