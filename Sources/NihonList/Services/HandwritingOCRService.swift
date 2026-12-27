@@ -14,8 +14,8 @@ import os
 final class HandwritingOCRService {
     static let shared = HandwritingOCRService()
 
-    /// 识别流程版本；修改分块、语言、融合策略或识别引擎后递增即可让旧笔记重新识别。
-    /// iOS 27 的笔画识别与旧版 Vision 结果不能混用，因此返回不同版本号。
+    /// 识别流程版本；修改分块、语言、融合策略或识别引擎后递增，待识别任务会按版本判断。
+    /// iOS 27 的笔画识别与 Vision 结果不能混用，因此返回不同版本号。
     nonisolated static var recognitionVersion: Int {
         if #available(iOS 27.0, *) {
             return 3000 + PKStrokeRecognizer.recognitionVersion

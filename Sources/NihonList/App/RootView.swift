@@ -48,7 +48,7 @@ struct RootView: View {
                 ExamOverlayHost()
             }
         }
-        .tint(.brandBlue)
+        .tint(.brandAccent)
         .task { store.startInitialLoadIfNeeded() }
         .onAppear { bootstrapIfReady() }
         .onChange(of: store.isReady) { _, ready in

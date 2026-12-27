@@ -90,7 +90,7 @@ struct GrammarPlanSheet: View {
             } label: {
                 Text("第 \(day) 天")
                     .font(.system(size: 12, weight: (isViewing || isCurrent) ? .semibold : .regular))
-                    .foregroundColor(canJump ? .brandBlue : .primary)
+                    .foregroundColor(canJump ? .brandAccent : .primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
                     .frame(width: dayColWidth, height: 34)
@@ -109,8 +109,8 @@ struct GrammarPlanSheet: View {
     }
 
     private func rowBackground(isViewing: Bool, isCurrent: Bool) -> Color {
-        if isViewing { return Color.brandBlue.opacity(0.10) }
-        if isCurrent { return Color.brandBlue.opacity(0.05) }
+        if isViewing { return Color.brandAccent.opacity(0.10) }
+        if isCurrent { return Color.brandAccent.opacity(0.05) }
         return Color.clear
     }
 

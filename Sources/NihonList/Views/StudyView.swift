@@ -757,7 +757,7 @@ struct StudyView: View {
                     } label: {
                         Label(revealed.contains(word.id) ? "隐藏" : "显示", systemImage: "eye")
                     }
-                    .tint(.brandBlue)
+                    .tint(.brandAccent)
                 }
                 Button {
                     let wasStarred = store.isStarred(word.id)

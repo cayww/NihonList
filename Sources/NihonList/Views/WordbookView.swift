@@ -77,7 +77,7 @@ struct WordbookView: View {
                                         } label: {
                                             Label("修改", systemImage: "pencil")
                                         }
-                                        .tint(.brandBlue)
+                                        .tint(.brandAccent)
                                     }
                                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                         Button(role: .destructive) {

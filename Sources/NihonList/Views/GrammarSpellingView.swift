@@ -619,15 +619,15 @@ struct GrammarSpellingView: View {
     ) -> some View {
         let base = Text(text)
             .font(.system(size: 24, weight: .medium))
-            .foregroundColor(isPicked ? .brandBlue : (isHint ? .secondary : .clear))
+            .foregroundColor(isPicked ? .brandAccent : (isHint ? .secondary : .clear))
             .frame(minWidth: 34, minHeight: 46)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(isHint ? Color.brandBlue.opacity(0.07) : Color.softFill)
+                    .fill(isHint ? Color.brandAccent.opacity(0.07) : Color.softFill)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(isHint ? Color.brandBlue.opacity(0.4) : Color.clear, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .stroke(isHint ? Color.brandAccent.opacity(0.4) : Color.clear, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
             )
         if let matchedID {
             base.matchedGeometryEffect(id: matchedID, in: tileNamespace)

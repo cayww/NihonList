@@ -781,7 +781,7 @@ struct GrammarPlanStudyView: View {
                 } label: {
                     Label(revealed.contains(point.id) ? "隐藏" : "显示", systemImage: "eye")
                 }
-                .tint(.brandBlue)
+                .tint(.brandAccent)
             }
             Button {
                 store.toggleGrammarMastered(point.id)

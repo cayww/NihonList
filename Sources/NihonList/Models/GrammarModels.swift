@@ -170,7 +170,7 @@ final class GrammarStore {
         data[library] ?? LibraryData(items: [], collections: [], byID: [:], collectionCounts: [:])
     }
 
-    /// 级别显示名：JLPT 级别加前缀，未标级的旧条目归入「其他语法」。
+    /// 级别显示名：JLPT 级别加前缀，未标级条目归入「其他语法」。
     static func levelTitle(_ level: String) -> String {
         level == unleveledTag ? "其他语法" : "JLPT \(level)"
     }

@@ -363,7 +363,7 @@ struct DictionarySheet: View {
                             Text(dict.name)
                             Spacer()
                             Image(systemName: "globe")
-                                .foregroundColor(.brandBlue)
+                                .foregroundColor(.brandAccent)
                         }
                     }
                 }

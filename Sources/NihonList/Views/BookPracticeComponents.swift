@@ -77,7 +77,7 @@ struct WordPracticeFilterSheet: View {
                                 .lineLimit(1)
                             Image(systemName: included ? "checkmark.circle.fill" : "circle")
                                 .font(.system(size: 20))
-                                .foregroundColor(included ? .brandBlue : Color.secondary.opacity(0.4))
+                                .foregroundColor(included ? .brandAccent : Color.secondary.opacity(0.4))
                         }
                         .padding(.vertical, 3)
                         .contentShape(Rectangle())
@@ -139,7 +139,7 @@ struct GrammarPracticeFilterSheet: View {
                                 .lineLimit(1)
                             Image(systemName: included ? "checkmark.circle.fill" : "circle")
                                 .font(.system(size: 20))
-                                .foregroundColor(included ? .brandBlue : Color.secondary.opacity(0.4))
+                                .foregroundColor(included ? .brandAccent : Color.secondary.opacity(0.4))
                         }
                         .padding(.vertical, 3)
                         .contentShape(Rectangle())

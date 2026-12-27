@@ -112,9 +112,9 @@ enum VocabLibrary: String, CaseIterable, Identifiable {
         self == .standard ? [.n5, .n4, .n3, .n2, .n1] : [.n5, .n4, .n3, .n2, .n1, .unleveled]
     }
 
-    /// 计划键前缀：标准库沿用旧键（`N5` / `collection:…`），扩展库加 `ext:` 前缀避免冲突。
+    /// 计划键前缀，区分标准库与扩展库的同名级别、合集。
     var planKeyPrefix: String {
-        self == .standard ? "" : "ext:"
+        rawValue + ":"
     }
 }
 
@@ -142,7 +142,7 @@ enum GrammarLibrary: String, CaseIterable, Identifiable {
     }
 
     var planKeyPrefix: String {
-        self == .standard ? "" : "ext:"
+        rawValue + ":"
     }
 }
 
@@ -591,7 +591,7 @@ struct UserNote: Codable, Hashable {
 
     var hasInk: Bool { !(inkData ?? Data()).isEmpty }
 
-    /// 编辑前为尚无逐字段记录的旧笔记补齐基线，避免未改字段借用新的 updatedAt 冒充刚编辑过。
+    /// 编辑前补齐尚未记录的字段编辑时间，避免未改字段借用新的 updatedAt 冒充刚编辑过。
     mutating func seedSyncFieldEditedAtIfNeeded() {
         guard syncFieldEditedAt == nil else { return }
         var map: [String: Date] = [:]

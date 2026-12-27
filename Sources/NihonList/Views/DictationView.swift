@@ -579,7 +579,7 @@ struct DictationView: View {
                 Text(label)
                     .font(.system(size: 15))
             }
-            .foregroundColor(.brandBlue)
+            .foregroundColor(.brandAccent)
             .padding(.horizontal, 14)
             .frame(height: 42)
             .contentShape(Capsule(style: .continuous))
@@ -595,7 +595,7 @@ struct DictationView: View {
         } label: {
             Image(systemName: icon)
                 .font(.system(size: size >= 48 ? 20 : 17, weight: .medium))
-                .foregroundColor(.brandBlue)
+                .foregroundColor(.brandAccent)
                 .frame(width: size, height: size)
                 .contentShape(Circle())
                 .contentTransition(motionAllowed ? .symbolEffect(.replace) : .identity)
@@ -682,7 +682,7 @@ struct DictationView: View {
                     .foregroundColor(.secondary)
                     .lineLimit(1)
                 Image(systemName: included ? "checkmark.circle.fill" : "circle")
-                    .foregroundColor(included ? .brandBlue : Color.secondary.opacity(0.4))
+                    .foregroundColor(included ? .brandAccent : Color.secondary.opacity(0.4))
             }
             .padding(.vertical, 3)
             .contentShape(Rectangle())

@@ -196,8 +196,6 @@ extension Color {
             ? UIColor(red: 0.753, green: 0.275, blue: 0.204, alpha: 1)
             : UIColor(red: 0.698, green: 0.227, blue: 0.153, alpha: 1)
     })
-    /// 兼容旧引用的别名。
-    static let brandBlue = brandAccent
     /// 完成状态：系统语义绿，保持克制。
     static let doneGreen = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark

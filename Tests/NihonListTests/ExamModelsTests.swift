@@ -103,8 +103,8 @@ final class ExamModelsTests: XCTestCase {
 
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         object.removeValue(forKey: "examSessions")
-        let legacyData = try JSONSerialization.data(withJSONObject: object)
-        XCTAssertThrowsError(try JSONDecoder().decode(BackupArchive.self, from: legacyData))
+        let incompleteData = try JSONSerialization.data(withJSONObject: object)
+        XCTAssertThrowsError(try JSONDecoder().decode(BackupArchive.self, from: incompleteData))
     }
 
 }

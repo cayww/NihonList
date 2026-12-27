@@ -25,9 +25,8 @@ enum UserSettingsKeys {
     static let dictationAutoNext = "settings.dictationAutoNext"
     static let dictationLoopPlaylist = "settings.dictationLoopPlaylist"
     static let dictationContentModeRaw = "settings.dictationContentModeRaw"
-    /// 沿用已有的 AppStorage 键名，避免升级后丢失用户当前的界面开关。
-    static let animationsEnabled = "animationsEnabled"
-    static let hapticFeedbackEnabled = "hapticFeedbackEnabled"
+    static let animationsEnabled = "settings.animationsEnabled"
+    static let hapticFeedbackEnabled = "settings.hapticFeedbackEnabled"
 
     static let allPreferenceKeys: [String] = [
         displayMode, singleStyle, tapBehavior, grammarDisplayMode, grammarTapBehavior,

@@ -986,18 +986,15 @@ final class AppStore: ObservableObject {
 
     // MARK: Library context
 
-    static let extendedPrefix = "ext:"
-
     var vocabLibrary: VocabLibrary { settings.vocabLibrary }
     var grammarLibrary: GrammarLibrary { settings.grammarLibrary }
 
-    /// 计划键所属的内置库（扩展库计划键统一带 `ext:` 前缀）。
     static func library(forPlanKey key: String) -> VocabLibrary {
-        key.hasPrefix(extendedPrefix) ? .extended : .standard
+        VocabLibrary.allCases.first { key.hasPrefix($0.planKeyPrefix) } ?? .standard
     }
 
     static func grammarLibrary(forPlanKey key: String) -> GrammarLibrary {
-        key.hasPrefix(extendedPrefix) ? .extended : .standard
+        GrammarLibrary.allCases.first { key.hasPrefix($0.planKeyPrefix) } ?? .standard
     }
 
     static func levelPlanKey(level: JLPTLevel, library: VocabLibrary) -> String {
@@ -1006,18 +1003,13 @@ final class AppStore: ObservableObject {
     }
 
     static func parseLevelPlanKey(_ key: String) -> (library: VocabLibrary, level: JLPTLevel)? {
-        if key.hasPrefix(extendedPrefix) {
-            let rest = String(key.dropFirst(extendedPrefix.count))
-            let raw = rest == "未分级" ? "" : rest
-            guard let lv = JLPTLevel(rawValue: raw) else { return nil }
-            return (.extended, lv)
-        }
-        guard let lv = JLPTLevel(rawValue: key) else { return nil }
-        return (.standard, lv)
-    }
-
-    static func collectionPlanKey(collectionID: String) -> String {
-        collectionPrefix + collectionID
+        let library = Self.library(forPlanKey: key)
+        let prefix = library.planKeyPrefix
+        guard key.hasPrefix(prefix) else { return nil }
+        let rest = String(key.dropFirst(prefix.count))
+        let raw = rest == "未分级" ? "" : rest
+        guard let level = JLPTLevel(rawValue: raw) else { return nil }
+        return (library, level)
     }
 
     static func collectionPlanKey(collectionID: String, library: VocabLibrary) -> String {
@@ -2199,8 +2191,10 @@ final class AppStore: ObservableObject {
     /// 当前激活的语法计划对应的 JLPT 级别（合集计划或无级别返回 nil）；键可跨标准 / 扩展库。
     var grammarActiveLevel: String? {
         guard let key = grammarActiveKey else { return nil }
-        let prefix = Self.extendedPrefix
-        let rest = key.hasPrefix(prefix) ? String(key.dropFirst(prefix.count)) : key
+        let library = Self.grammarLibrary(forPlanKey: key)
+        let prefix = library.planKeyPrefix
+        guard key.hasPrefix(prefix) else { return nil }
+        let rest = String(key.dropFirst(prefix.count))
         if rest.hasPrefix(Self.collectionPrefix) { return nil }
         return GrammarStore.shared.levels.contains(rest) ? rest : nil
     }
