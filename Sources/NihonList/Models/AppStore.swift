@@ -542,10 +542,13 @@ final class AppStore: ObservableObject {
         state.notes?[key]?.inkData ?? Data()
     }
 
-    /// 文字或手写任一非空都算有笔记。
+    /// 文字、手写或自定义标题任一非空都算有笔记。
     func hasNote(for key: String) -> Bool {
         guard let note = state.notes?[key] else { return false }
-        return !note.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || note.hasInk
+        let title = note.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return !note.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || !title.isEmpty
+            || note.hasInk
     }
 
     /// 保存笔记：文字与手写都为空时删除条目；内容未变化时直接返回，避免无修改退出也刷新更新时间。
@@ -572,6 +575,69 @@ final class AppStore: ObservableObject {
         )
         state.notes = map.isEmpty ? nil : map
         scheduleSave()
+    }
+
+    /// 保存自定义笔记：标题、标签与置顶状态随同一条 `UserNote` 进入现有 SQLite / 备份 / iCloud 同步。
+    /// 标题、正文与手写都为空时删除条目（仅剩标签或置顶不单独保留）。
+    func setCustomNote(
+        key: String,
+        title: String,
+        content: String,
+        inkData: Data?,
+        tags: [String],
+        isPinned: Bool
+    ) {
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanContent = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ink = (inkData?.isEmpty ?? true) ? nil : inkData
+        let cleanTags = Self.normalizedNoteTags(tags)
+        var map = state.notes ?? [:]
+        if cleanTitle.isEmpty && cleanContent.isEmpty && ink == nil {
+            guard map.removeValue(forKey: key) != nil else { return }
+            state.notes = map.isEmpty ? nil : map
+            scheduleSave()
+            return
+        }
+        if let existing = map[key] {
+            let existingInk = existing.hasInk ? existing.inkData : nil
+            let existingTags = existing.tags ?? []
+            let existingPinned = existing.isPinned ?? false
+            if (existing.title ?? "") == cleanTitle,
+               existing.content == content,
+               existingInk == ink,
+               existingTags == cleanTags,
+               existingPinned == isPinned {
+                return
+            }
+        }
+        let now = Date()
+        var updated = map[key] ?? UserNote(content: content, createdAt: now, updatedAt: now)
+        updated.title = cleanTitle.isEmpty ? nil : cleanTitle
+        updated.content = content
+        updated.updatedAt = now
+        updated.inkData = ink
+        updated.tags = cleanTags.isEmpty ? nil : cleanTags
+        updated.isPinned = isPinned ? true : nil
+        map[key] = updated
+        state.notes = map.isEmpty ? nil : map
+        scheduleSave()
+    }
+
+    /// 标签规范化：去首尾空白与 #、按空白/逗号/顿号拆分、去重并保持原顺序。
+    static func normalizedNoteTags(_ rawTags: [String]) -> [String] {
+        var result: [String] = []
+        var seen = Set<String>()
+        for raw in rawTags {
+            let pieces = raw.components(separatedBy: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ",，、#")))
+            for piece in pieces {
+                let tag = piece.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !tag.isEmpty else { continue }
+                let folded = tag.lowercased()
+                guard seen.insert(folded).inserted else { continue }
+                result.append(tag)
+            }
+        }
+        return result
     }
 
     func allNotes() -> [(key: String, note: UserNote)] {

@@ -447,15 +447,48 @@ struct StudySession: Codable, Hashable, Identifiable {
     var kind: String
 }
 
-/// 用户个人笔记（Markdown 文字 + 可选 Apple Pencil 手写墨迹），挂到单词 / 语法 / 题目。
+/// 用户个人笔记（Markdown 文字 + 可选 Apple Pencil 手写墨迹）。
+/// 既挂在单词 / 语法 / 题目上，也支持 `custom:<UUID>` 的独立自定义笔记。
 struct UserNote: Codable, Hashable {
     var content: String
     var createdAt: Date
     var updatedAt: Date
     /// 手写墨迹（PencilKit `PKDrawing.dataRepresentation()`）；nil 表示没有手写内容，兼容旧笔记。
     var inkData: Data? = nil
+    /// 自定义笔记标题；旧笔记与关联合并笔记为 nil。
+    var title: String? = nil
+    /// 自定义笔记标签（不带 #）；旧数据为 nil。
+    var tags: [String]? = nil
+    /// 自定义笔记是否置顶；nil / false 表示未置顶。
+    var isPinned: Bool? = nil
 
     var hasInk: Bool { !(inkData ?? Data()).isEmpty }
+
+    /// 列表与搜索展示用标题：优先自定义标题，其次正文第一行，最后回退为「未命名笔记」。
+    var displayTitle: String {
+        let cleanTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !cleanTitle.isEmpty { return cleanTitle }
+        let firstLine = content
+            .split(whereSeparator: \.isNewline)
+            .map(String.init)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first { !$0.isEmpty } ?? ""
+        guard !firstLine.isEmpty else { return "未命名笔记" }
+        return String(firstLine.prefix(30))
+    }
+}
+
+/// 个人笔记键的统一约定：`word:` / `grammar:` / `exam:` 为关联笔记，`custom:` 为自定义笔记。
+enum NoteKey {
+    static let customPrefix = "custom:"
+
+    static func isCustom(_ key: String) -> Bool {
+        key.hasPrefix(customPrefix)
+    }
+
+    static func newCustomKey() -> String {
+        "\(customPrefix)\(UUID().uuidString)"
+    }
 }
 
 /// 句子结构解析记录：每句保留最近一次解析原文、参考译文与结果，供「历史记录」回看。

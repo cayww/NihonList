@@ -18,6 +18,9 @@ struct NoteEditorView: View {
     let embeddedInNavigation: Bool
 
     @State private var text: String
+    @State private var customTitle: String
+    @State private var tagsText: String
+    @State private var isPinned: Bool
     @StateObject private var ink: NoteInkStore
     /// 本机缺少试卷缓存时自动从 R2 补全，成功后发布 revision 驱动这里重算题目上下文。
     @ObservedObject private var noteContextLoader = NoteContextLoader.shared
@@ -44,6 +47,9 @@ struct NoteEditorView: View {
         subtitle: String? = nil,
         initialText: String = "",
         initialInkData: Data = Data(),
+        initialTitle: String = "",
+        initialTags: [String] = [],
+        initialPinned: Bool = false,
         selectedOverride: Int? = nil,
         embeddedInNavigation: Bool = false
     ) {
@@ -53,12 +59,29 @@ struct NoteEditorView: View {
         self.selectedOverride = selectedOverride
         self.embeddedInNavigation = embeddedInNavigation
         _text = State(initialValue: initialText)
+        _customTitle = State(initialValue: initialTitle)
+        _tagsText = State(initialValue: initialTags.joined(separator: " "))
+        _isPinned = State(initialValue: initialPinned)
         _ink = StateObject(wrappedValue: NoteInkStore(data: initialInkData))
         let hasText = !initialText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let hasInk = !initialInkData.isEmpty
+        let hasCustomTitle = NoteKey.isCustom(noteKey)
+            && !initialTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         // 新增笔记默认直接编辑；已有笔记默认预览，点「编辑」后再修改。
-        _isEditing = State(initialValue: !hasText && !hasInk)
+        _isEditing = State(initialValue: !hasText && !hasInk && !hasCustomTitle)
         _editMode = State(initialValue: hasInk && !hasText ? .ink : .text)
+    }
+
+    private var isCustomNote: Bool {
+        NoteKey.isCustom(noteKey)
+    }
+
+    private var cleanCustomTitle: String {
+        customTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var parsedTags: [String] {
+        AppStore.normalizedNoteTags([tagsText])
     }
 
     private var hasTextContent: Bool {
@@ -66,11 +89,12 @@ struct NoteEditorView: View {
     }
 
     private var hasAnyContent: Bool {
-        hasTextContent || !ink.isEmpty
+        hasTextContent || !ink.isEmpty || (isCustomNote && !cleanCustomTitle.isEmpty)
     }
 
     private var questionContext: ExamNoteContext? {
-        ExamNoteResolver.resolveContext(
+        guard !isCustomNote else { return nil }
+        return ExamNoteResolver.resolveContext(
             noteKey: noteKey,
             store: store,
             selectedOverride: selectedOverride
@@ -78,6 +102,15 @@ struct NoteEditorView: View {
     }
 
     private var displayTitle: String {
+        if isCustomNote {
+            if !cleanCustomTitle.isEmpty { return cleanCustomTitle }
+            let firstLine = text
+                .split(whereSeparator: \.isNewline)
+                .map(String.init)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty } ?? ""
+            return firstLine.isEmpty ? "未命名笔记" : String(firstLine.prefix(30))
+        }
         if let ctx = questionContext {
             return ctx.questionNumber.map { "\(ctx.examTitle) · 第 \($0) 题" } ?? ctx.examTitle
         }
@@ -85,6 +118,10 @@ struct NoteEditorView: View {
     }
 
     private var displaySubtitle: String? {
+        if isCustomNote {
+            let tags = parsedTags
+            return tags.isEmpty ? nil : tags.map { "#\($0)" }.joined(separator: " ")
+        }
         if let ctx = questionContext {
             let parts = [ctx.examTag.map { "JLPT \($0)" }, ctx.categoryTitle]
                 .compactMap { $0 }
@@ -107,6 +144,7 @@ struct NoteEditorView: View {
             clipPlayer.stop()
         }
         .task(id: noteKey) {
+            guard !isCustomNote else { return }
             noteContextLoader.prepare(noteKey: noteKey, store: store)
         }
         .presentationDragIndicator(.visible)
@@ -123,7 +161,7 @@ struct NoteEditorView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AppBackground())
-        .navigationTitle("笔记本")
+        .navigationTitle(isCustomNote ? "自定义笔记" : "笔记本")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbar {
@@ -137,6 +175,14 @@ struct NoteEditorView: View {
                 }
                 if hasAnyContent || store.hasNote(for: noteKey) {
                     Menu {
+                        if isCustomNote {
+                            Button {
+                                isPinned.toggle()
+                                ToolHaptic.tap()
+                            } label: {
+                                Label(isPinned ? "取消置顶" : "置顶", systemImage: isPinned ? "pin.slash" : "pin")
+                            }
+                        }
                         if !ink.isEmpty {
                             Button(role: .destructive) {
                                 showClearInkConfirm = true
@@ -234,7 +280,7 @@ struct NoteEditorView: View {
     private var previewPlaceholder: String? {
         if previewShowsText || previewShowsInk { return nil }
         switch previewMode {
-        case .mixed: return hasAnyContent ? nil : "（暂无笔记）"
+        case .mixed: return (hasTextContent || !ink.isEmpty) ? nil : (isCustomNote ? "（暂无正文）" : "（暂无笔记）")
         case .text: return "（暂无文字笔记）"
         case .ink: return "（暂无手写笔记）"
         }
@@ -249,15 +295,38 @@ struct NoteEditorView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(displayTitle)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(.primary)
-                        .lineLimit(1)
-                    if let subtitle = displaySubtitle, !subtitle.isEmpty {
-                        Text(subtitle)
+                    if isCustomNote && isEditing {
+                        TextField("标题", text: $customTitle)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(.primary)
+                            .textFieldStyle(.plain)
+                            .submitLabel(.done)
+                            .accessibilityLabel("笔记标题")
+                        TextField("添加标签，用空格分隔", text: $tagsText)
                             .font(.system(size: 13))
                             .foregroundColor(.secondary)
-                            .lineLimit(2)
+                            .textFieldStyle(.plain)
+                            .submitLabel(.done)
+                            .accessibilityLabel("笔记标签")
+                    } else {
+                        HStack(spacing: 5) {
+                            if isCustomNote && isPinned {
+                                Image(systemName: "pin.fill")
+                                    .font(.system(size: 11))
+                                    .foregroundColor(.brandAccent)
+                                    .accessibilityLabel("已置顶")
+                            }
+                            Text(displayTitle)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundColor(.primary)
+                                .lineLimit(1)
+                        }
+                        if let subtitle = displaySubtitle, !subtitle.isEmpty {
+                            Text(subtitle)
+                                .font(.system(size: 13))
+                                .foregroundColor(.secondary)
+                                .lineLimit(2)
+                        }
                     }
                 }
                 Spacer(minLength: 8)
@@ -500,13 +569,28 @@ struct NoteEditorView: View {
     private func save() {
         guard !isDeleted else { return }
         ink.syncFromCanvas()
-        store.setNote(text, inkData: ink.data.isEmpty ? nil : ink.data, for: noteKey)
+        let inkData: Data? = ink.data.isEmpty ? nil : ink.data
+        if isCustomNote {
+            store.setCustomNote(
+                key: noteKey,
+                title: customTitle,
+                content: text,
+                inkData: inkData,
+                tags: parsedTags,
+                isPinned: isPinned
+            )
+        } else {
+            store.setNote(text, inkData: inkData, for: noteKey)
+        }
     }
 
     private func deleteNote() {
         isDeleted = true
         store.setNote("", inkData: nil, for: noteKey)
         text = ""
+        customTitle = ""
+        tagsText = ""
+        isPinned = false
         dismiss()
     }
 }
@@ -589,6 +673,7 @@ enum NotesSourceFilter: String, CaseIterable, Identifiable {
     case word
     case grammar
     case exam
+    case custom
 
     var id: String { rawValue }
 
@@ -598,6 +683,7 @@ enum NotesSourceFilter: String, CaseIterable, Identifiable {
         case .word: return "单词"
         case .grammar: return "语法"
         case .exam: return "真题"
+        case .custom: return "自定义"
         }
     }
 }
@@ -623,6 +709,8 @@ struct NotesListView: View {
     @State private var examGroups: [NoteExamGroup] = []
     @State private var expandedExamGroupIDs: Set<String> = []
     @State private var scopedCount = 0
+    @State private var newCustomNoteKey: String?
+    @State private var showNewCustomNote = false
 
     fileprivate struct NoteListItem: Identifiable {
         let key: String
@@ -721,8 +809,25 @@ struct NotesListView: View {
             .onChange(of: sourceFilter) { _, _ in applyFilter() }
             .onDebouncedSearch(query) { value in settledQuery = value }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if scope == .all {
+                        Button {
+                            createCustomNote()
+                        } label: {
+                            Image(systemName: "square.and.pencil")
+                        }
+                        .accessibilityLabel("新建自定义笔记")
+                    }
                     Button("完成") { dismiss() }
+                }
+            }
+            .navigationDestination(isPresented: $showNewCustomNote) {
+                if let noteKey = newCustomNoteKey {
+                    NoteEditorView(
+                        noteKey: noteKey,
+                        title: "",
+                        embeddedInNavigation: true
+                    )
                 }
             }
         }
@@ -748,6 +853,12 @@ struct NotesListView: View {
         ToolHaptic.tap()
     }
 
+    private func createCustomNote() {
+        newCustomNoteKey = NoteKey.newCustomKey()
+        showNewCustomNote = true
+        ToolHaptic.tap()
+    }
+
     private func noteLinkRow(_ item: NoteListItem) -> some View {
         NavigationLink {
             NoteEditorView(
@@ -756,6 +867,9 @@ struct NotesListView: View {
                 subtitle: item.subtitle,
                 initialText: item.note.content,
                 initialInkData: item.note.inkData ?? Data(),
+                initialTitle: item.note.title ?? "",
+                initialTags: item.note.tags ?? [],
+                initialPinned: item.note.isPinned == true,
                 embeddedInNavigation: true
             )
         } label: {
@@ -789,10 +903,13 @@ struct NotesListView: View {
     }
 
     private var emptyMessage: String {
+        if scope == .all && sourceFilter == .custom {
+            return "点右上角按钮，新建一条自定义笔记。"
+        }
         let filteredSourceEmpty = scope == .all && sourceFilter != .all
         return filteredSourceEmpty
             ? "在对应的单词、语法或真题里写下笔记后，会出现在这里。"
-            : "在单词、语法或真题里写下的笔记，会汇总到这里。"
+            : "在单词、语法或真题里写下的笔记，或新建的自定义笔记，会汇总到这里。"
     }
 
     private var emptyRow: some View {
@@ -833,6 +950,12 @@ struct NotesListView: View {
                     .font(.system(size: 15, weight: .medium))
                     .foregroundColor(.primary)
                     .lineLimit(1)
+                if item.note.isPinned == true {
+                    Image(systemName: "pin.fill")
+                        .font(.system(size: 11))
+                        .foregroundColor(.brandAccent)
+                        .accessibilityLabel("已置顶")
+                }
                 if item.note.hasInk {
                     Image(systemName: "pencil.tip")
                         .font(.system(size: 12))
@@ -841,14 +964,14 @@ struct NotesListView: View {
                 }
                 Spacer(minLength: 8)
             }
-            if item.source == .exam, !item.subtitle.isEmpty {
+            if item.source == .exam || item.source == .custom, !item.subtitle.isEmpty {
                 Text(item.subtitle)
                     .font(.system(size: 12))
                     .foregroundColor(.secondary)
                     .lineLimit(2)
             }
             if item.note.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Text("手写笔记")
+                Text(item.note.hasInk ? "手写笔记" : (item.source == .custom ? "暂无正文" : "手写笔记"))
                     .font(.system(size: 13))
                     .foregroundColor(.secondary)
             } else {
@@ -863,9 +986,10 @@ struct NotesListView: View {
 
     private func rebuildBase() {
         cachedNotes = store.allNotes().map { entry in
-            let info = title(for: entry.key)
+            let info = title(for: entry.key, note: entry.note)
             let inkTag = entry.note.hasInk ? "手写" : ""
-            let text = SearchTextNormalizer.normalize("\(entry.note.content) \(inkTag) \(entry.key) \(info.title) \(info.subtitle) \(info.kind)")
+            let tagText = (entry.note.tags ?? []).joined(separator: " ")
+            let text = SearchTextNormalizer.normalize("\(entry.note.content) \(inkTag) \(tagText) \(entry.key) \(info.title) \(info.subtitle) \(info.kind)")
             return NoteListItem(
                 key: entry.key,
                 note: entry.note,
@@ -890,11 +1014,18 @@ struct NotesListView: View {
             ? cachedNotes
             : cachedNotes.filter { $0.source == source }
         scopedCount = scoped.count
+        // 置顶优先，其余保持按最近更新时间倒序。
+        let ordered = scoped.sorted { a, b in
+            let aPinned = a.note.isPinned == true
+            let bPinned = b.note.isPinned == true
+            if aPinned != bPinned { return aPinned }
+            return a.note.updatedAt > b.note.updatedAt
+        }
         let toks = SearchIndex.tokens(from: settledQuery)
         if toks.isEmpty {
-            items = scoped
+            items = ordered
         } else {
-            items = scoped.filter { item in
+            items = ordered.filter { item in
                 toks.allSatisfy { item.searchText.contains($0) }
             }
         }
@@ -928,6 +1059,7 @@ struct NotesListView: View {
     }
 
     private func source(for key: String) -> NotesSourceFilter {
+        if NoteKey.isCustom(key) { return .custom }
         if key.hasPrefix("word:") { return .word }
         if key.hasPrefix("grammar:") { return .grammar }
         if key.hasPrefix("exam:") { return .exam }
@@ -943,7 +1075,18 @@ struct NotesListView: View {
         let questionNumber: Int?
     }
 
-    private func title(for key: String) -> NoteTitleInfo {
+    private func title(for key: String, note: UserNote) -> NoteTitleInfo {
+        if NoteKey.isCustom(key) {
+            let tags = (note.tags ?? []).map { "#\($0)" }.joined(separator: " ")
+            return NoteTitleInfo(
+                kind: "自定义",
+                title: note.displayTitle,
+                subtitle: tags,
+                examGroupID: nil,
+                examGroupTitle: nil,
+                questionNumber: nil
+            )
+        }
         let parts = key.split(separator: ":", maxSplits: 1).map(String.init)
         let kind = parts.first ?? ""
         let id = parts.count > 1 ? parts[1] : ""

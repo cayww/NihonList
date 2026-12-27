@@ -239,7 +239,7 @@ struct StudySearchView: View {
                 hintLine("book", .blue, "完整单词库与语法库：搜单词、假名、释义、句型与语法说明")
                 hintLine("character.book.closed", .orange, "生词本 \(store.starredWords().count) 个词 · 语法本 \(store.starredGrammarCount()) 条语法会优先展示并标记来源")
                 hintLine("bookmark.fill", .red, "错题本与收藏本 \(store.wrongBookEntries().count) 道题：题干、原文、选项、答案、解析都会命中")
-                hintLine("note.text", .purple, "笔记本 \(store.allNotes().count) 篇：打字内容、标题与所属题目上下文")
+                hintLine("note.text", .purple, "笔记本 \(store.allNotes().count) 篇：打字内容、标题、标签与所属题目上下文")
                 if let index = searchStore.examIndex {
                     hintLine("doc.text", .blue, "含本机已缓存试卷题目 \(index.questions.count) 道及其答案、解析")
                 } else {
@@ -501,12 +501,16 @@ struct StudySearchView: View {
             .presentationDragIndicator(.visible)
         case .note(let key):
             let info = StudySearchEngine.noteInfo(for: key, store: store)
+            let savedNote = store.state.notes?[key]
             NoteEditorView(
                 noteKey: key,
                 title: info.title.isEmpty ? "笔记" : info.title,
                 subtitle: info.subtitle.isEmpty ? nil : info.subtitle,
                 initialText: store.note(for: key),
-                initialInkData: store.noteInk(for: key)
+                initialInkData: store.noteInk(for: key),
+                initialTitle: savedNote?.title ?? "",
+                initialTags: savedNote?.tags ?? [],
+                initialPinned: savedNote?.isPinned == true
             )
         case .exam(let hit):
             StudyExamQuestionSheet(hit: hit)
@@ -766,6 +770,8 @@ enum StudySearchEngine {
             if !content.isEmpty { fields.append(content) }
             if !info.title.isEmpty { fields.append(info.title) }
             if !info.subtitle.isEmpty { fields.append(info.subtitle) }
+            let tags = entry.note.tags ?? []
+            if !tags.isEmpty { fields.append(tags.joined(separator: " ")) }
             fields.append(info.kind)
             if entry.note.hasInk { fields.append("手写") }
             guard MatchText.matches(fields, tokens: tokens) else { continue }
@@ -889,6 +895,11 @@ enum StudySearchEngine {
     /// 笔记键对应的来源标签、标题与副标题（与笔记本列表保持一致）。
     @MainActor
     static func noteInfo(for key: String, store: AppStore) -> (kind: String, title: String, subtitle: String) {
+        if NoteKey.isCustom(key) {
+            let note = store.state.notes?[key]
+            let tags = (note?.tags ?? []).map { "#\($0)" }.joined(separator: " ")
+            return ("自定义", note?.displayTitle ?? "未命名笔记", tags)
+        }
         let parts = key.split(separator: ":", maxSplits: 1).map(String.init)
         let kind = parts.first ?? ""
         let id = parts.count > 1 ? parts[1] : ""
