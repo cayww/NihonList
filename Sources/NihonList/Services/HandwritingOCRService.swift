@@ -18,9 +18,9 @@ final class HandwritingOCRService {
     /// iOS 27 的笔画识别与旧版 Vision 结果不能混用，因此返回不同版本号。
     nonisolated static var recognitionVersion: Int {
         if #available(iOS 27.0, *) {
-            return 1000 + PKStrokeRecognizer.recognitionVersion
+            return 2000 + PKStrokeRecognizer.recognitionVersion
         }
-        return 2
+        return 3
     }
 
     /// 识别渲染宽度（点）。2x 输出约 2048px 宽，接近 A4 200dpi，兼顾小字识别与内存占用。
@@ -146,11 +146,15 @@ final class HandwritingOCRService {
         activeKey = key
         let pageCount = max(note.handwritingPageCount ?? 1, 1)
         let contextWords = Self.contextWords(for: note, userWords: HandwritingUserLexicon.words())
+        let baselineLines = note.handwritingOCRBaselineVersion == Self.recognitionVersion
+            ? note.handwritingOCRBaselineLines
+            : nil
         Task.detached(priority: .utility) { [weak self, weak store] in
             let result = await Self.recognize(
                 inkData: ink,
                 pageCount: pageCount,
-                customWords: contextWords
+                customWords: contextWords,
+                baselineLines: baselineLines
             )
             await MainActor.run { [weak self, weak store] in
                 guard let self else { return }
@@ -235,13 +239,15 @@ final class HandwritingOCRService {
     nonisolated private static func recognize(
         inkData: Data,
         pageCount: Int,
-        customWords: [String]
+        customWords: [String],
+        baselineLines: [NoteHandwritingLine]? = nil
     ) async -> HandwritingOCRResult? {
         if #available(iOS 27.0, *) {
             if let result = await recognizeWithStrokeRecognizer(
                 inkData: inkData,
                 pageCount: pageCount,
-                customWords: customWords
+                customWords: customWords,
+                baselineLines: baselineLines
             ) {
                 return result
             }
@@ -249,7 +255,8 @@ final class HandwritingOCRService {
         return recognizeWithVision(
             inkData: inkData,
             pageCount: pageCount,
-            customWords: customWords
+            customWords: customWords,
+            baselineLines: baselineLines
         )
     }
 
@@ -259,7 +266,8 @@ final class HandwritingOCRService {
     nonisolated private static func recognizeWithStrokeRecognizer(
         inkData: Data,
         pageCount: Int,
-        customWords: [String]
+        customWords: [String],
+        baselineLines: [NoteHandwritingLine]?
     ) async -> HandwritingOCRResult? {
         guard let layout = HandwritingImageRenderer.layout(data: inkData, width: renderWidth),
               let drawing = try? PKDrawing(data: inkData),
@@ -279,10 +287,16 @@ final class HandwritingOCRService {
 
         let indexable = (await recognizer.indexableContent ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        let lines = await strokeRecognizerLines(
+        let rawLines = await strokeRecognizerLines(
             recognizer: recognizer,
             layout: layout,
             text: text,
+            pageCount: pageCount
+        )
+        let lines = stabilizeLines(
+            newLines: rawLines,
+            baselineLines: baselineLines,
+            layout: layout,
             pageCount: pageCount
         )
         return HandwritingOCRResult(
@@ -327,26 +341,32 @@ final class HandwritingOCRService {
             }
             guard let first = results.first else { continue }
             let bounds = results.dropFirst().reduce(first.bounds) { $0.union($1.bounds) }
-            let normX = (bounds.minX - layout.pageOrigin.x) / layout.pageWidth
-            let normY = (bounds.minY - layout.pageOrigin.y) / layout.pageHeight
-            let normWidth = bounds.width / layout.pageWidth
-            let normHeight = bounds.height / layout.pageHeight
-            guard normX.isFinite, normY.isFinite, normWidth.isFinite, normHeight.isFinite else { continue }
-            let page = min(max(Int((normY + normHeight / 2) * CGFloat(safePageCount)) + 1, 1), safePageCount)
+            let normalizedRect = normalizedRect(forDrawingRect: bounds, layout: layout)
+            guard normalizedRect.minX.isFinite, normalizedRect.minY.isFinite,
+                  normalizedRect.width.isFinite, normalizedRect.height.isFinite else { continue }
+            let page = linePage(forDrawingRect: bounds, layout: layout, pageCount: safePageCount)
             lines.append(NoteHandwritingLine(
                 text: lineText,
                 page: page,
-                x: Double(normX),
-                y: Double(normY),
-                width: Double(max(normWidth, 0.001)),
-                height: Double(max(normHeight, 0.001)),
+                x: Double(normalizedRect.minX),
+                y: Double(normalizedRect.minY),
+                width: Double(max(normalizedRect.width, 0.001)),
+                height: Double(max(normalizedRect.height, 0.001)),
                 confidence: 1,
-                alternatives: nil
+                alternatives: nil,
+                drawingRect: HandwritingDrawingRect(rect: bounds),
+                strokeSignature: strokeSignature(in: bounds, drawing: layout.drawing)
             ))
         }
 
         guard lines.isEmpty else { return lines }
         // 极少数情况下整段文本能识别但按行检索不到笔画位置；保留一个整页行，至少让搜索能命中并定位到页面。
+        let pageRect = CGRect(
+            x: layout.pageOrigin.x,
+            y: layout.pageOrigin.y,
+            width: layout.pageWidth,
+            height: layout.pageHeight
+        )
         return [NoteHandwritingLine(
             text: text,
             page: 1,
@@ -355,7 +375,9 @@ final class HandwritingOCRService {
             width: 1,
             height: 1,
             confidence: 1,
-            alternatives: nil
+            alternatives: nil,
+            drawingRect: HandwritingDrawingRect(rect: pageRect),
+            strokeSignature: strokeSignature(in: pageRect, drawing: layout.drawing)
         )]
     }
 
@@ -396,7 +418,8 @@ final class HandwritingOCRService {
     nonisolated private static func recognizeWithVision(
         inkData: Data,
         pageCount: Int,
-        customWords: [String]
+        customWords: [String],
+        baselineLines: [NoteHandwritingLine]?
     ) -> HandwritingOCRResult? {
         guard let layout = HandwritingImageRenderer.layout(data: inkData, width: renderWidth) else {
             return nil
@@ -405,7 +428,6 @@ final class HandwritingOCRService {
         guard totalHeight.isFinite, totalHeight > 1 else { return nil }
 
         let safePageCount = max(pageCount, 1)
-        let approxPageHeight = totalHeight / CGFloat(safePageCount)
         var groups: [OCRLineGroup] = []
         var yStart: CGFloat = 0
 
@@ -465,37 +487,39 @@ final class HandwritingOCRService {
             return a.globalRect.midX < b.globalRect.midX
         }
 
-        var lines: [NoteHandwritingLine] = []
-        var indexParts: [String] = []
+        var rawLines: [NoteHandwritingLine] = []
         for group in groups {
             let prepared = prepareLine(from: group, contextWords: customWords)
             guard let line = prepared.line else { continue }
-            let normalizedRect = CGRect(
-                x: group.globalRect.minX / renderWidth,
-                y: group.globalRect.minY / max(totalHeight, 1),
-                width: group.globalRect.width / renderWidth,
-                height: group.globalRect.height / max(totalHeight, 1)
-            )
-            let page = min(
-                max(Int(group.globalRect.midY / max(approxPageHeight, 1)) + 1, 1),
-                safePageCount
-            )
-            let finalLine = NoteHandwritingLine(
+            let drawingRect = drawingRect(forDisplayRect: group.globalRect, layout: layout)
+            let normalizedRect = normalizedRect(forDrawingRect: drawingRect, layout: layout)
+            let page = linePage(forDrawingRect: drawingRect, layout: layout, pageCount: safePageCount)
+            rawLines.append(NoteHandwritingLine(
                 text: line.text,
                 page: page,
-                x: normalizedRect.minX,
-                y: normalizedRect.minY,
-                width: normalizedRect.width,
-                height: normalizedRect.height,
+                x: Double(normalizedRect.minX),
+                y: Double(normalizedRect.minY),
+                width: Double(normalizedRect.width),
+                height: Double(normalizedRect.height),
                 confidence: line.confidence,
-                alternatives: prepared.alternatives.isEmpty ? nil : prepared.alternatives
-            )
-            lines.append(finalLine)
-            indexParts.append(finalLine.text)
-            indexParts.append(contentsOf: prepared.alternatives)
+                alternatives: prepared.alternatives.isEmpty ? nil : prepared.alternatives,
+                drawingRect: HandwritingDrawingRect(rect: drawingRect),
+                strokeSignature: strokeSignature(in: drawingRect, drawing: layout.drawing)
+            ))
         }
 
+        let lines = stabilizeLines(
+            newLines: rawLines,
+            baselineLines: baselineLines,
+            layout: layout,
+            pageCount: safePageCount
+        )
         let text = lines.map(\.text).joined(separator: "\n")
+        var indexParts: [String] = []
+        for line in lines {
+            indexParts.append(line.text)
+            indexParts.append(contentsOf: line.alternatives ?? [])
+        }
         var uniqueIndexParts: [String] = []
         var seenIndex: Set<String> = []
         for part in indexParts {
@@ -514,6 +538,163 @@ final class HandwritingOCRService {
             version: recognitionVersion,
             recognizedAt: Date()
         )
+    }
+
+    nonisolated private static func drawingRect(
+        forDisplayRect rect: CGRect,
+        layout: HandwritingImageRenderer.Layout
+    ) -> CGRect {
+        let scale = max(layout.displayScale, 0.01)
+        return CGRect(
+            x: layout.pageOrigin.x + rect.minX / scale,
+            y: layout.pageOrigin.y + rect.minY / scale,
+            width: rect.width / scale,
+            height: rect.height / scale
+        )
+    }
+
+    nonisolated private static func normalizedRect(
+        forDrawingRect rect: CGRect,
+        layout: HandwritingImageRenderer.Layout
+    ) -> CGRect {
+        guard layout.pageWidth > 0, layout.pageHeight > 0 else { return .zero }
+        return CGRect(
+            x: (rect.minX - layout.pageOrigin.x) / layout.pageWidth,
+            y: (rect.minY - layout.pageOrigin.y) / layout.pageHeight,
+            width: rect.width / layout.pageWidth,
+            height: rect.height / layout.pageHeight
+        )
+    }
+
+    nonisolated private static func linePage(
+        forDrawingRect rect: CGRect,
+        layout: HandwritingImageRenderer.Layout,
+        pageCount: Int
+    ) -> Int {
+        let safePageCount = max(pageCount, 1)
+        let normalizedMidY = (rect.midY - layout.pageOrigin.y) / max(layout.pageHeight, 1)
+        return min(max(Int(normalizedMidY * CGFloat(safePageCount)) + 1, 1), safePageCount)
+    }
+
+    /// 整篇墨迹重新识别后，用编辑前的旧结果稳定未改动区域：
+    /// 某行的笔画几何指纹没有变化时保留旧文本与候选，只用新结果替换真正被修改过的行。
+    nonisolated private static func stabilizeLines(
+        newLines: [NoteHandwritingLine],
+        baselineLines: [NoteHandwritingLine]?,
+        layout: HandwritingImageRenderer.Layout,
+        pageCount: Int
+    ) -> [NoteHandwritingLine] {
+        guard let baselineLines, !baselineLines.isEmpty else { return newLines }
+        let safePageCount = max(pageCount, 1)
+        var preserved: [NoteHandwritingLine] = []
+        var preservedRects: [CGRect] = []
+
+        for base in baselineLines {
+            guard let drawingRect = base.drawingRect?.cgRect,
+                  let signature = base.strokeSignature,
+                  !signature.isEmpty else { continue }
+            let currentSignature = strokeSignature(in: drawingRect, drawing: layout.drawing)
+            guard currentSignature == signature else { continue }
+            var updated = base
+            let normalized = normalizedRect(forDrawingRect: drawingRect, layout: layout)
+            updated.x = Double(normalized.minX)
+            updated.y = Double(normalized.minY)
+            updated.width = Double(max(normalized.width, 0.001))
+            updated.height = Double(max(normalized.height, 0.001))
+            updated.page = linePage(forDrawingRect: drawingRect, layout: layout, pageCount: safePageCount)
+            preserved.append(updated)
+            preservedRects.append(drawingRect)
+        }
+
+        guard !preserved.isEmpty else { return newLines }
+
+        let keptNewLines = newLines.filter { line in
+            guard let rect = line.drawingRect?.cgRect else { return true }
+            let rectArea = max(rect.width * rect.height, 1)
+            return !preservedRects.contains { preservedRect in
+                let intersection = rect.intersection(preservedRect)
+                guard !intersection.isNull, !intersection.isEmpty else { return false }
+                let overlapArea = intersection.width * intersection.height
+                let preservedArea = max(preservedRect.width * preservedRect.height, 1)
+                let smallerArea = min(rectArea, preservedArea)
+                let overlapRatio = smallerArea > 0 ? overlapArea / smallerArea : 0
+                let areaRatio = max(rectArea, preservedArea) / max(min(rectArea, preservedArea), 1)
+                // 新行与保留行基本重合时丢弃新行；如果新行跨了多行（面积大很多），保留新行以免丢失改动行的文字。
+                return overlapRatio > 0.55 && areaRatio < 1.8
+            }
+        }
+
+        var merged = keptNewLines + preserved
+        merged.sort { a, b in
+            if let ar = a.drawingRect?.cgRect, let br = b.drawingRect?.cgRect {
+                if abs(ar.midY - br.midY) > 6 { return ar.midY < br.midY }
+                return ar.midX < br.midX
+            }
+            if abs(a.y - b.y) > 0.005 { return a.y < b.y }
+            return a.x < b.x
+        }
+        return merged
+    }
+
+    /// 对行框内每条笔画的点坐标采样后做 SHA256；未改动区域重新计算得到完全相同的指纹。
+    nonisolated private static func strokeSignature(in rect: CGRect, drawing: PKDrawing) -> String {
+        guard rect.width > 0, rect.height > 0 else { return "" }
+        let expanded = rect.insetBy(
+            dx: -max(rect.width * 0.03, 2),
+            dy: -max(rect.height * 0.06, 2)
+        )
+        let strokes = drawing.strokes.filter { stroke in
+            let bounds = stroke.renderBounds
+            guard bounds.width.isFinite, bounds.height.isFinite else { return false }
+            let center = CGPoint(x: bounds.midX, y: bounds.midY)
+            return expanded.contains(center)
+        }.sorted { lhs, rhs in
+            let l = lhs.renderBounds
+            let r = rhs.renderBounds
+            let lMinX = quantized(l.minX)
+            let rMinX = quantized(r.minX)
+            if lMinX != rMinX { return lMinX < rMinX }
+            let lMinY = quantized(l.minY)
+            let rMinY = quantized(r.minY)
+            if lMinY != rMinY { return lMinY < rMinY }
+            let lMaxX = quantized(l.maxX)
+            let rMaxX = quantized(r.maxX)
+            if lMaxX != rMaxX { return lMaxX < rMaxX }
+            let lMaxY = quantized(l.maxY)
+            let rMaxY = quantized(r.maxY)
+            if lMaxY != rMaxY { return lMaxY < rMaxY }
+            return lhs.path.count < rhs.path.count
+        }
+
+        var hasher = SHA256()
+        hasher.update(data: Data("\(strokes.count)|".utf8))
+        for stroke in strokes {
+            let transform = stroke.transform
+            let path = stroke.path
+            let header = "\(quantized(transform.a)),\(quantized(transform.b)),\(quantized(transform.c)),\(quantized(transform.d)),\(quantized(transform.tx)),\(quantized(transform.ty))|\(path.count)|"
+            hasher.update(data: Data(header.utf8))
+            guard !path.isEmpty else { continue }
+            let count = path.count
+            let step = max(count / 32, 1)
+            var index = 0
+            while index < count {
+                let point = path[index].location
+                let x = quantized(point.x * transform.a + point.y * transform.c + transform.tx)
+                let y = quantized(point.x * transform.b + point.y * transform.d + transform.ty)
+                hasher.update(data: Data("\(x),\(y);".utf8))
+                index += step
+            }
+            let last = path[count - 1].location
+            let lx = quantized(last.x * transform.a + last.y * transform.c + transform.tx)
+            let ly = quantized(last.x * transform.b + last.y * transform.d + transform.ty)
+            hasher.update(data: Data("\(lx),\(ly)|".utf8))
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    nonisolated private static func quantized(_ value: CGFloat) -> Int {
+        guard value.isFinite else { return 0 }
+        return Int((value * 100).rounded())
     }
 
     nonisolated private static func merge(_ incoming: [OCRPassCandidate], into group: inout OCRLineGroup) {

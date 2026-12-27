@@ -597,7 +597,11 @@ final class AppStore: ObservableObject {
         updated.paperDensity = targetPaperDensity == .standard ? nil : targetPaperDensity
         updated.handwritingPageCount = targetPageCount
         if existingInk != ink {
-            updated.clearHandwritingOCR()
+            if ink == nil {
+                updated.clearHandwritingOCR()
+            } else {
+                updated.captureHandwritingOCRBaselineForEdit()
+            }
         }
         map[key] = updated
         state.notes = map.isEmpty ? nil : map
@@ -661,7 +665,11 @@ final class AppStore: ObservableObject {
         updated.paperDensity = paperDensity == .standard ? nil : paperDensity
         updated.handwritingPageCount = targetPageCount
         if existingInk != ink {
-            updated.clearHandwritingOCR()
+            if ink == nil {
+                updated.clearHandwritingOCR()
+            } else {
+                updated.captureHandwritingOCRBaselineForEdit()
+            }
         }
         map[key] = updated
         state.notes = map.isEmpty ? nil : map
@@ -701,11 +709,15 @@ final class AppStore: ObservableObject {
               HandwritingOCRService.inkHash(for: ink) == result.inkHash else {
             return
         }
+        let hasBaseline = note.handwritingOCRBaselineText != nil
+            || note.handwritingOCRBaselineLines != nil
+            || note.handwritingOCRBaselineVersion != nil
         if note.handwritingOCRInkHash == result.inkHash,
            note.handwritingOCRVersion == result.version,
            note.handwritingOCRText == result.text,
            note.handwritingOCRIndexText == result.indexText,
-           note.handwritingOCRLines == result.lines {
+           note.handwritingOCRLines == result.lines,
+           !hasBaseline {
             return
         }
         note.handwritingOCRText = result.text
@@ -714,6 +726,9 @@ final class AppStore: ObservableObject {
         note.handwritingOCRInkHash = result.inkHash
         note.handwritingOCRVersion = result.version
         note.handwritingOCRUpdatedAt = result.recognizedAt
+        note.handwritingOCRBaselineText = nil
+        note.handwritingOCRBaselineLines = nil
+        note.handwritingOCRBaselineVersion = nil
         map[key] = note
         state.notes = map
         scheduleSave()
@@ -748,6 +763,9 @@ final class AppStore: ObservableObject {
         // 旧候选文本可能仍包含被用户纠正掉的错误写法，保留它会绕过手动校正继续命中。
         note.handwritingOCRIndexText = nil
         note.handwritingOCRUpdatedAt = Date()
+        note.handwritingOCRBaselineText = nil
+        note.handwritingOCRBaselineLines = nil
+        note.handwritingOCRBaselineVersion = nil
         map[key] = note
         state.notes = map
         scheduleSave()

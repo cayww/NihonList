@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 // MARK: - Vocabulary (decoded from Resources/vocab.json, extracted from the CC BY-NC 4.0 deck)
 
@@ -492,6 +493,25 @@ enum NotePaperDensity: String, Codable, CaseIterable, Identifiable, Hashable {
     var accessibilityTitle: String { "\(title)线距" }
 }
 
+/// PencilKit 画布坐标系中的行框；用于在墨迹编辑后把旧识别结果重新映射到新的页面布局。
+struct HandwritingDrawingRect: Codable, Hashable, Sendable {
+    var x: Double
+    var y: Double
+    var width: Double
+    var height: Double
+
+    init(rect: CGRect) {
+        self.x = Double(rect.minX)
+        self.y = Double(rect.minY)
+        self.width = Double(rect.width)
+        self.height = Double(rect.height)
+    }
+
+    var cgRect: CGRect {
+        CGRect(x: x, y: y, width: width, height: height)
+    }
+}
+
 /// 手写识别出的一行文字及其在整篇手写页面中的位置。
 /// `x/y/width/height` 为相对整篇手写文档宽高的归一化坐标，`page` 为 1 开始的页码。
 struct NoteHandwritingLine: Codable, Hashable, Sendable {
@@ -504,6 +524,10 @@ struct NoteHandwritingLine: Codable, Hashable, Sendable {
     var confidence: Float
     /// 同一位置其它识别引擎 / 语言请求给出的候选文本，用于多语言融合后的检索与纠错。
     var alternatives: [String]? = nil
+    /// 画布坐标行框；用于墨迹局部修改后保留未改动区域的旧识别结果。
+    var drawingRect: HandwritingDrawingRect? = nil
+    /// 该行范围内笔迹几何的指纹；指纹未变化时才保留旧识别文本，避免整篇重识别造成文字抖动。
+    var strokeSignature: String? = nil
 }
 
 /// 一次手写识别任务的完整结果；`inkHash` 对应被识别墨迹的 SHA256，用于丢弃过期结果。
@@ -549,6 +573,10 @@ struct UserNote: Codable, Hashable {
     var handwritingOCRVersion: Int? = nil
     /// 最近一次手写识别完成时间。
     var handwritingOCRUpdatedAt: Date? = nil
+    /// 墨迹刚被编辑前留下的旧识别结果；后台重识别时用它稳定未改动区域，识别完成后清空。
+    var handwritingOCRBaselineText: String? = nil
+    var handwritingOCRBaselineLines: [NoteHandwritingLine]? = nil
+    var handwritingOCRBaselineVersion: Int? = nil
 
     var hasInk: Bool { !(inkData ?? Data()).isEmpty }
 
@@ -560,6 +588,21 @@ struct UserNote: Codable, Hashable {
         handwritingOCRInkHash = nil
         handwritingOCRVersion = nil
         handwritingOCRUpdatedAt = nil
+        handwritingOCRBaselineText = nil
+        handwritingOCRBaselineLines = nil
+        handwritingOCRBaselineVersion = nil
+    }
+
+    /// 墨迹编辑前先保存旧识别结果作为稳定基线，再清空当前可检索结果等待重新识别。
+    /// 若上一次编辑的结果尚未识别完成，则沿用最初的基线，避免连续编辑把旧结果丢掉。
+    mutating func captureHandwritingOCRBaselineForEdit() {
+        let baselineText = handwritingOCRText ?? handwritingOCRBaselineText
+        let baselineLines = handwritingOCRLines ?? handwritingOCRBaselineLines
+        let baselineVersion = handwritingOCRVersion ?? handwritingOCRBaselineVersion
+        clearHandwritingOCR()
+        handwritingOCRBaselineText = baselineText
+        handwritingOCRBaselineLines = baselineLines
+        handwritingOCRBaselineVersion = baselineVersion
     }
 
     /// 当前手写内容的所有可检索文本候选：主文本、引擎索引文本以及逐行候选。
