@@ -139,7 +139,7 @@ struct NoteEditorView: View {
             return store.meaning(for: word)
         }
         if let point = grammarReference {
-            return point.displayMeaning
+            return store.grammarMeaning(for: point)
         }
         if let ctx = questionContext {
             let parts = [ctx.examTag.map { "JLPT \($0)" }, ctx.categoryTitle]
@@ -183,6 +183,7 @@ struct NoteEditorView: View {
                 } else if let point = grammarReference {
                     GrammarNoteReferenceCard(
                         point: point,
+                        meaningOverride: store.state.grammarStates?[point.id]?.meaningOverride,
                         maxContentHeight: contextMaxHeight(for: geo.size.height)
                     )
                 }
@@ -1440,17 +1441,17 @@ struct NotesListView: View {
             return NoteTitleInfo(
                 kind: "单词",
                 title: w?.w ?? id,
-                subtitle: w?.m ?? "",
+                subtitle: w.map { store.meaning(for: $0) } ?? "",
                 examGroupID: nil,
                 examGroupTitle: nil,
                 questionNumber: nil
             )
         case "grammar":
-            let g = GrammarStore.shared.point(id: id)
+            let g = GrammarStore.shared.pointInAnyLibrary(id)
             return NoteTitleInfo(
                 kind: "语法",
                 title: g?.pattern ?? id,
-                subtitle: g?.displayMeaning ?? "",
+                subtitle: g.map { store.grammarMeaning(for: $0) } ?? "",
                 examGroupID: nil,
                 examGroupTitle: nil,
                 questionNumber: nil

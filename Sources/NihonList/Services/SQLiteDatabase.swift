@@ -54,7 +54,8 @@ final class SQLiteDatabase: @unchecked Sendable {
             point_id TEXT PRIMARY KEY,
             mastered INTEGER NOT NULL DEFAULT 0,
             starred INTEGER NOT NULL DEFAULT 0,
-            hardness INTEGER
+            hardness INTEGER,
+            meaning_override TEXT
         );
         CREATE TABLE IF NOT EXISTS grammar_plans (
             plan_key TEXT PRIMARY KEY,
@@ -111,8 +112,27 @@ final class SQLiteDatabase: @unchecked Sendable {
         );
         """
         exec(sql)
+        // 旧版本数据库没有语法自定义含义列，启动时原地补齐，避免丢失已有学习状态。
+        ensureColumn(table: "grammar_states", column: "meaning_override", definition: "meaning_override TEXT")
         // 旧版本遗留的配置表；配置已全部改存 UserDefaults。
         exec("DROP TABLE IF EXISTS settings;")
+    }
+
+    /// 检查并添加缺失的列（SQLite 的 ADD COLUMN 在列已存在时会报错，因此先查 PRAGMA）。
+    private func ensureColumn(table: String, column: String, definition: String) {
+        var exists = false
+        if let stmt = prepare("PRAGMA table_info(\(table))") {
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                if columnText(stmt, 1) == column {
+                    exists = true
+                    break
+                }
+            }
+            sqlite3_finalize(stmt)
+        }
+        if !exists {
+            _ = exec("ALTER TABLE \(table) ADD COLUMN \(definition);")
+        }
     }
 
     // MARK: - Public API
@@ -150,7 +170,7 @@ final class SQLiteDatabase: @unchecked Sendable {
                 sqlite3_finalize(stmt)
             }
 
-            if let stmt = prepare("SELECT point_id, mastered, starred, hardness FROM grammar_states") {
+            if let stmt = prepare("SELECT point_id, mastered, starred, hardness, meaning_override FROM grammar_states") {
                 var map: [String: GrammarState] = [:]
                 while sqlite3_step(stmt) == SQLITE_ROW {
                     let id = columnText(stmt, 0) ?? ""
@@ -158,6 +178,7 @@ final class SQLiteDatabase: @unchecked Sendable {
                     gs.mastered = columnInt(stmt, 1) != 0
                     gs.starred = columnInt(stmt, 2) != 0
                     gs.hardness = columnOptionalInt(stmt, 3)
+                    gs.meaningOverride = columnText(stmt, 4)
                     map[id] = gs
                 }
                 sqlite3_finalize(stmt)
@@ -339,7 +360,7 @@ final class SQLiteDatabase: @unchecked Sendable {
 
         try execChecked("DELETE FROM grammar_states;")
         if let grammarStates = state.grammarStates {
-            try run("INSERT INTO grammar_states (point_id, mastered, starred, hardness) VALUES (?, ?, ?, ?)") { stmt in
+            try run("INSERT INTO grammar_states (point_id, mastered, starred, hardness, meaning_override) VALUES (?, ?, ?, ?, ?)") { stmt in
                 for (id, gs) in grammarStates {
                     sqlite3_reset(stmt)
                     sqlite3_clear_bindings(stmt)
@@ -347,6 +368,7 @@ final class SQLiteDatabase: @unchecked Sendable {
                     bindInt(stmt, 2, gs.mastered ? 1 : 0)
                     bindInt(stmt, 3, gs.starred ? 1 : 0)
                     bindOptionalInt(stmt, 4, gs.hardness)
+                    bindText(stmt, 5, gs.meaningOverride)
                     try step(stmt)
                 }
             }

@@ -148,11 +148,6 @@ struct GrammarSpellingView: View {
             .adaptiveFullScreen(item: $detailPoint) { point in
                 NavigationStack {
                     GrammarDetailView(point: point)
-                        .toolbar {
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button("完成") { detailPoint = nil }
-                            }
-                        }
                 }
                 .presentationDragIndicator(.visible)
             }

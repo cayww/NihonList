@@ -133,6 +133,8 @@ struct GrammarState: Codable, Hashable {
     var starredAt: Date? = nil
     /// 「不熟次数」，可选以兼容旧 state.json。
     var hardness: Int? = nil
+    /// 用户编辑后的中文含义；nil 表示使用语法库默认含义。
+    var meaningOverride: String? = nil
 }
 
 /// 语法数据：同时加载「标准语法库」与「扩展语法库」，按当前选中的版本提供查询。

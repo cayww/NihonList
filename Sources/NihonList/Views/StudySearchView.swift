@@ -489,11 +489,6 @@ struct StudySearchView: View {
         case .grammar(let point):
             NavigationStack {
                 GrammarDetailView(point: point)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button("完成") { target = nil }
-                        }
-                    }
             }
             .presentationDragIndicator(.visible)
         case .entry(let entry):
@@ -608,6 +603,7 @@ struct StudySearchInput {
     let starredWordIDs: Set<String>
     let starredGrammarPoints: [GrammarPoint]
     let starredGrammarIDs: Set<String>
+    let grammarOverrides: [String: String]
     let wrongBookEntries: [WrongBookEntry]
     let notes: [NoteItem]
     let examHits: [ExamQuestionHit]
@@ -630,6 +626,11 @@ struct StudySearchInput {
         self.starredGrammarPoints = starredGrammar
         let grammarStates = store.state.grammarStates ?? [:]
         self.starredGrammarIDs = Set(grammarStates.compactMap { $0.value.starred ? $0.key : nil })
+        var grammarOverrides: [String: String] = [:]
+        for (id, gs) in grammarStates {
+            if let override = gs.meaningOverride, !override.isEmpty { grammarOverrides[id] = override }
+        }
+        self.grammarOverrides = grammarOverrides
         self.wrongBookEntries = store.wrongBookEntries()
         self.notes = store.allNotes().map { entry in
             let info = StudySearchEngine.noteInfo(for: entry.key, store: store)
@@ -651,6 +652,10 @@ struct StudySearchInput {
 
     func meaning(for word: VocabWord) -> String {
         overrides[word.id] ?? word.m
+    }
+
+    func grammarMeaning(for point: GrammarPoint) -> String {
+        grammarOverrides[point.id] ?? point.displayMeaning
     }
 
     func isStarred(_ id: String) -> Bool {
@@ -707,8 +712,8 @@ enum StudySearchEngine {
         // 2. 语法：优先匹配语法本，再检索完整语法库；语法本结果排在最前。
         var seenGrammarIDs = Set<String>()
         for point in input.starredGrammarPoints {
-            let meaning = point.displayMeaning
-            let fields = grammarFields(point)
+            let meaning = input.grammarMeaning(for: point)
+            let fields = grammarFields(point, meaning: meaning)
             guard MatchText.matches(fields, tokens: tokens) else { continue }
             results.grammars.append(StudyGrammarHit(
                 point: point,
@@ -725,8 +730,8 @@ enum StudySearchEngine {
                 guard !seenGrammarIDs.contains(point.id) else { continue }
                 let text = input.grammarSearchText[point.id] ?? point.searchText
                 guard tokens.allSatisfy({ text.contains($0) }) else { continue }
-                let meaning = point.displayMeaning
-                let fields = grammarFields(point)
+                let meaning = input.grammarMeaning(for: point)
+                let fields = grammarFields(point, meaning: meaning)
                 results.grammars.append(StudyGrammarHit(
                     point: point,
                     meaning: meaning,
@@ -853,8 +858,8 @@ enum StudySearchEngine {
         return fields
     }
 
-    nonisolated static func grammarFields(_ point: GrammarPoint) -> [String] {
-        let meaning = point.displayMeaning
+    nonisolated static func grammarFields(_ point: GrammarPoint, meaning preferredMeaning: String? = nil) -> [String] {
+        let meaning = preferredMeaning ?? point.displayMeaning
         var fields: [String] = [point.pattern]
         if !point.kana.isEmpty, point.kana != point.pattern { fields.append(point.kana) }
         if !meaning.isEmpty { fields.append(meaning) }
@@ -906,7 +911,7 @@ enum StudySearchEngine {
         for item in grammars {
             results.grammars.append(StudyGrammarHit(
                 point: item.point,
-                meaning: item.point.displayMeaning,
+                meaning: input.grammarMeaning(for: item.point),
                 snippet: nil,
                 isStarred: input.starredGrammarIDs.contains(item.point.id)
             ))
@@ -931,8 +936,8 @@ enum StudySearchEngine {
             let w = VocabStore.shared.wordInAnyLibrary(id)
             return ("单词", w?.w ?? id, w.map { store.meaning(for: $0) } ?? "")
         case "grammar":
-            let g = GrammarStore.shared.allItemsAcrossLibraries.first { $0.id == id }
-            return ("语法", g?.pattern ?? id, g?.displayMeaning ?? "")
+            let g = GrammarStore.shared.pointInAnyLibrary(id)
+            return ("语法", g?.pattern ?? id, g.map { store.grammarMeaning(for: $0) } ?? "")
         case "exam":
             if let info = ExamNoteResolver.resolve(noteKey: key, store: store) {
                 let title = info.questionNumber.map { "第 \($0) 题 · \(info.examTitle)" } ?? info.examTitle

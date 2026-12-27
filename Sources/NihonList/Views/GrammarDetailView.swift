@@ -3,6 +3,7 @@ import SwiftUI
 /// 语法详情：含义、接续、说明、注意、例句与辨析。
 struct GrammarDetailView: View {
     @EnvironmentObject var store: AppStore
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.appAnimationsEnabled) private var appAnimationsEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var grammarAudioMapReady = false
@@ -15,8 +16,10 @@ struct GrammarDetailView: View {
     @State private var aiError: String?
     @State private var aiLoading = false
     @State private var showNote = false
+    @State private var showEditor = false
 
     private var state: GrammarState { store.grammarState(point.id) }
+    private var displayMeaning: String { store.grammarMeaning(for: point) }
 
     /// 系统提供日语 TTS 语音时才显示朗读按钮；没有对应语音时不发音也不显示入口。
     private var ttsAvailable: Bool { SpeechService.japaneseTTSAvailable }
@@ -62,8 +65,8 @@ struct GrammarDetailView: View {
                             tag("基准外", color: .brandOrange)
                         }
                     }
-                    if !point.displayMeaning.isEmpty {
-                        Text(point.displayMeaning)
+                    if !displayMeaning.isEmpty {
+                        Text(displayMeaning)
                             .font(.system(size: 17))
                             .foregroundColor(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -76,8 +79,9 @@ struct GrammarDetailView: View {
 
             ForEach(Array(point.senses.enumerated()), id: \.offset) { index, sense in
                 Section {
-                    if !sense.meaning.isEmpty {
-                        field("含义", sense.meaning, emphasized: true)
+                    let senseMeaning = (index == 0 ? state.meaningOverride : nil) ?? sense.meaning
+                    if !senseMeaning.isEmpty {
+                        field("含义", senseMeaning, emphasized: true)
                     }
                     if !sense.jpMeaning.isEmpty {
                         field("日文释义", sense.jpMeaning)
@@ -209,13 +213,16 @@ struct GrammarDetailView: View {
         .onDisappear {
             SpeechService.shared.stop()
         }
+        .sheet(isPresented: $showEditor) {
+            GrammarMeaningEditor(point: point)
+        }
         .fullScreenCover(isPresented: $showNote) {
             let key = "grammar:\(point.id)"
             let savedNote = store.state.notes?[key]
             NoteEditorView(
                 noteKey: key,
                 title: point.pattern,
-                subtitle: point.displayMeaning,
+                subtitle: displayMeaning,
                 initialText: store.note(for: key),
                 initialInkData: store.noteInk(for: key),
                 initialPaperStyle: savedNote?.paperStyle ?? .blank,
@@ -225,9 +232,17 @@ struct GrammarDetailView: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button {
+                    showEditor = true
+                } label: {
+                    Image(systemName: "pencil")
+                }
+                .accessibilityLabel("编辑含义")
+
+                Button {
                     showNote = true
                 } label: {
-                    Image(systemName: store.hasNote(for: "grammar:\(point.id)") ? "note.text.badge.plus" : "note.text")
+                    Image(systemName: "note.text")
+                        .foregroundColor(store.hasNote(for: "grammar:\(point.id)") ? .brandAccent : .primary)
                 }
                 .accessibilityLabel("笔记")
 
@@ -256,6 +271,8 @@ struct GrammarDetailView: View {
                         .contentTransition(motionAllowed ? .symbolEffect(.replace) : .identity)
                 }
                 .accessibilityLabel(state.mastered ? "取消掌握" : "掌握")
+
+                Button("完成") { dismiss() }
             }
         }
     }
@@ -345,6 +362,63 @@ struct GrammarDetailView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// 修改语法中文含义：与单词释义编辑保持一致，保存后语法详情、列表、笔记与搜索统一使用新含义。
+struct GrammarMeaningEditor: View {
+    @EnvironmentObject var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+
+    let point: GrammarPoint
+
+    @State private var text: String = ""
+    @State private var loaded = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("语法") {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(point.pattern)
+                            .font(.system(size: 22, weight: .medium))
+                        if !point.kana.isEmpty, point.kana != point.pattern {
+                            Text(point.kana)
+                                .font(.system(size: 14))
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+                Section("中文含义") {
+                    TextEditor(text: $text)
+                        .font(.system(size: 16))
+                        .frame(minHeight: 140)
+                }
+                Section {
+                    Button("恢复默认含义") {
+                        text = point.displayMeaning
+                    }
+                }
+            }
+            .navigationTitle("编辑含义")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") {
+                        store.setGrammarMeaning(for: point, text: text)
+                        dismiss()
+                    }
+                }
+            }
+            .onAppear {
+                guard !loaded else { return }
+                loaded = true
+                text = store.grammarMeaning(for: point)
+            }
+        }
     }
 }
 

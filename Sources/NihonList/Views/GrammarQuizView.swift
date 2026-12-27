@@ -127,11 +127,6 @@ struct GrammarQuizView: View {
         .adaptiveFullScreen(item: $detailPoint) { point in
             NavigationStack {
                 GrammarDetailView(point: point)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button("完成") { detailPoint = nil }
-                        }
-                    }
             }
             .presentationDragIndicator(.visible)
         }
@@ -536,7 +531,7 @@ struct GrammarQuizView: View {
     }
 
     private func meaningText(_ point: GrammarPoint) -> String {
-        let meaning = point.displayMeaning.trimmingCharacters(in: .whitespacesAndNewlines)
+        let meaning = store.grammarMeaning(for: point).trimmingCharacters(in: .whitespacesAndNewlines)
         return meaning.isEmpty ? point.category : meaning
     }
 

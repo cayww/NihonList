@@ -91,18 +91,19 @@ struct DictionarySheet: View {
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
-                        showNote = true
-                    } label: {
-                        Image(systemName: store.hasNote(for: "word:\(word.id)") ? "note.text.badge.plus" : "note.text")
-                    }
-                    .accessibilityLabel("笔记")
-
-                    Button {
                         showEditor = true
                     } label: {
                         Image(systemName: "pencil")
                     }
-                    .accessibilityLabel("编辑释义")
+                    .accessibilityLabel("编辑含义")
+
+                    Button {
+                        showNote = true
+                    } label: {
+                        Image(systemName: "note.text")
+                            .foregroundColor(store.hasNote(for: "word:\(word.id)") ? .brandAccent : .primary)
+                    }
+                    .accessibilityLabel("笔记")
 
                     Button {
                         withAnimation(motionAllowed ? MotionSpec.state : nil) {

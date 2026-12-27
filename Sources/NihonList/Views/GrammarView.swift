@@ -250,11 +250,6 @@ struct GrammarLibraryView: View {
             .adaptiveFullScreen(item: $detailPoint) { point in
                 NavigationStack {
                     GrammarDetailView(point: point)
-                        .toolbar {
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button("完成") { detailPoint = nil }
-                            }
-                        }
                 }
                 .presentationDragIndicator(.visible)
             }
@@ -355,7 +350,8 @@ struct GrammarRow: View {
     var body: some View {
         let state = store.grammarState(point.id)
         let mode = store.settings.grammarDisplayMode
-        let meaning = point.displayMeaning.isEmpty ? point.category : point.displayMeaning
+        let customMeaning = store.grammarMeaning(for: point)
+        let meaning = customMeaning.isEmpty ? point.category : customMeaning
         let showPattern = mode != .chineseOnly || revealed
         let showMeaning = mode != .japaneseOnly || revealed
         HStack(spacing: 8) {

@@ -112,6 +112,7 @@ struct WordPracticeFilterSheet: View {
 
 /// 语法练习范围筛选：与听写播放列表一致的 plain List 样式。
 struct GrammarPracticeFilterSheet: View {
+    @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
 
     let points: [GrammarPoint]
@@ -161,7 +162,7 @@ struct GrammarPracticeFilterSheet: View {
     }
 
     private func filterMeaning(for point: GrammarPoint) -> String {
-        let meaning = point.displayMeaning.trimmingCharacters(in: .whitespacesAndNewlines)
+        let meaning = store.grammarMeaning(for: point).trimmingCharacters(in: .whitespacesAndNewlines)
         return meaning.isEmpty ? point.category : meaning
     }
 

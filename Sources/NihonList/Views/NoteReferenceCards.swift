@@ -20,6 +20,7 @@ struct WordNoteReferenceCard: View {
 /// 语法笔记顶部的参考信息：读音、级别、分类、含义、接续、说明、注意、例句、辨析与关联。
 struct GrammarNoteReferenceCard: View {
     let point: GrammarPoint
+    let meaningOverride: String?
     let maxContentHeight: CGFloat
 
     var body: some View {
@@ -28,7 +29,7 @@ struct GrammarNoteReferenceCard: View {
             systemImage: "text.book.closed",
             maxContentHeight: maxContentHeight
         ) {
-            GrammarNoteReferenceContent(point: point)
+            GrammarNoteReferenceContent(point: point, meaningOverride: meaningOverride)
         }
     }
 }
@@ -191,6 +192,7 @@ private struct WordNoteReferenceContent: View {
 
 private struct GrammarNoteReferenceContent: View {
     let point: GrammarPoint
+    let meaningOverride: String?
 
     private var metaText: String {
         var parts: [String] = []
@@ -211,8 +213,10 @@ private struct GrammarNoteReferenceContent: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            let cleanOverride = meaningOverride?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if point.senses.isEmpty {
-                let meaning = point.meaning.trimmingCharacters(in: .whitespacesAndNewlines)
+                let meaning = (cleanOverride.isEmpty ? point.meaning : cleanOverride)
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
                 if !meaning.isEmpty {
                     referenceField("含义", meaning, emphasized: true)
                 }
@@ -227,8 +231,9 @@ private struct GrammarNoteReferenceContent: View {
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundColor(.brandAccent)
                         }
-                        if !sense.meaning.isEmpty {
-                            referenceField("含义", sense.meaning, emphasized: true)
+                        let senseMeaning = (index == 0 && !cleanOverride.isEmpty) ? cleanOverride : sense.meaning
+                        if !senseMeaning.isEmpty {
+                            referenceField("含义", senseMeaning, emphasized: true)
                         }
                         if !sense.jpMeaning.isEmpty {
                             referenceField("日文释义", sense.jpMeaning)

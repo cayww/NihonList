@@ -1883,6 +1883,9 @@ final class AppStore: ObservableObject {
         var item = dict[id] ?? GrammarState()
         item.starred.toggle()
         item.starredAt = item.starred ? Date() : nil
+        if !item.starred {
+            item.meaningOverride = nil
+        }
         dict[id] = item
         state.grammarStates = dict
         scheduleSave()
@@ -1894,6 +1897,24 @@ final class AppStore: ObservableObject {
         updateGrammarState(id) { item in
             item.starred = false
             item.starredAt = nil
+            item.meaningOverride = nil
+        }
+    }
+
+    /// 语法当前展示的中文含义：优先使用用户编辑后的含义，否则回退语法库默认释义。
+    func grammarMeaning(for point: GrammarPoint) -> String {
+        if let override = state.grammarStates?[point.id]?.meaningOverride, !override.isEmpty {
+            return override
+        }
+        return point.displayMeaning
+    }
+
+    /// 保存语法自定义含义；清空或与默认值一致时恢复默认含义。
+    func setGrammarMeaning(for point: GrammarPoint, text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let base = GrammarStore.shared.pointInAnyLibrary(point.id)?.displayMeaning ?? point.displayMeaning
+        updateGrammarState(point.id) { item in
+            item.meaningOverride = (trimmed.isEmpty || trimmed == base) ? nil : trimmed
         }
     }
 
