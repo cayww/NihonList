@@ -371,7 +371,6 @@ struct ExamDetailView: View {
 
     private func scrollToRow(
         _ rowID: String,
-        delay: TimeInterval,
         token: UUID
     ) {
         // `.scrollPosition(id:)` 的绑定是滚动位置的状态源：只调用 proxy.scrollTo
@@ -382,22 +381,16 @@ struct ExamDetailView: View {
         isScrollJumpLocked = true
         state.scrollJumpTask?.cancel()
         state.scrollJumpTask = Task { @MainActor in
+            // 只等一帧让滚动禁用与新增行完成布局，随即发出定位请求。
             do {
-                try await Task.sleep(nanoseconds: UInt64(max(0.08, delay) * 1_000_000_000))
+                try await Task.sleep(nanoseconds: 16_000_000)
             } catch {
                 return
             }
             guard !Task.isCancelled, state.scrollHoldToken == token else { return }
-            do {
-                try await Task.sleep(nanoseconds: 40_000_000)
-            } catch {
-                return
-            }
-            guard !Task.isCancelled, state.scrollHoldToken == token else { return }
-            // 滚动锁保持到内部 ScrollViewReader 的重试完成，避免重试期间用户手势被反复拉回。
             state.jumpRequest = ExamScrollJumpRequest(rowID: rowID, token: token)
             do {
-                try await Task.sleep(nanoseconds: 750_000_000)
+                try await Task.sleep(nanoseconds: 350_000_000)
             } catch {
                 return
             }
@@ -437,15 +430,15 @@ struct ExamDetailView: View {
         return questions.filter { matchesReviewFilter($0, filter: filter) }
     }
 
-    private func startScrollJump(to rowID: String, delay: TimeInterval) {
-        let token = holdScrollTracking(for: 1.0)
-        scrollToRow(rowID, delay: delay, token: token)
+    private func startScrollJump(to rowID: String) {
+        let token = holdScrollTracking(for: 0.45)
+        scrollToRow(rowID, token: token)
     }
 
     private func resumePendingQuestionMapJump() {
         guard let rowID = pendingQuestionMapRowID else { return }
         pendingQuestionMapRowID = nil
-        startScrollJump(to: rowID, delay: 0.05)
+        startScrollJump(to: rowID)
     }
 
     private func jumpToQuestion(
@@ -489,7 +482,7 @@ struct ExamDetailView: View {
             showQuestionMap = false
             return
         }
-        startScrollJump(to: anchor.rowID, delay: 0.05)
+        startScrollJump(to: anchor.rowID)
     }
 
     private func moveQuestion(
@@ -2417,7 +2410,8 @@ private struct ExamPaperScrollView<Content: View>: View {
         state.scrollRetryTask?.cancel()
         state.scrollRetryTask = Task { @MainActor in
             defer { finishJump(request.token) }
-            let retryDelays: [UInt64] = [0, 60, 80, 110, 150, 200]
+            // 弹层收起前目标行已随 loadedRowLimit 同步创建；首轮定位后只需少量补定位兜底。
+            let retryDelays: [UInt64] = [0, 50, 100]
             for delay in retryDelays {
                 if delay > 0 {
                     do {
