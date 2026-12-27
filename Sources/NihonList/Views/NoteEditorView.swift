@@ -1431,7 +1431,7 @@ struct NotesListView: View {
             .onChange(of: settledQuery) { _, _ in applyFilter() }
             .onChange(of: selectedTag) { _, _ in applyFilter() }
             .onChange(of: sourceFilter) { _, newValue in
-                if newValue != .all && newValue != .custom {
+                if newValue != .custom {
                     selectedTag = nil
                 }
                 applyFilter()
@@ -1533,7 +1533,7 @@ struct NotesListView: View {
     }
 
     private var showsCustomFilterBar: Bool {
-        guard scope == .all, sourceFilter == .all || sourceFilter == .custom else { return false }
+        guard scope == .all, sourceFilter == .custom else { return false }
         guard cachedNotes.contains(where: { $0.source == .custom }) else { return false }
         return !availableTags.isEmpty
     }
