@@ -798,9 +798,11 @@ func examAttributedText(_ raw: String, singleLine: Bool = false) -> AttributedSt
             underlined = false
             index = scanner.index(index, offsetBy: ExamUnderlineMarker.close.count)
         } else {
-            let next = scanner[index...].range(of: ExamUnderlineMarker.open)
-                ?? scanner[index...].range(of: ExamUnderlineMarker.close)
-            let end = next?.lowerBound ?? scanner.endIndex
+            // 相邻的 </u><u> 会让闭合标记比下一个开始标记更早出现；必须取两者位置靠前的那个，
+            // 否则闭合标记会被当成正文一起输出成 □/U□。
+            let nextOpen = scanner[index...].range(of: ExamUnderlineMarker.open)?.lowerBound ?? scanner.endIndex
+            let nextClose = scanner[index...].range(of: ExamUnderlineMarker.close)?.lowerBound ?? scanner.endIndex
+            let end = min(nextOpen, nextClose)
             let chunk = String(scanner[index..<end])
                 .replacingOccurrences(of: ExamUnderlineMarker.space, with: " ")
             if !chunk.isEmpty {

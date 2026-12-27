@@ -18,6 +18,22 @@ final class ExamModelsTests: XCTestCase {
         XCTAssertEqual(attributed.characters.map { String($0) }.joined(), "漢  字")
     }
 
+    func testExamAttributedTextStripsAdjacentUnderlineCloseMarkers() {
+        let raw = "<u></u>きのう\u{3000}たなかさんに\u{3000}<u>話</u><u>しました</u>。&nbsp;"
+        let attributed = examAttributedText(raw)
+        let plain = attributed.characters.map { String($0) }.joined()
+
+        XCTAssertEqual(plain, "きのう たなかさんに 話しました。")
+        XCTAssertFalse(plain.contains("\u{E001}"))
+        XCTAssertFalse(plain.contains("/U"))
+
+        let underlined = attributed.runs.compactMap { run -> String? in
+            guard run.underlineStyle == .single else { return nil }
+            return attributed[run.range].characters.map { String($0) }.joined()
+        }.joined()
+        XCTAssertEqual(underlined, "話しました")
+    }
+
     func testExamSingleLineMergesBreaks() {
         XCTAssertEqual(examSingleLine("あ<br>い"), "あ い")
     }
