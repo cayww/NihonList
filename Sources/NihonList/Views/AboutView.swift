@@ -25,7 +25,8 @@ struct AboutView: View {
 
     var body: some View {
         ScrollView {
-            adaptiveContent
+            pageContent
+                .frame(maxWidth: 620)
                 .padding(.horizontal, 20)
                 .padding(.top, 8)
                 .padding(.bottom, 28)
@@ -36,43 +37,8 @@ struct AboutView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    // MARK: - Adaptive layout
-
-    @ViewBuilder
-    private var adaptiveContent: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            compactContent
-                .frame(maxWidth: 620)
-        } else {
-            ViewThatFits(in: .horizontal) {
-                wideContent
-                    .frame(minWidth: 760, maxWidth: 920)
-                compactContent
-                    .frame(maxWidth: 620)
-            }
-        }
-    }
-
-    private var wideContent: some View {
-        HStack(alignment: .top, spacing: 22) {
-            VStack(alignment: .leading, spacing: 16) {
-                heroCard
-                introCard
-            }
-            .frame(width: 388)
-
-            VStack(alignment: .leading, spacing: 0) {
-                coreSection
-                sourceSection
-                    .padding(.top, 24)
-                footer
-                    .padding(.top, 16)
-            }
-            .frame(minWidth: 350, maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private var compactContent: some View {
+    /// 关于页始终在设置弹窗内展示，只保留单列布局。
+    private var pageContent: some View {
         VStack(alignment: .leading, spacing: 0) {
             heroCard
             introCard
