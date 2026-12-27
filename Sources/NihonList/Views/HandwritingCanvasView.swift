@@ -70,83 +70,7 @@ final class NoteInkStore: ObservableObject {
     }
 }
 
-/// 只读手写预览：把手写墨迹渲染成图片，避免在预览模式下挂载可交互画布和工具面板。
-/// 渲染范围保留页面的原始坐标与留白，不再按笔迹外接矩形裁成小图后放大铺满宽度。
-struct HandwritingPreviewView: View {
-    let data: Data
-    let paperStyle: NotePaperStyle
-    @Environment(\.displayScale) private var displayScale
-    @State private var image: UIImage?
-    @State private var didAttemptRender = false
-    @State private var availableWidth: CGFloat = 0
-
-    var body: some View {
-        Group {
-            if let image {
-                // 显式按图片比例撑开高度，避免可缩放 Image 在纵向 ScrollView 里得不到高度约束。
-                Color.clear
-                    .aspectRatio(
-                        image.size.width / max(image.size.height, 1),
-                        contentMode: .fit
-                    )
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .overlay {
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFit()
-                    }
-            } else if !data.isEmpty {
-                if didAttemptRender {
-                    Text("手写内容暂时无法预览")
-                        .font(.system(size: 13))
-                        .foregroundColor(.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 64, alignment: .center)
-                } else {
-                    Color.clear.frame(minHeight: 64)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            GeometryReader { proxy in
-                Color.clear.preference(key: HandwritingPreviewWidthKey.self, value: proxy.size.width)
-            }
-        )
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.white)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 0.5)
-        )
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("手写笔记")
-        .onAppear { render() }
-        .onChange(of: data) { _, _ in render() }
-        .onChange(of: paperStyle) { _, _ in render() }
-        .onChange(of: displayScale) { _, _ in render() }
-        .onPreferenceChange(HandwritingPreviewWidthKey.self) { width in
-            guard width > 1, abs(width - availableWidth) > 0.5 else { return }
-            availableWidth = width
-            render()
-        }
-    }
-
-    private func render() {
-        didAttemptRender = true
-        image = HandwritingImageRenderer.render(
-            data: data,
-            width: availableWidth,
-            scale: displayScale,
-            paperStyle: paperStyle
-        )
-    }
-}
-
-/// 同步把手写墨迹渲染成保留页面坐标与留白的图片，供预览与导出共用。
+/// 同步把手写墨迹渲染成保留页面坐标与留白的图片，供 PDF 导出与分享使用。
 enum HandwritingImageRenderer {
     static func render(
         data: Data,
@@ -196,13 +120,6 @@ enum HandwritingImageRenderer {
             )
             inkImage.draw(in: CGRect(origin: .zero, size: pageSize))
         }
-    }
-}
-
-private struct HandwritingPreviewWidthKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
     }
 }
 
