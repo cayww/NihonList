@@ -33,6 +33,8 @@ final class SyncService: ObservableObject {
     private var connectionGeneration = 0
     private var provideState: (() -> PersistedState)?
     private var applyState: ((PersistedState) -> Void)?
+    private var provideSettings: (() -> AppSettingsSnapshot)?
+    private var applySettings: ((AppSettingsSnapshot) -> Void)?
     private var debounceTask: Task<Void, Never>?
     private var periodicTask: Task<Void, Never>?
     private var uploadCheckTask: Task<Void, Never>?
@@ -53,9 +55,16 @@ final class SyncService: ObservableObject {
         lastOutcome = defaults.string(forKey: Keys.lastOutcome)
     }
 
-    func attach(provideState: @escaping () -> PersistedState, applyState: @escaping (PersistedState) -> Void) {
+    func attach(
+        provideState: @escaping () -> PersistedState,
+        applyState: @escaping (PersistedState) -> Void,
+        provideSettings: @escaping () -> AppSettingsSnapshot,
+        applySettings: @escaping (AppSettingsSnapshot) -> Void
+    ) {
         self.provideState = provideState
         self.applyState = applyState
+        self.provideSettings = provideSettings
+        self.applySettings = applySettings
     }
 
     var hasSavedBookmark: Bool {
@@ -327,13 +336,14 @@ final class SyncService: ObservableObject {
                 finishSyncAttempt()
                 return
             }
-            guard let provideState else {
+            guard let provideState, let provideSettings else {
                 finishSyncAttempt()
                 return
             }
-            // PersistedState 只在主线程读取一次快照；解码、逐条 SHA256 合并、生成待写入数据
+            // PersistedState / 配置只在主线程读取一次快照；解码、逐条 SHA256 合并、生成待写入数据
             // 全部放到后台，避免上万条词状态合并卡住主线程。
             let local = provideState()
+            let localSettings = provideSettings()
             let localExamAnswers = ExamProgressStore.shared.answers
             let localExamSessions = ExamSessionStore.shared.sessions
             let deviceName = self.deviceName
@@ -343,6 +353,7 @@ final class SyncService: ObservableObject {
             let computation = try await Task.detached(priority: .utility) {
                 try Self.computeSync(
                     local: local,
+                    localSettings: localSettings,
                     localExamAnswers: localExamAnswers,
                     localExamSessions: localExamSessions,
                     rawFiles: rawFiles,
@@ -383,10 +394,15 @@ final class SyncService: ObservableObject {
             // 后台合并期间用户可能继续编辑：有更新时保留本机更改，立即补跑一轮同步再合并。
             let currentState = provideState()
             let stateChangedDuringSync = currentState != local
+            let currentSettings = provideSettings()
+            let settingsChangedDuringSync = currentSettings != localSettings
             let examAnswersChangedDuringSync = ExamProgressStore.shared.answers != localExamAnswers
             let examSessionsChangedDuringSync = ExamSessionStore.shared.sessions != localExamSessions
-            if stateChangedDuringSync || examAnswersChangedDuringSync || examSessionsChangedDuringSync {
+            if stateChangedDuringSync || settingsChangedDuringSync || examAnswersChangedDuringSync || examSessionsChangedDuringSync {
                 pendingSync = true
+            }
+            if !settingsChangedDuringSync, computation.newSettings != localSettings {
+                applySettings?(computation.newSettings)
             }
             if !stateChangedDuringSync, computation.newState != local {
                 applyState?(computation.newState)
@@ -400,7 +416,7 @@ final class SyncService: ObservableObject {
 
             // 本机在合并期间又有改动时，本次合并结果没有应用到本机；known 也必须保持旧值，
             // 否则下一轮会把「尚未合并进来的远端条目」误判成本机删除并发布墓碑。
-            if !stateChangedDuringSync, !examAnswersChangedDuringSync, !examSessionsChangedDuringSync {
+            if !stateChangedDuringSync, !settingsChangedDuringSync, !examAnswersChangedDuringSync, !examSessionsChangedDuringSync {
                 // applySynced 只把考试会话写入提交到后台串行队列；knownMeta 必须等快照文件真正落盘后再写，
                 // 否则崩溃/写盘失败后下次启动会把磁盘上的旧快照误判为本机增删，进而发布错误的墓碑或复活数据。
                 if computation.newExamSessions != localExamSessions {
@@ -534,6 +550,7 @@ final class SyncService: ObservableObject {
     /// 只使用传入的快照，不触碰主线程状态。
     private struct SyncComputation {
         let newState: PersistedState
+        let newSettings: AppSettingsSnapshot
         let newExamAnswers: [String: [String: Int]]
         let newExamSessions: [String: ExamSessionSnapshot]
         let writes: [(SyncDomain, Data)]
@@ -543,6 +560,7 @@ final class SyncService: ObservableObject {
 
     nonisolated private static func computeSync(
         local: PersistedState,
+        localSettings: AppSettingsSnapshot,
         localExamAnswers: [String: [String: Int]],
         localExamSessions: [String: ExamSessionSnapshot],
         rawFiles: [SyncDomain: [Data]],
@@ -567,6 +585,7 @@ final class SyncService: ObservableObject {
         }
 
         let state = local
+        let preferenceRecords = try decodeMap(.preferences, JSONValue.self)
         let wordRecords = try decodeMap(.wordStates, WordState.self)
         let grammarRecords = try decodeMap(.grammarStates, GrammarState.self)
         let wordPlanRecords = try decodeMap(.wordPlans, PlanProgress.self)
@@ -587,13 +606,19 @@ final class SyncService: ObservableObject {
         func hasEntries<T: Codable & Equatable>(_ records: [SyncRecord<SyncedMap<T>>]) -> Bool {
             records.contains { !($0.payload?.entries.isEmpty ?? true) }
         }
-        let hadRemoteEntries = hasEntries(wordRecords) || hasEntries(grammarRecords)
+        let hadRemoteEntries = hasEntries(preferenceRecords) || hasEntries(wordRecords) || hasEntries(grammarRecords)
             || hasEntries(wordPlanRecords) || hasEntries(grammarPlanRecords) || hasEntries(studyRecords)
             || hasEntries(aiRecords) || hasEntries(wrongBookRecords) || hasEntries(notesRecords)
             || hasEntries(sentenceRecords) || hasEntries(examRecordRecords) || hasEntries(studySessionRecords)
             || hasEntries(quizBucketRecords) || hasEntries(examAnswerRecords)
             || hasEntries(examSessionRecords) || hasEntries(examSessionAnswerRecords) || hasEntries(metaRecords)
 
+        let preferences = try SyncMergeEngine.mergePreferences(
+            local: localSettings,
+            known: knownMeta.preferences,
+            records: preferenceRecords,
+            clock: clock
+        )
         let words = try SyncMergeEngine.mergeCollection(domain: .wordStates, localItems: state.wordStates, known: knownMeta.known(for: .wordStates), records: wordRecords, clock: clock)
         let grammar = try SyncMergeEngine.mergeCollection(domain: .grammarStates, localItems: state.grammarStates ?? [:], known: knownMeta.known(for: .grammarStates), records: grammarRecords, clock: clock)
         let wordPlans = try SyncMergeEngine.mergeCollection(domain: .wordPlans, localItems: state.plans, known: knownMeta.known(for: .wordPlans), records: wordPlanRecords, clock: clock)
@@ -694,13 +719,14 @@ final class SyncService: ObservableObject {
             newExamSessions[examID] = ExamSessionSnapshot(meta: sessionMeta, answers: sessionAnswersByExam[examID] ?? [:])
         }
 
-        let anyLocalEdits = words.localEdits || grammar.localEdits || wordPlans.localEdits
+        let anyLocalEdits = preferences.localEdits || words.localEdits || grammar.localEdits || wordPlans.localEdits
             || grammarPlans.localEdits || study.localEdits
             || ai.localEdits || wrongBook.localEdits || notes.localEdits || sentences.localEdits
             || examRecords.localEdits || studySessions.localEdits || quizBuckets.localEdits
             || examAnswers.localEdits || examSessions.localEdits || examSessionAnswers.localEdits
             || meta.localEdits
         let anyApplied = newState != local
+            || preferences.settings != localSettings
             || newExamAnswers != localExamAnswers
             || newExamSessions != localExamSessions
 
@@ -710,6 +736,7 @@ final class SyncService: ObservableObject {
             let record = try clock.makeRecord(payload)
             writes.append((domain, try JSONEncoder().encode(record)))
         }
+        try appendWrite(.preferences, preferences.payload, preferences.needsPublish)
         try appendWrite(.wordStates, words.payload, words.needsPublish)
         try appendWrite(.grammarStates, grammar.payload, grammar.needsPublish)
         try appendWrite(.wordPlans, wordPlans.payload, wordPlans.needsPublish)
@@ -728,6 +755,7 @@ final class SyncService: ObservableObject {
         try appendWrite(.meta, meta.payload, meta.needsPublish)
 
         var newKnown = knownMeta
+        newKnown.preferences = preferences.known
         newKnown.setKnown(words.known, for: .wordStates)
         newKnown.setKnown(grammar.known, for: .grammarStates)
         newKnown.setKnown(wordPlans.known, for: .wordPlans)
@@ -758,6 +786,7 @@ final class SyncService: ObservableObject {
         }
         return SyncComputation(
             newState: newState,
+            newSettings: preferences.settings,
             newExamAnswers: newExamAnswers,
             newExamSessions: newExamSessions,
             writes: writes,

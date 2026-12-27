@@ -43,6 +43,8 @@ final class AppStore: ObservableObject {
     private var didStartInitialLoad = false
     typealias InitialLoadStarter = @MainActor (AppInitialLoadCompletionBox) -> Void
     private let initialLoadStarter: InitialLoadStarter
+    /// 配置读写的 UserDefaults；测试可注入隔离 suite。
+    private let settingsDefaults: UserDefaults
     /// 所有落库 / 自动备份写入串行执行，避免主线程被整库重写阻塞，也避免备份并发写同一文件。
     private let saveQueue = DispatchQueue(label: "com.cay.nihonlist.persistence", qos: .utility)
     private var saveTask: Task<Void, Never>?
@@ -63,8 +65,9 @@ final class AppStore: ObservableObject {
     private var examSessionsRevision = 0
     private var lastBadgeCount: Int?
 
-    init() {
+    init(settingsDefaults: UserDefaults = .standard) {
         // 首帧渲染必须保持轻量：数据库、考试存储和词库读取都放到首屏占位出现后再启动。
+        self.settingsDefaults = settingsDefaults
         self.state = PersistedState()
         self.initialLoadStarter = { completion in
             // 两个 Store 的初始化器只启动各自的后台读取任务，不在主线程做 I/O。
@@ -89,8 +92,9 @@ final class AppStore: ObservableObject {
         }
     }
 
-    /// 测试可注入启动入口，避免触发真实的 SQLite / 词库 / 同步副作用。
-    init(initialLoadStarter: @escaping InitialLoadStarter) {
+    /// 测试可注入启动入口与配置存储，避免触发真实的 SQLite / 词库 / 同步副作用。
+    init(initialLoadStarter: @escaping InitialLoadStarter, settingsDefaults: UserDefaults = .standard) {
+        self.settingsDefaults = settingsDefaults
         self.state = PersistedState()
         self.initialLoadStarter = initialLoadStarter
     }
@@ -122,7 +126,12 @@ final class AppStore: ObservableObject {
         observeExamSessions()
         SyncService.shared.attach(
             provideState: { [weak self] in self?.state ?? PersistedState() },
-            applyState: { [weak self] newState in self?.applySyncedState(newState) }
+            applyState: { [weak self] newState in self?.applySyncedState(newState) },
+            provideSettings: { [weak self] in
+                guard let self else { return AppSettings().snapshot }
+                return self.settings.snapshot
+            },
+            applySettings: { [weak self] newSettings in self?.applySyncedSettings(newSettings) }
         )
         SyncService.shared.start()
         syncBadgeIfNeeded()
@@ -161,14 +170,14 @@ final class AppStore: ObservableObject {
 
     // MARK: Persistence
 
-    private func scheduleSave() {
+    private func scheduleSave(notifySync: Bool = true) {
         syncBadgeIfNeeded()
         saveTask?.cancel()
         let snapshot = state
         saveTask = Task.detached(priority: .utility) { [weak self] in
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
-            await self?.enqueueSave(snapshot, notifySync: true)
+            await self?.enqueueSave(snapshot, notifySync: notifySync)
         }
     }
 
@@ -228,12 +237,35 @@ final class AppStore: ObservableObject {
         syncBadgeIfNeeded()
     }
 
+    /// 设置页通过 `@AppStorage` 直接写入的两个开关变化后调用：刷新界面并触发自动备份与同步。
+    func settingsDidChange() {
+        objectWillChange.send()
+        scheduleSave()
+    }
+
     /// 等待已排队的落库与备份全部完成（导出 / 恢复等需要确保落盘的异步场景）。
     func saveNowAndWait(notifySync: Bool = true) async {
         saveNow(notifySync: notifySync)
         await withCheckedContinuation { continuation in
             saveQueue.async { continuation.resume() }
         }
+    }
+
+    /// 应用同步合并后的配置：刷新界面、同步提醒/角标/词库等副作用，并仅写入本机。
+    func applySyncedSettings(_ newSettings: AppSettingsSnapshot) {
+        guard newSettings != settings.snapshot else { return }
+        AppSettings.apply(newSettings, defaults: settingsDefaults)
+        objectWillChange.send()
+        applySettingsSideEffects()
+        scheduleSave(notifySync: false)
+    }
+
+    /// 配置变化后的统一运行时副作用：当前词库、每日提醒与桌面角标。
+    private func applySettingsSideEffects() {
+        applyLibrarySettings()
+        let s = settings
+        NotificationService.shared.sync(enabled: s.reminderEnabled, hour: s.reminderHour, minute: s.reminderMinute)
+        syncAppBadge(requestPermission: true)
     }
 
     /// 应用同步合并后的状态：更新界面并仅写入本机，不触发再次同步。
@@ -651,11 +683,13 @@ final class AppStore: ObservableObject {
         guard let decoded = try? JSONDecoder().decode(BackupArchive.self, from: data) else {
             return false
         }
-        AppSettings.apply(decoded.settings)
+        let restoredSettings = decoded.settings ?? AppSettings(defaults: settingsDefaults).snapshot
+        AppSettings.apply(restoredSettings, defaults: settingsDefaults)
+        objectWillChange.send()
         state = decoded.state
         ExamProgressStore.shared.replaceAll(decoded.examAnswers)
         ExamSessionStore.shared.replaceAll(decoded.examSessions)
-        applyLibrarySettings()
+        applySettingsSideEffects()
         if let p = plan {
             viewDay = min(max(1, p.currentDay), maxDay(p))
         } else {
@@ -961,14 +995,18 @@ final class AppStore: ObservableObject {
         p.lists.count + (p.config.effectiveReviewOffsets.max() ?? 15)
     }
 
-    var settings: AppSettings { AppSettings() }
+    var settings: AppSettings { AppSettings(defaults: settingsDefaults) }
 
     func updateSettings(_ body: (inout AppSettings) -> Void) {
+        let before = settings.snapshot
         var s = settings
         body(&s)
-        _ = s
-        // 所有配置项由 AppSettings 的 UserDefaults 计算属性即时落盘，这里只通知界面刷新。
+        let after = s.snapshot
+        guard after != before else { return }
+        // 所有配置项由 AppSettings 的 UserDefaults 计算属性即时落盘；有实际变化时通知界面，
+        // 并走统一保存链路，让自动备份与 iCloud 同步都拿到最新配置。
         objectWillChange.send()
+        scheduleSave()
     }
 
     // MARK: Word lookup / states
@@ -1264,7 +1302,9 @@ final class AppStore: ObservableObject {
         ExamProgressStore.shared.resetAll()
         ExamSessionStore.shared.removeAll()
         UserDefaults.standard.removeObject(forKey: Self.setupSkippedKey)
-        UserSettingsDefaults.reset()
+        UserSettingsDefaults.reset(in: settingsDefaults)
+        objectWillChange.send()
+        applySettingsSideEffects()
         saveNow()
     }
 

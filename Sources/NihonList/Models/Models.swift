@@ -286,6 +286,13 @@ struct OnlineDictionary: Codable, Identifiable, Hashable {
 /// 应用设置快照。
 /// 全部配置项实际持久化在 `UserDefaults`，由 `UserSettingsDefaults` 扩展提供计算属性。
 struct AppSettings {
+    /// 配置实际读写的 UserDefaults；默认使用标准域，测试可注入隔离 suite。
+    let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
     /// 当前生效的 AI 服务商（按接口域名自动识别）。
     var aiProvider: AIProvider {
         AIProvider.matching(endpoint: aiEndpoint) ?? .custom
@@ -503,7 +510,8 @@ struct BackupArchive: Codable {
     var state: PersistedState
     var examAnswers: [String: [String: Int]] = [:]
     var examSessions: [String: ExamSessionSnapshot]
-    var settings: AppSettingsSnapshot
+    /// 旧版本备份没有配置字段；导入时为 nil，由调用方回退到默认配置。
+    var settings: AppSettingsSnapshot? = nil
 }
 
 // MARK: - Learning tasks

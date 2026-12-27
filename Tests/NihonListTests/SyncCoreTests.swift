@@ -32,13 +32,16 @@ final class SyncCoreTests: XCTestCase {
     func testReadAllDomainFilesSingleDeviceReturnsLocalDataWithoutQuietRoundDelay() async throws {
         let ownID = UUID()
         let payload = Data("{\"ok\":true}".utf8)
+        let preferencesPayload = Data("{\"displayMode\":\"bilingual\"}".utf8)
         try SyncFileStore.writeDomainData(payload, domain: .meta, in: directory, deviceID: ownID)
+        try SyncFileStore.writeDomainData(preferencesPayload, domain: .preferences, in: directory, deviceID: ownID)
 
         let startedAt = Date()
         let result = try await SyncFileStore.readAllDomainFiles(in: directory, excludingDeviceID: ownID)
         let elapsed = Date().timeIntervalSince(startedAt)
 
         XCTAssertEqual(result.files[.meta], [payload])
+        XCTAssertEqual(result.files[.preferences], [preferencesPayload])
         XCTAssertFalse(result.hasPendingDownloads)
         // 旧实现即使只有本机设备目录也要走 3 轮 quiet-round（约 0.75s），这里守住单设备快速返回。
         XCTAssertLessThan(elapsed, 0.6, "单设备且无远端目录时不应等待多轮 quiet-round")
@@ -185,4 +188,88 @@ final class SyncCoreTests: XCTestCase {
         XCTAssertNil(result.known["exam-1"]?.digest)
         XCTAssertNotNil(result.known["exam-1"]?.deletedAt)
     }
+
+    func testPreferencesMergeRemoteFieldsOverrideDefaultsOnFirstConnection() throws {
+        let suite = "SyncCoreTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let remoteID = UUID()
+        let localID = UUID()
+        let clock = SyncRevisionClock(defaults: defaults, deviceID: localID, deviceName: "Local")
+
+        let remoteSuite = "SyncCoreTests-remote-\(UUID().uuidString)"
+        let remoteDefaults = try XCTUnwrap(UserDefaults(suiteName: remoteSuite))
+        defer { remoteDefaults.removePersistentDomain(forName: remoteSuite) }
+        var remote = AppSettings(defaults: remoteDefaults)
+        remote.animationsEnabled = false
+        remote.displayMode = .japaneseOnly
+        remote.speechRate = 1.25
+
+        let revision = SyncRevision(counter: 5, deviceID: remoteID)
+        var map = SyncedMap<JSONValue>()
+        for (key, value) in SyncSettingsCodec.settingsFields(remote.snapshot) {
+            map.entries[key] = SyncedEntry(value: value, revision: revision)
+        }
+        let record = SyncRecord(revision: revision, deviceName: "Remote", payload: map)
+
+        var local = AppSettings(defaults: defaults)
+        local.aiModel = "local-model"
+
+        let result = try SyncMergeEngine.mergePreferences(
+            local: local.snapshot,
+            known: [:],
+            records: [record],
+            clock: clock
+        )
+
+        XCTAssertEqual(result.settings.displayMode, .japaneseOnly)
+        XCTAssertEqual(result.settings.speechRate, 1.25)
+        XCTAssertEqual(result.settings.animationsEnabled, Optional(false))
+        XCTAssertEqual(result.settings.aiModel, "local-model")
+        XCTAssertTrue(result.localEdits)
+        XCTAssertTrue(result.needsPublish)
+    }
+
+    func testPreferencesMergeLocalChangeWinsOverOlderRemoteRevision() throws {
+        let suite = "SyncCoreTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let remoteID = UUID()
+        let localID = UUID()
+        let clock = SyncRevisionClock(defaults: defaults, deviceID: localID, deviceName: "Local")
+
+        let remoteSuite = "SyncCoreTests-remote-\(UUID().uuidString)"
+        let remoteDefaults = try XCTUnwrap(UserDefaults(suiteName: remoteSuite))
+        defer { remoteDefaults.removePersistentDomain(forName: remoteSuite) }
+        var remote = AppSettings(defaults: remoteDefaults)
+        remote.displayMode = .japaneseOnly
+
+        let revision = SyncRevision(counter: 5, deviceID: remoteID)
+        var map = SyncedMap<JSONValue>()
+        for (key, value) in SyncSettingsCodec.settingsFields(remote.snapshot) {
+            map.entries[key] = SyncedEntry(value: value, revision: revision)
+        }
+        let record = SyncRecord(revision: revision, deviceName: "Remote", payload: map)
+
+        var local = AppSettings(defaults: defaults)
+        let first = try SyncMergeEngine.mergePreferences(
+            local: local.snapshot,
+            known: [:],
+            records: [record],
+            clock: clock
+        )
+        XCTAssertEqual(first.settings.displayMode, .japaneseOnly)
+
+        local.displayMode = .chineseOnly
+        let second = try SyncMergeEngine.mergePreferences(
+            local: local.snapshot,
+            known: first.known,
+            records: [record],
+            clock: clock
+        )
+        XCTAssertEqual(second.settings.displayMode, .chineseOnly)
+        XCTAssertTrue(second.localEdits)
+        XCTAssertTrue(second.needsPublish)
+    }
+
 }

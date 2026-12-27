@@ -490,6 +490,11 @@ struct StudySearchView: View {
         case .entry(let entry):
             NavigationStack {
                 WrongBookDetailView(entry: entry, kind: entry.source == "收藏" ? .favorite : .wrong)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("完成") { target = nil }
+                        }
+                    }
             }
             .presentationDragIndicator(.visible)
         case .note(let key):

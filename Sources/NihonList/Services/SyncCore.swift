@@ -121,11 +121,26 @@ struct KnownEntry: Codable, Equatable {
 }
 
 struct SyncKnownMeta: Codable, Equatable {
+    var preferences: [String: KnownEntry] = [:]
     /// key 为 SyncDomain.rawValue。
     var collections: [String: [String: KnownEntry]] = [:]
 
+    init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case preferences
+        case collections
+    }
+
+    /// 当前版本曾短暂移除 `preferences` 字段，旧 known 文件缺少任一键时按空字典处理。
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        preferences = try container.decodeIfPresent([String: KnownEntry].self, forKey: .preferences) ?? [:]
+        collections = try container.decodeIfPresent([String: [String: KnownEntry]].self, forKey: .collections) ?? [:]
+    }
+
     var isEmpty: Bool {
-        collections.values.allSatisfy(\.isEmpty)
+        preferences.isEmpty && collections.values.allSatisfy(\.isEmpty)
     }
 
     func known(for domain: SyncDomain) -> [String: KnownEntry] {
@@ -215,9 +230,29 @@ enum JSONValue: Codable, Equatable {
     }
 }
 
+enum SyncSettingsCodec {
+    static func settingsFields(_ settings: AppSettingsSnapshot) -> [String: JSONValue] {
+        guard let data = try? JSONEncoder().encode(settings),
+              let value = try? JSONDecoder().decode(JSONValue.self, from: data),
+              case .object(let fields) = value else { return [:] }
+        return fields
+    }
+
+    static func settings(fromFields fields: [String: JSONValue]) -> AppSettingsSnapshot {
+        var merged = settingsFields(AppSettings().snapshot)
+        for (key, value) in fields { merged[key] = value }
+        guard let data = try? JSONEncoder().encode(JSONValue.object(merged)),
+              let settings = try? JSONDecoder().decode(AppSettingsSnapshot.self, from: data) else {
+            return AppSettings().snapshot
+        }
+        return settings
+    }
+}
+
 // MARK: - Domain files
 
 enum SyncDomain: String, CaseIterable {
+    case preferences
     case wordStates = "word-states"
     case grammarStates = "grammar-states"
     case wordPlans = "word-plans"
@@ -630,6 +665,14 @@ struct CollectionMergeResult<Value: Codable & Equatable> {
     var localEdits: Bool
 }
 
+struct PreferencesMergeResult {
+    var settings: AppSettingsSnapshot
+    var known: [String: KnownEntry]
+    var payload: SyncedMap<JSONValue>
+    var needsPublish: Bool
+    var localEdits: Bool
+}
+
 enum SyncMergeEngine {
     /// 删除墓碑的保留时长：超过该时间的墓碑在合并时被回收，避免 sync-known 与设备文件随删除操作无限增长。
     /// 远端设备离线超过该时长后重新同步，可能让已删除条目重新出现，因此取值足够长。
@@ -712,5 +755,102 @@ enum SyncMergeEngine {
         let newRevisions = ownEntries.mapValues(\.revision)
         let needsPublish = !ownEntries.isEmpty && (ownRecord == nil || ownRevisions != newRevisions)
         return CollectionMergeResult(items: items, known: newKnown, payload: payload, needsPublish: needsPublish, localEdits: localEdits)
+    }
+
+    /// 偏好设置：按字段 LWW；首次连接时云端已有字段覆盖本机默认，云端没有的字段由本机补齐。
+    static func mergePreferences(
+        local: AppSettingsSnapshot,
+        known: [String: KnownEntry],
+        records: [SyncRecord<SyncedMap<JSONValue>>],
+        clock: SyncRevisionClock
+    ) throws -> PreferencesMergeResult {
+        for record in records {
+            clock.observe(record.revision)
+            if let payload = record.payload {
+                for entry in payload.entries.values { clock.observe(entry.revision) }
+            }
+        }
+
+        let localFields = SyncSettingsCodec.settingsFields(local)
+        var known = known
+        var localEdits = false
+        var winners: [String: SyncedEntry<JSONValue>] = [:]
+
+        if known.isEmpty {
+            // 首次连接：先取云端字段
+            for record in records {
+                guard let payload = record.payload else { continue }
+                for (key, entry) in payload.entries {
+                    if let current = winners[key], !(current.revision < entry.revision) { continue }
+                    winners[key] = entry
+                }
+            }
+            // 云端没有的本机字段补上
+            for (key, value) in localFields where winners[key] == nil {
+                winners[key] = SyncedEntry(value: value, revision: try clock.nextRevision())
+                localEdits = true
+            }
+        } else {
+            for (key, value) in localFields {
+                let digest = SyncDigest.hash(value)
+                if known[key]?.digest != digest {
+                    known[key] = KnownEntry(digest: digest, revision: try clock.nextRevision())
+                    localEdits = true
+                }
+            }
+            let deleteTime = Date()
+            for key in Array(known.keys) where known[key]?.digest != nil && localFields[key] == nil {
+                known[key] = KnownEntry(digest: nil, revision: try clock.nextRevision(), deletedAt: deleteTime)
+                localEdits = true
+            }
+            for (key, entry) in known {
+                if entry.digest == nil {
+                    winners[key] = SyncedEntry(value: nil, revision: entry.revision, deletedAt: entry.deletedAt)
+                } else if let value = localFields[key] {
+                    winners[key] = SyncedEntry(value: value, revision: entry.revision)
+                }
+            }
+            for record in records {
+                guard let payload = record.payload else { continue }
+                for (key, entry) in payload.entries {
+                    if let current = winners[key], !(current.revision < entry.revision) { continue }
+                    winners[key] = entry
+                }
+            }
+        }
+
+        // 与集合域相同：按 deletedAt 回收过期墓碑。
+        let tombstoneCutoff = Date().addingTimeInterval(-Self.tombstoneRetention)
+        winners = winners.filter { _, entry in
+            guard entry.value == nil, let deletedAt = entry.deletedAt else { return true }
+            return deletedAt >= tombstoneCutoff
+        }
+
+        var mergedFields: [String: JSONValue] = [:]
+        var newKnown: [String: KnownEntry] = [:]
+        for (key, entry) in winners {
+            if let value = entry.value {
+                mergedFields[key] = value
+                newKnown[key] = KnownEntry(digest: SyncDigest.hash(value), revision: entry.revision)
+            } else {
+                newKnown[key] = KnownEntry(digest: nil, revision: entry.revision, deletedAt: entry.deletedAt)
+            }
+        }
+        let mergedSettings = SyncSettingsCodec.settings(fromFields: mergedFields)
+
+        var ownEntries: [String: SyncedEntry<JSONValue>] = [:]
+        for (key, entry) in newKnown {
+            if entry.digest == nil {
+                ownEntries[key] = SyncedEntry(value: nil, revision: entry.revision, deletedAt: entry.deletedAt)
+            } else if let value = mergedFields[key] {
+                ownEntries[key] = SyncedEntry(value: value, revision: entry.revision)
+            }
+        }
+        let payload = SyncedMap(entries: ownEntries)
+        let ownRecord = records.filter { $0.id == clock.deviceID }.max { $0.revision < $1.revision }
+        let ownRevisions = ownRecord?.payload?.entries.mapValues(\.revision) ?? [:]
+        let newRevisions = ownEntries.mapValues(\.revision)
+        let needsPublish = !ownEntries.isEmpty && (ownRecord == nil || ownRevisions != newRevisions)
+        return PreferencesMergeResult(settings: mergedSettings, known: newKnown, payload: payload, needsPublish: needsPublish, localEdits: localEdits)
     }
 }

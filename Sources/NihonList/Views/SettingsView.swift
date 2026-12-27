@@ -41,11 +41,13 @@ struct SettingsView: View {
                 Section {
                     Toggle("界面动画", isOn: $animationsEnabled)
                         .onChange(of: animationsEnabled) { _, _ in
+                            store.settingsDidChange()
                             ToolHaptic.tap()
                         }
                     Toggle("震动反馈", isOn: $hapticFeedbackEnabled)
                         .onChange(of: hapticFeedbackEnabled) { _, enabled in
                             if enabled { ToolHaptic.tap() }
+                            store.settingsDidChange()
                         }
                 } header: {
                     Text("交互与反馈")

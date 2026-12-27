@@ -218,8 +218,8 @@ func pronounce(_ word: VocabWord, rate: Double) {
 }
 
 enum HapticDefaults {
-    /// 设置 → 显示 →「震动反馈」；默认开启。
-    static let feedbackEnabledKey = "hapticFeedbackEnabled"
+    /// 设置 → 交互与反馈 →「震动反馈」；默认开启。
+    static let feedbackEnabledKey = UserSettingsKeys.hapticFeedbackEnabled
 }
 
 enum ToolHaptic {

@@ -13,7 +13,7 @@ enum MotionSpec {
 }
 
 enum MotionDefaults {
-    static let animationsEnabledKey = "animationsEnabled"
+    static let animationsEnabledKey = UserSettingsKeys.animationsEnabled
 }
 
 private struct AppAnimationsEnabledKey: EnvironmentKey {

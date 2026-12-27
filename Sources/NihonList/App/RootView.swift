@@ -80,13 +80,12 @@ struct RootView: View {
     private func bootstrapIfReady() {
         guard store.isReady else { return }
         let s = store.settings
-        if s.reminderEnabled {
-            NotificationService.shared.sync(
-                enabled: true,
-                hour: s.reminderHour,
-                minute: s.reminderMinute
-            )
-        }
+        // 即使提醒已关闭也调用一次，确保关闭/重置后能清掉系统中遗留的待触发通知。
+        NotificationService.shared.sync(
+            enabled: s.reminderEnabled,
+            hour: s.reminderHour,
+            minute: s.reminderMinute
+        )
         SyncService.shared.handleForeground()
         store.syncAppBadge()
         store.beginStudySession()
