@@ -22,7 +22,7 @@ struct StorageSettingsView: View {
     @State private var confirmDownloadGrammar = false
     @State private var pendingClear: StorageClear?
 
-    private enum StorageClear: SettingsConfirmAction {
+    private enum StorageClear: Identifiable {
         case audio(VocabLibrary)
         case exampleAudio
         case grammarAudio
@@ -76,9 +76,6 @@ struct StorageSettingsView: View {
                 return "删除后不影响学习计划与记录；再次用到时会自动按需重新下载。"
             }
         }
-
-        var confirmLabel: String { "删除" }
-        var confirmRole: ButtonRole? { .destructive }
     }
 
     private let levels = ["N5", "N4", "N3", "N2", "N1"]
@@ -169,8 +166,22 @@ struct StorageSettingsView: View {
         } message: {
             Text("共 \(exampleAudioCache.grammarTotalCount) 个语法发音，\(approxSizeText(grammarAudioPackageBytes))，建议使用 Wi-Fi。")
         }
-        .settingsConfirmDialog($pendingClear) { item in
-            performClear(item)
+        .confirmationDialog(
+            pendingClear?.title ?? "",
+            isPresented: Binding(
+                get: { pendingClear != nil },
+                set: { if !$0 { pendingClear = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: pendingClear
+        ) { item in
+            Button("删除", role: .destructive) {
+                performClear(item)
+                pendingClear = nil
+            }
+            Button("取消", role: .cancel) { pendingClear = nil }
+        } message: { item in
+            Text(item.message)
         }
     }
 

@@ -95,147 +95,25 @@ protocol SettingsConfirmAction: Identifiable {
     var confirmRole: ButtonRole? { get }
 }
 
-/// 单条确认操作的通用描述，供只需要一个确认弹窗的页面直接复用。
-struct BasicConfirmAction: SettingsConfirmAction {
-    let id: String
-    let title: String
-    let message: String
-    let confirmLabel: String
-    var confirmRole: ButtonRole? = .destructive
-}
-
 extension View {
     func settingsConfirmDialog<A: SettingsConfirmAction>(
         _ action: Binding<A?>,
-        onCancel: (() -> Void)? = nil,
         perform: @escaping (A) -> Void
     ) -> some View {
-        modifier(SettingsConfirmDialogModifier(action: action, onCancel: onCancel, perform: perform))
-    }
-}
-
-/// 设置页统一确认弹窗：用自定义遮罩 + 居中卡片替代系统 confirmationDialog，
-/// 配合弹簧缩放与淡入淡出，避免危险操作弹窗生硬地直接闪现。
-private struct SettingsConfirmDialogModifier<A: SettingsConfirmAction>: ViewModifier {
-    @Binding var action: A?
-    let onCancel: (() -> Void)?
-    let perform: (A) -> Void
-
-    @Environment(\.appAnimationsEnabled) private var appAnimationsEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var motion: Animation? {
-        guard appAnimationsEnabled else { return nil }
-        return reduceMotion ? MotionSpec.quick : MotionSpec.dialog
-    }
-
-    private var cardTransition: AnyTransition {
-        guard appAnimationsEnabled else { return .identity }
-        if reduceMotion { return .opacity }
-        return .asymmetric(
-            insertion: .opacity
-                .combined(with: .scale(scale: 0.92))
-                .combined(with: .offset(y: 10)),
-            removal: .opacity.combined(with: .scale(scale: 0.97))
-        )
-    }
-
-    func body(content: Content) -> some View {
-        content
-            .accessibilityHidden(action != nil)
-            .overlay {
-                ZStack {
-                    if let item = action {
-                        Color.black.opacity(0.38)
-                            .ignoresSafeArea()
-                            .contentShape(Rectangle())
-                            .onTapGesture { dismiss() }
-                            .transition(.opacity)
-                            .accessibilityHidden(true)
-
-                        dialog(item)
-                            .padding(.horizontal, 32)
-                            .transition(cardTransition)
-                            .zIndex(1)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .animation(motion, value: action?.id)
-            }
-    }
-
-    private func dialog(_ item: A) -> some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 8) {
-                Text(item.title)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .multilineTextAlignment(.center)
-                Text(item.message)
-                    .font(.system(size: 14))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 22)
-            .padding(.bottom, 18)
-
-            VStack(spacing: 8) {
-                Button {
-                    confirm(item)
-                } label: {
-                    Text(item.confirmLabel)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(item.confirmRole == .destructive ? Color.brandAccent : Color.primary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 48)
-                        .background(Capsule(style: .continuous).fill(Color.primary.opacity(0.08)))
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(PressableButtonStyle(pressedScale: 0.985))
-
-                Button {
-                    dismiss()
-                } label: {
-                    Text("取消")
-                        .font(.system(size: 17, weight: .medium))
-                        .foregroundStyle(.primary)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 48)
-                        .background(Capsule(style: .continuous).fill(Color.primary.opacity(0.05)))
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(PressableButtonStyle(pressedScale: 0.985))
-            }
-            .padding(.horizontal, 14)
-            .padding(.bottom, 14)
+        self.confirmationDialog(
+            action.wrappedValue?.title ?? "",
+            isPresented: Binding(
+                get: { action.wrappedValue != nil },
+                set: { if !$0 { action.wrappedValue = nil } }
+            ),
+            titleVisibility: .visible,
+            presenting: action.wrappedValue
+        ) { item in
+            Button(item.confirmLabel, role: item.confirmRole) { perform(item) }
+            Button("取消", role: .cancel) {}
+        } message: { item in
+            Text(item.message)
         }
-        .frame(maxWidth: 340)
-        .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .stroke(Color.primary.opacity(0.08), lineWidth: 0.5)
-        )
-        .shadow(color: .black.opacity(0.28), radius: 28, y: 12)
-        .accessibilityElement(children: .contain)
-        .accessibilityAddTraits(.isModal)
-    }
-
-    private func confirm(_ item: A) {
-        withAnimation(motion) {
-            action = nil
-        }
-        perform(item)
-    }
-
-    private func dismiss() {
-        withAnimation(motion) {
-            action = nil
-        }
-        onCancel?()
     }
 }
 

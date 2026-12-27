@@ -7,8 +7,6 @@ enum MotionSpec {
     static let quick = Animation.easeOut(duration: 0.16)
     static let state = Animation.easeOut(duration: 0.22)
     static let selection = Animation.snappy(duration: 0.22)
-    /// 确认弹窗：轻微回弹的弹出与收起，避免系统弹窗生硬地瞬间出现。
-    static let dialog = Animation.spring(response: 0.36, dampingFraction: 0.84)
     static let screen = Animation.easeInOut(duration: 0.22)
     static let progress = Animation.easeOut(duration: 0.32)
     static let finish = Animation.snappy(duration: 0.28)
