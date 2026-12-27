@@ -511,7 +511,8 @@ struct StudySearchView: View {
                 initialTitle: savedNote?.title ?? "",
                 initialTags: savedNote?.tags ?? [],
                 initialPinned: savedNote?.isPinned == true,
-                initialFolder: savedNote?.folder ?? ""
+                initialFolder: savedNote?.folder ?? "",
+                initialPaperStyle: savedNote?.paperStyle ?? .blank
             )
         case .exam(let hit):
             StudyExamQuestionSheet(hit: hit)

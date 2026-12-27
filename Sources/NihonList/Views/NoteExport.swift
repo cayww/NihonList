@@ -95,7 +95,8 @@ enum NoteExportService {
         title: String,
         subtitle: String?,
         body: String,
-        inkData: Data
+        inkData: Data,
+        paperStyle: NotePaperStyle
     ) -> Data? {
         let pageSize = CGSize(width: 595.28, height: 841.89)
         let margin: CGFloat = 36
@@ -105,7 +106,8 @@ enum NoteExportService {
         let handwritingImage = HandwritingImageRenderer.render(
             data: inkData,
             width: contentWidth,
-            scale: 2
+            scale: 2,
+            paperStyle: paperStyle
         )
         let document = NoteExportDocumentView(
             title: title,

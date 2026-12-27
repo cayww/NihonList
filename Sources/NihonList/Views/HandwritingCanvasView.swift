@@ -74,6 +74,7 @@ final class NoteInkStore: ObservableObject {
 /// 渲染范围保留页面的原始坐标与留白，不再按笔迹外接矩形裁成小图后放大铺满宽度。
 struct HandwritingPreviewView: View {
     let data: Data
+    let paperStyle: NotePaperStyle
     @Environment(\.displayScale) private var displayScale
     @State private var image: UIImage?
     @State private var didAttemptRender = false
@@ -125,6 +126,7 @@ struct HandwritingPreviewView: View {
         .accessibilityLabel("手写笔记")
         .onAppear { render() }
         .onChange(of: data) { _, _ in render() }
+        .onChange(of: paperStyle) { _, _ in render() }
         .onChange(of: displayScale) { _, _ in render() }
         .onPreferenceChange(HandwritingPreviewWidthKey.self) { width in
             guard width > 1, abs(width - availableWidth) > 0.5 else { return }
@@ -138,14 +140,20 @@ struct HandwritingPreviewView: View {
         image = HandwritingImageRenderer.render(
             data: data,
             width: availableWidth,
-            scale: displayScale
+            scale: displayScale,
+            paperStyle: paperStyle
         )
     }
 }
 
 /// 同步把手写墨迹渲染成保留页面坐标与留白的图片，供预览与导出共用。
 enum HandwritingImageRenderer {
-    static func render(data: Data, width: CGFloat, scale: CGFloat) -> UIImage? {
+    static func render(
+        data: Data,
+        width: CGFloat,
+        scale: CGFloat,
+        paperStyle: NotePaperStyle = .blank
+    ) -> UIImage? {
         guard !data.isEmpty,
               let drawing = try? PKDrawing(data: data),
               !drawing.strokes.isEmpty else {
@@ -171,7 +179,23 @@ enum HandwritingImageRenderer {
             width: max(pageWidth, 1),
             height: max(pageHeight, 1)
         )
-        return drawing.image(from: pageRect, scale: max(scale, 1))
+        let renderScale = max(scale, 1)
+        let inkImage = drawing.image(from: pageRect, scale: renderScale)
+        guard paperStyle != .blank else { return inkImage }
+
+        let pageSize = CGSize(width: max(pageWidth, 1), height: max(pageHeight, 1))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = renderScale
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: pageSize, format: format).image { output in
+            let context = output.cgContext
+            NotePaperRenderer.drawPage(
+                style: paperStyle,
+                in: CGRect(origin: .zero, size: pageSize),
+                context: context
+            )
+            inkImage.draw(in: CGRect(origin: .zero, size: pageSize))
+        }
     }
 }
 
@@ -188,11 +212,18 @@ final class PagingCanvasView: PKCanvasView {
     private var isEnforcingContentSize = false
     private var lastReportedPageInfo: (current: Int, total: Int)?
     var onPageInfoChange: ((Int, Int) -> Void)?
+    weak var paperBackground: NotePaperBackgroundView?
 
     override func layoutSubviews() {
         super.layoutSubviews()
         enforceContentSize()
         notifyPageInfoIfNeeded()
+        syncPaperBackground()
+    }
+
+    /// 把当前滚动偏移与缩放传给背景纸张，让横线/网格与墨迹一起移动。
+    func syncPaperBackground() {
+        paperBackground?.sync(zoom: zoomScale, offset: contentOffset)
     }
 
     /// 重新载入已有墨迹时，保证画布高度包含墨迹最低点，避免滚动区域装不下旧笔迹。
@@ -241,16 +272,20 @@ final class PagingCanvasView: PKCanvasView {
         let maxOffsetY = max(0, max(contentSize.height, scaledMinimum) - bounds.height)
         let targetOffsetY = min(max(targetContentY * scale, 0), maxOffsetY)
         setContentOffset(CGPoint(x: contentOffset.x, y: targetOffsetY), animated: animated)
+        syncPaperBackground()
         DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.35 : 0)) { [weak self] in
             self?.reportPageInfo()
+            self?.syncPaperBackground()
         }
     }
 
     func resetZoom(animated: Bool = true) {
         setZoomScale(1, animated: animated)
         reportPageInfo()
+        syncPaperBackground()
         DispatchQueue.main.asyncAfter(deadline: .now() + (animated ? 0.35 : 0)) { [weak self] in
             self?.reportPageInfo()
+            self?.syncPaperBackground()
         }
     }
 
@@ -262,6 +297,7 @@ final class PagingCanvasView: PKCanvasView {
         enforceContentSize(force: true)
         setContentOffset(.zero, animated: false)
         reportPageInfo()
+        syncPaperBackground()
     }
 
     func reportPageInfo() {
@@ -300,16 +336,50 @@ final class PagingCanvasView: PKCanvasView {
     }
 }
 
+/// 容器：纸张背景固定铺在可见视口，PencilKit 画布透明叠在上方，滚动/缩放时同步重绘纸张。
+final class NoteHandwritingContainerView: UIView {
+    let paperView = NotePaperBackgroundView()
+    let canvas = PagingCanvasView()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        addSubview(paperView)
+        addSubview(canvas)
+        canvas.paperBackground = paperView
+    }
+
+    required init?(coder: NSCoder) { fatalError("No storyboard") }
+
+    var paperStyle: NotePaperStyle {
+        get { paperView.paperStyle }
+        set {
+            paperView.setStyle(newValue)
+            canvas.syncPaperBackground()
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let target = CGRect(origin: .zero, size: bounds.size)
+        if paperView.frame != target { paperView.frame = target }
+        if canvas.frame != target { canvas.frame = target }
+        canvas.syncPaperBackground()
+    }
+}
+
 /// PencilKit 手写画布：系统工具面板选择笔、橡皮与颜色，墨迹编码为 `PKDrawing.dataRepresentation()`。
 struct HandwritingCanvasView: UIViewRepresentable {
     let ink: NoteInkStore
+    let paperStyle: NotePaperStyle
 
     func makeCoordinator() -> Coordinator {
         Coordinator(ink: ink)
     }
 
-    func makeUIView(context: Context) -> PKCanvasView {
-        let canvas = PagingCanvasView()
+    func makeUIView(context: Context) -> NoteHandwritingContainerView {
+        let container = NoteHandwritingContainerView()
+        let canvas = container.canvas
         canvas.delegate = context.coordinator
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
@@ -324,6 +394,7 @@ struct HandwritingCanvasView: UIViewRepresentable {
         canvas.onPageInfoChange = { [weak ink = ink] current, total in
             ink?.updatePageInfo(current: current, total: total)
         }
+        container.paperStyle = paperStyle
         if !ink.data.isEmpty, let drawing = try? PKDrawing(data: ink.data) {
             canvas.drawing = drawing
             let bottom = drawing.bounds.maxY
@@ -336,20 +407,24 @@ struct HandwritingCanvasView: UIViewRepresentable {
         context.coordinator.attachToolPicker(to: canvas)
         DispatchQueue.main.async { [weak canvas] in
             canvas?.reportPageInfo()
+            canvas?.syncPaperBackground()
         }
-        return canvas
+        return container
     }
 
-    func updateUIView(_ uiView: PKCanvasView, context: Context) {
-        context.coordinator.ink.canvas = uiView
+    func updateUIView(_ uiView: NoteHandwritingContainerView, context: Context) {
+        context.coordinator.ink.canvas = uiView.canvas
+        uiView.paperStyle = paperStyle
     }
 
-    static func dismantleUIView(_ uiView: PKCanvasView, coordinator: Coordinator) {
-        coordinator.flush(from: uiView, deferPublish: true)
-        coordinator.toolPicker.setVisible(false, forFirstResponder: uiView)
-        coordinator.toolPicker.removeObserver(uiView)
-        (uiView as? PagingCanvasView)?.onPageInfoChange = nil
-        if coordinator.ink.canvas === uiView {
+    static func dismantleUIView(_ uiView: NoteHandwritingContainerView, coordinator: Coordinator) {
+        let canvas = uiView.canvas
+        coordinator.flush(from: canvas, deferPublish: true)
+        coordinator.toolPicker.setVisible(false, forFirstResponder: canvas)
+        coordinator.toolPicker.removeObserver(canvas)
+        canvas.onPageInfoChange = nil
+        canvas.paperBackground = nil
+        if coordinator.ink.canvas === canvas {
             coordinator.ink.canvas = nil
         }
     }
@@ -389,15 +464,21 @@ struct HandwritingCanvasView: UIViewRepresentable {
         }
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
-            (scrollView as? PagingCanvasView)?.refreshPageInfo()
+            guard let canvas = scrollView as? PagingCanvasView else { return }
+            canvas.refreshPageInfo()
+            canvas.syncPaperBackground()
         }
 
         func scrollViewDidZoom(_ scrollView: UIScrollView) {
-            (scrollView as? PagingCanvasView)?.refreshPageInfo()
+            guard let canvas = scrollView as? PagingCanvasView else { return }
+            canvas.refreshPageInfo()
+            canvas.syncPaperBackground()
         }
 
         func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
-            (scrollView as? PagingCanvasView)?.refreshPageInfo()
+            guard let canvas = scrollView as? PagingCanvasView else { return }
+            canvas.refreshPageInfo()
+            canvas.syncPaperBackground()
         }
 
         func flush(from canvasView: PKCanvasView, deferPublish: Bool = false) {

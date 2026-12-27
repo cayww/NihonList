@@ -447,6 +447,34 @@ struct StudySession: Codable, Hashable, Identifiable {
     var kind: String
 }
 
+/// 手写纸张样式：空白、横线、方格、点阵；仅自定义笔记保存该选择，旧数据缺省为空白。
+enum NotePaperStyle: String, Codable, CaseIterable, Identifiable, Hashable {
+    case blank
+    case ruled
+    case grid
+    case dotted
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .blank: return "空白"
+        case .ruled: return "横线"
+        case .grid: return "方格"
+        case .dotted: return "点阵"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .blank: return "square"
+        case .ruled: return "line.3.horizontal"
+        case .grid: return "square.grid.3x3"
+        case .dotted: return "circle.grid.3x3.fill"
+        }
+    }
+}
+
 /// 用户个人笔记（Markdown 文字 + 可选 Apple Pencil 手写墨迹）。
 /// 既挂在单词 / 语法 / 题目上，也支持 `custom:<UUID>` 的独立自定义笔记。
 struct UserNote: Codable, Hashable {
@@ -463,6 +491,8 @@ struct UserNote: Codable, Hashable {
     var isPinned: Bool? = nil
     /// 自定义笔记分组（单层文件夹）；nil 表示未分组。
     var folder: String? = nil
+    /// 自定义笔记手写纸张样式；nil 表示空白，兼容旧数据。
+    var paperStyle: NotePaperStyle? = nil
 
     var hasInk: Bool { !(inkData ?? Data()).isEmpty }
 

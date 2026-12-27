@@ -586,7 +586,8 @@ final class AppStore: ObservableObject {
         inkData: Data?,
         tags: [String],
         isPinned: Bool,
-        folder: String
+        folder: String,
+        paperStyle: NotePaperStyle
     ) {
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanContent = content.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -605,12 +606,14 @@ final class AppStore: ObservableObject {
             let existingTags = existing.tags ?? []
             let existingPinned = existing.isPinned ?? false
             let existingFolder = existing.folder ?? ""
+            let existingPaperStyle = existing.paperStyle ?? .blank
             if (existing.title ?? "") == cleanTitle,
                existing.content == content,
                existingInk == ink,
                existingTags == cleanTags,
                existingPinned == isPinned,
-               existingFolder == cleanFolder {
+               existingFolder == cleanFolder,
+               existingPaperStyle == paperStyle {
                 return
             }
         }
@@ -623,6 +626,7 @@ final class AppStore: ObservableObject {
         updated.tags = cleanTags.isEmpty ? nil : cleanTags
         updated.isPinned = isPinned ? true : nil
         updated.folder = cleanFolder.isEmpty ? nil : cleanFolder
+        updated.paperStyle = paperStyle == .blank ? nil : paperStyle
         map[key] = updated
         state.notes = map.isEmpty ? nil : map
         scheduleSave()

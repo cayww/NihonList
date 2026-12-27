@@ -21,6 +21,7 @@ struct NoteEditorView: View {
     @State private var customTitle: String
     @State private var tagsText: String
     @State private var customFolder: String
+    @State private var paperStyle: NotePaperStyle
     @State private var isPinned: Bool
     @StateObject private var ink: NoteInkStore
     @StateObject private var markdownController = MarkdownTextController()
@@ -54,6 +55,7 @@ struct NoteEditorView: View {
         initialTags: [String] = [],
         initialPinned: Bool = false,
         initialFolder: String = "",
+        initialPaperStyle: NotePaperStyle = .blank,
         selectedOverride: Int? = nil,
         embeddedInNavigation: Bool = false
     ) {
@@ -66,6 +68,7 @@ struct NoteEditorView: View {
         _customTitle = State(initialValue: initialTitle)
         _tagsText = State(initialValue: initialTags.joined(separator: " "))
         _customFolder = State(initialValue: initialFolder)
+        _paperStyle = State(initialValue: initialPaperStyle)
         _isPinned = State(initialValue: initialPinned)
         _ink = StateObject(wrappedValue: NoteInkStore(data: initialInkData))
         let hasText = !initialText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -285,7 +288,7 @@ struct NoteEditorView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if previewShowsInk {
-                    HandwritingPreviewView(data: ink.data)
+                    HandwritingPreviewView(data: ink.data, paperStyle: paperStyle)
                 }
                 if let placeholder = previewPlaceholder {
                     Text(placeholder)
@@ -387,7 +390,12 @@ struct NoteEditorView: View {
                 Text(editorHint)
                     .font(.system(size: 11))
                     .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 Spacer(minLength: 8)
+                if isCustomNote && (!isEditing || editMode == .ink) {
+                    paperStyleMenu
+                }
                 if isEditing && editMode == .ink {
                     Menu {
                         ForEach(1...max(ink.totalPages, 1), id: \.self) { page in
@@ -442,6 +450,32 @@ struct NoteEditorView: View {
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(AppBackground())
+    }
+
+    private var paperStyleMenu: some View {
+        Menu {
+            ForEach(NotePaperStyle.allCases) { style in
+                Button {
+                    paperStyle = style
+                    ToolHaptic.tap()
+                } label: {
+                    if style == paperStyle {
+                        Label(style.title, systemImage: "checkmark")
+                    } else {
+                        Label(style.title, systemImage: style.systemImage)
+                    }
+                }
+            }
+        } label: {
+            Label(paperStyle.title, systemImage: paperStyle.systemImage)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(.primary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(Color.softFill))
+        }
+        .accessibilityLabel("纸张样式：\(paperStyle.title)")
+        .accessibilityHint("选择手写纸张背景")
     }
 
     // MARK: - 题目上下文（像错题详情一样带题干、材料、选项与解析）
@@ -639,7 +673,7 @@ struct NoteEditorView: View {
         ZStack {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Color.white)
-            HandwritingCanvasView(ink: ink)
+            HandwritingCanvasView(ink: ink, paperStyle: paperStyle)
         }
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
@@ -664,7 +698,8 @@ struct NoteEditorView: View {
                 inkData: inkData,
                 tags: parsedTags,
                 isPinned: isPinned,
-                folder: customFolder
+                folder: customFolder,
+                paperStyle: paperStyle
             )
         } else {
             store.setNote(text, inkData: inkData, for: noteKey)
@@ -692,7 +727,8 @@ struct NoteEditorView: View {
             title: displayTitle,
             subtitle: displaySubtitle,
             body: text,
-            inkData: ink.data
+            inkData: ink.data,
+            paperStyle: paperStyle
         ), let url = NoteExportService.makeTemporaryFile(
             fileName: displayTitle,
             fileExtension: "pdf",
@@ -708,6 +744,7 @@ struct NoteEditorView: View {
         customTitle = ""
         tagsText = ""
         customFolder = ""
+        paperStyle = .blank
         isPinned = false
         dismiss()
     }
@@ -1037,6 +1074,7 @@ struct NotesListView: View {
                 initialTags: item.note.tags ?? [],
                 initialPinned: item.note.isPinned == true,
                 initialFolder: item.note.folder ?? "",
+                initialPaperStyle: item.note.paperStyle ?? .blank,
                 embeddedInNavigation: true
             )
         } label: {
