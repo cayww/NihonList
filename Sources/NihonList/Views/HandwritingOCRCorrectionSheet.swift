@@ -98,7 +98,7 @@ struct HandwritingOCRCorrectionSheet: View {
             ) {
                 Button("重新识别", role: .destructive) {
                     store.resetHandwritingOCRForFreshRecognition(for: noteKey)
-                    HandwritingOCRService.shared.scheduleRecognition(for: noteKey, store: store)
+                    HandwritingOCRService.shared.scheduleRecognition(for: noteKey, store: store, force: true)
                     dismiss()
                 }
                 Button("取消", role: .cancel) {}

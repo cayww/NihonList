@@ -7,8 +7,11 @@ import Combine
 /// `isEmpty` 只在「有/无墨迹」切换时发布，避免笔画过程中频繁触发界面刷新。
 final class NoteInkStore: ObservableObject {
     private(set) var data: Data
-    /// 打开编辑器时的墨迹基线：用于判断当前画布是否已有尚未保存（因而 OCR 可能过期）的修改。
+    /// 最近一次保存到 AppStore 的墨迹基线：用于判断画布是否仍有尚未保存的修改。
     private var baselineData: Data
+    private(set) var inkHash: String?
+    /// 与笔记一起持久化的逻辑页高；nil 时由画布按固定逻辑页宽推断。
+    private(set) var logicalPageHeight: Double?
     @Published private(set) var isEmpty: Bool
     @Published private(set) var hasLocalInkChanges = false
     @Published private(set) var currentPage: Int = 1
@@ -18,10 +21,12 @@ final class NoteInkStore: ObservableObject {
     /// 当前挂载的画布；用于保存前同步最新墨迹与清空手写。
     weak var canvas: PKCanvasView?
 
-    init(data: Data = Data(), pageCount: Int = 1) {
+    init(data: Data = Data(), pageCount: Int = 1, pageHeight: Double? = nil) {
         let normalized = Self.normalizedInkData(data)
         self.data = normalized
         self.baselineData = normalized
+        self.inkHash = normalized.isEmpty ? nil : HandwritingOCRService.inkHash(for: normalized)
+        self.logicalPageHeight = pageHeight.flatMap { $0.isFinite && $0 > 1 ? $0 : nil }
         self.isEmpty = normalized.isEmpty
         self.totalPages = max(pageCount, 1)
     }
@@ -35,6 +40,16 @@ final class NoteInkStore: ObservableObject {
     /// 保存时一并持久化的页数；没有墨迹时返回 nil。
     var persistedPageCount: Int? {
         persistedInkData == nil ? nil : max(totalPages, 1)
+    }
+
+    /// 保存时一并持久化的逻辑页高；优先读取画布当前页高，保证空白新建笔记也能记录来源设备的页高。
+    var persistedPageHeight: Double? {
+        guard persistedInkData != nil else { return nil }
+        if let pagingCanvas = canvas as? PagingCanvasView {
+            let current = pagingCanvas.currentPageUnitHeight
+            if current.isFinite, current > 1 { return Double(current) }
+        }
+        return logicalPageHeight
     }
 
     /// PencilKit 的空画布编码后仍带有容器字节，不能只靠 `Data.isEmpty` 判断。
@@ -51,6 +66,7 @@ final class NoteInkStore: ObservableObject {
         let dataChanged = newData != data
         data = newData
         if dataChanged {
+            inkHash = newData.isEmpty ? nil : HandwritingOCRService.inkHash(for: newData)
             didChange.send()
         }
         let changedFromBaseline = newData != baselineData
@@ -79,16 +95,65 @@ final class NoteInkStore: ObservableObject {
     }
 
     /// 保存前从画布读取一次最新墨迹，避免刚抬笔就点返回时丢最后一笔。
-    func syncFromCanvas() {
-        guard let canvas else { return }
+    @discardableResult
+    func syncFromCanvas() -> Bool {
+        guard let canvas else { return false }
         let latest = canvas.drawing.strokes.isEmpty ? Data() : canvas.drawing.dataRepresentation()
-        if latest != data { update(latest) }
+        guard latest != data else { return false }
+        update(latest)
+        return true
+    }
+
+    /// 本地内容已经写入 AppStore 后更新基线，后续只在真正再次编辑时判为有未保存修改。
+    func markSaved() {
+        if let pagingCanvas = canvas as? PagingCanvasView,
+           !data.isEmpty,
+           pagingCanvas.currentPageUnitHeight.isFinite,
+           pagingCanvas.currentPageUnitHeight > 1 {
+            logicalPageHeight = Double(pagingCanvas.currentPageUnitHeight)
+        }
+        baselineData = data
+        if hasLocalInkChanges {
+            hasLocalInkChanges = false
+        }
+    }
+
+    /// 编辑页收到没有本地修改时的远端更新：整体替换墨迹与页数，并同步正在显示画布。
+    func replaceFromRemote(data newData: Data, pageCount: Int, pageHeight: Double?) {
+        let normalized = Self.normalizedInkData(newData)
+        let changed = normalized != data
+        if changed {
+            objectWillChange.send()
+            data = normalized
+            inkHash = normalized.isEmpty ? nil : HandwritingOCRService.inkHash(for: normalized)
+        }
+        baselineData = normalized
+        logicalPageHeight = pageHeight.flatMap { $0.isFinite && $0 > 1 ? $0 : nil }
+        let safePages = normalized.isEmpty ? 1 : max(pageCount, 1)
+        if totalPages != safePages { totalPages = safePages }
+        if currentPage != 1 { currentPage = 1 }
+        if hasLocalInkChanges { hasLocalInkChanges = false }
+        let empty = normalized.isEmpty
+        if isEmpty != empty { isEmpty = empty }
+
+        let drawing: PKDrawing
+        if normalized.isEmpty {
+            drawing = PKDrawing()
+        } else {
+            drawing = (try? PKDrawing(data: normalized)) ?? PKDrawing()
+        }
+        if let pagingCanvas = canvas as? PagingCanvasView {
+            pagingCanvas.replaceDrawing(drawing, pageCount: safePages, pageHeight: logicalPageHeight)
+        } else if let canvas {
+            canvas.drawing = drawing
+        }
     }
 
     /// 清空全部手写笔迹（同步清空正在显示的手写画布）。
     func clear() {
         canvas?.drawing = PKDrawing()
         (canvas as? PagingCanvasView)?.resetScrollableHeight()
+        logicalPageHeight = nil
         updatePageInfo(current: 1, total: 1)
         update(Data())
     }
@@ -98,6 +163,8 @@ final class NoteInkStore: ObservableObject {
         guard let pagingCanvas = canvas as? PagingCanvasView else { return }
         pagingCanvas.appendPage()
         updatePageInfo(current: pagingCanvas.currentPageNumber, total: pagingCanvas.pageCount)
+        // 空白新增页没有墨迹数据变化，单独通知编辑页置脏并触发自动保存。
+        didChange.send()
     }
 
     func goToPage(_ page: Int) {
@@ -223,6 +290,8 @@ final class PagingCanvasView: PKCanvasView {
     private var referenceContentWidth: CGFloat = 0
     private var fitZoomScale: CGFloat = 1
     private var appliedFitBoundsWidth: CGFloat = 0
+    /// 与笔记一起持久化的逻辑页高；跨设备使用同一个绘图坐标页高，避免分页随屏幕比例漂移。
+    private var fixedPageHeight: CGFloat = 0
     var onPageInfoChange: ((Int, Int) -> Void)?
     weak var paperBackground: NotePaperBackgroundView?
     weak var highlightView: HandwritingHighlightView?
@@ -242,6 +311,14 @@ final class PagingCanvasView: PKCanvasView {
         guard width.isFinite, width > 1 else { return }
         referenceContentWidth = max(referenceContentWidth, width)
         applyInitialFitIfNeeded()
+    }
+
+    /// 恢复笔记持久化的逻辑页高；nil 时按固定逻辑页宽推断。
+    func setLogicalPageHeight(_ height: Double?) {
+        let value = CGFloat(height ?? 0)
+        fixedPageHeight = value.isFinite && value > 1 ? value : 0
+        enforceContentSize(force: true)
+        notifyPageInfoIfNeeded()
     }
 
     /// 必须由外层容器在布局完成后调用；在 PKCanvasView 自己的 layoutSubviews 内缩放会让右半页不渲染。
@@ -268,10 +345,49 @@ final class PagingCanvasView: PKCanvasView {
         syncPaperBackground()
     }
 
-    /// 按适配后的缩放换算一页在绘图坐标中的高度，使手机上的页码与平板一致。
+    /// 当前画布一页在绘图坐标中的高度。
+    /// 优先使用笔记持久化的页高；旧笔记没有页高时按固定最小逻辑页宽（768pt）的 4:3 比例推断，
+    /// 不再依赖当前设备的屏幕高宽比，保证跨设备页码与跳页一致。
     private var pageUnitHeight: CGFloat {
-        guard bounds.height > 0 else { return 1 }
-        return bounds.height / max(fitZoomScale, 0.01)
+        if fixedPageHeight > 1 { return fixedPageHeight }
+        let contentWidth = referenceContentWidth > 1 ? referenceContentWidth : bounds.width
+        let logicalWidth = max(contentWidth, 768)
+        return max(logicalWidth * (4.0 / 3.0), 1)
+    }
+
+    var currentPageUnitHeight: CGFloat {
+        pageUnitHeight
+    }
+
+    /// 用远端同步来的墨迹整体替换当前画布，并重新计算适配缩放与分页。
+    func replaceDrawing(_ drawing: PKDrawing, pageCount: Int, pageHeight: Double?) {
+        referenceContentWidth = 0
+        fitZoomScale = 1
+        appliedFitBoundsWidth = 0
+        minimumContentHeight = 0
+        minimumPageCount = max(pageCount, 1)
+        let value = CGFloat(pageHeight ?? 0)
+        fixedPageHeight = value.isFinite && value > 1 ? value : 0
+        minimumZoomScale = 0.75
+        maximumZoomScale = 3
+        self.drawing = drawing
+        if abs(zoomScale - 1) > 0.01 {
+            setZoomScale(1, animated: false)
+        }
+        let drawingBounds = drawing.bounds
+        if !drawing.strokes.isEmpty,
+           drawingBounds.minX.isFinite, drawingBounds.minY.isFinite,
+           drawingBounds.maxX.isFinite, drawingBounds.maxY.isFinite {
+            let bottom = drawingBounds.maxY + 24
+            if bottom > 0 { minimumContentHeight = bottom }
+            let right = drawingBounds.maxX
+            if right > 0 { referenceContentWidth = right + 24 }
+        }
+        applyInitialFitIfNeeded(force: true)
+        enforceContentSize(force: true)
+        setContentOffset(.zero, animated: false)
+        reportPageInfo()
+        syncPaperBackground()
     }
 
     /// 把当前滚动偏移与缩放传给背景纸张和高亮层，让它们与墨迹一起移动。
@@ -329,7 +445,7 @@ final class PagingCanvasView: PKCanvasView {
         ensureMinimumPageCount(targetPage)
         let scale = max(zoomScale, 0.01)
         let desiredOffsetY = rect.midY * scale - bounds.height * 0.38
-        let scaledMinimum = max(minimumContentHeight, CGFloat(minimumPageCount) * bounds.height) * scale
+        let scaledMinimum = max(minimumContentHeight, CGFloat(minimumPageCount) * pageUnitHeight) * scale
         let maxOffsetY = max(0, max(contentSize.height, scaledMinimum) - bounds.height)
         let targetOffsetY = min(max(desiredOffsetY, 0), maxOffsetY)
         setContentOffset(CGPoint(x: contentOffset.x, y: targetOffsetY), animated: animated)
@@ -368,11 +484,11 @@ final class PagingCanvasView: PKCanvasView {
         return min(max(raw, 1), pageCount)
     }
 
-    /// 向下追加一页，并滚动到新页面。追加前先还原缩放，避免在缩放状态下改写 contentSize。
+    /// 向下追加一页，并滚动到新页面。追加前回到适配缩放，避免在放大状态下改写 contentSize 或把右侧裁掉。
     func appendPage(animated: Bool = true) {
         guard bounds.width > 0, bounds.height > 0 else { return }
-        if abs(zoomScale - 1) > 0.01 {
-            setZoomScale(1, animated: false)
+        if abs(zoomScale - fitZoomScale) > 0.01 {
+            setZoomScale(fitZoomScale, animated: false)
         }
         let targetPage = pageCount + 1
         minimumPageCount = max(minimumPageCount, targetPage)
@@ -408,6 +524,12 @@ final class PagingCanvasView: PKCanvasView {
     }
 
     func resetScrollableHeight() {
+        referenceContentWidth = 0
+        fitZoomScale = 1
+        appliedFitBoundsWidth = 0
+        fixedPageHeight = 0
+        minimumZoomScale = 0.75
+        maximumZoomScale = 3
         if abs(zoomScale - 1) > 0.01 {
             setZoomScale(1, animated: false)
         }
@@ -438,7 +560,7 @@ final class PagingCanvasView: PKCanvasView {
         isEnforcingContentSize = true
         defer { isEnforcingContentSize = false }
         let baseWidth = max(referenceContentWidth > 1 ? referenceContentWidth : bounds.width, bounds.width / baseZoom)
-        let pageUnit = bounds.height / baseZoom
+        let pageUnit = pageUnitHeight
         let baseHeight = max(
             max(pageUnit, minimumContentHeight),
             CGFloat(minimumPageCount) * pageUnit
@@ -549,6 +671,7 @@ struct HandwritingCanvasView: UIViewRepresentable {
     let paperStyle: NotePaperStyle
     var paperDensity: NotePaperDensity = .standard
     var initialPageCount: Int = 1
+    var initialPageHeight: Double? = nil
     var highlightRect: CGRect? = nil
 
     /// iPad 上禁用手指落笔：手指只负责滚动、缩放与选择，Apple Pencil 负责书写，
@@ -565,7 +688,6 @@ struct HandwritingCanvasView: UIViewRepresentable {
         let container = NoteHandwritingContainerView()
         let canvas = container.canvas
         canvas.delegate = context.coordinator
-        canvas.minimumZoomScale = 0.05
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
         canvas.drawingPolicy = Self.usesPencilOnlyDrawing ? .pencilOnly : .anyInput
@@ -581,6 +703,7 @@ struct HandwritingCanvasView: UIViewRepresentable {
         }
         container.paperStyle = paperStyle
         container.paperDensity = paperDensity
+        canvas.setLogicalPageHeight(initialPageHeight)
         canvas.ensureMinimumPageCount(initialPageCount)
         if !ink.data.isEmpty,
            let drawing = try? PKDrawing(data: ink.data),

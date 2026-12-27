@@ -559,7 +559,8 @@ final class AppStore: ObservableObject {
         for key: String,
         paperStyle: NotePaperStyle? = nil,
         paperDensity: NotePaperDensity? = nil,
-        handwritingPageCount: Int? = nil
+        handwritingPageCount: Int? = nil,
+        handwritingPageHeight: Double? = nil
     ) {
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
         let ink = (inkData?.isEmpty ?? true) ? nil : inkData
@@ -577,6 +578,12 @@ final class AppStore: ObservableObject {
         let targetPageCount: Int? = ink == nil
             ? nil
             : max(handwritingPageCount ?? existing?.handwritingPageCount ?? 1, 1)
+        let targetPageHeight: Double? = {
+            guard ink != nil else { return nil }
+            guard let value = handwritingPageHeight ?? existing?.handwritingPageHeight,
+                  value.isFinite, value > 1 else { return nil }
+            return value
+        }()
         if let existing {
             let existingPaperStyle = existing.paperStyle ?? .blank
             let existingPaperDensity = existing.paperDensity ?? .standard
@@ -584,7 +591,8 @@ final class AppStore: ObservableObject {
                existingInk == ink,
                existingPaperStyle == targetPaperStyle,
                existingPaperDensity == targetPaperDensity,
-               existing.handwritingPageCount == targetPageCount {
+               existing.handwritingPageCount == targetPageCount,
+               existing.handwritingPageHeight == targetPageHeight {
                 return
             }
         }
@@ -596,6 +604,7 @@ final class AppStore: ObservableObject {
         updated.paperStyle = targetPaperStyle == .blank ? nil : targetPaperStyle
         updated.paperDensity = targetPaperDensity == .standard ? nil : targetPaperDensity
         updated.handwritingPageCount = targetPageCount
+        updated.handwritingPageHeight = targetPageHeight
         if existingInk != ink {
             if ink == nil {
                 updated.clearHandwritingOCR()
@@ -619,7 +628,8 @@ final class AppStore: ObservableObject {
         isPinned: Bool,
         paperStyle: NotePaperStyle,
         paperDensity: NotePaperDensity = .standard,
-        handwritingPageCount: Int? = nil
+        handwritingPageCount: Int? = nil,
+        handwritingPageHeight: Double? = nil
     ) {
         let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanContent = content.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -637,6 +647,12 @@ final class AppStore: ObservableObject {
         let targetPageCount: Int? = ink == nil
             ? nil
             : max(handwritingPageCount ?? existing?.handwritingPageCount ?? 1, 1)
+        let targetPageHeight: Double? = {
+            guard ink != nil else { return nil }
+            guard let value = handwritingPageHeight ?? existing?.handwritingPageHeight,
+                  value.isFinite, value > 1 else { return nil }
+            return value
+        }()
         if let existing {
             let existingPinned = existing.isPinned ?? false
             let existingTags = existing.effectiveTags
@@ -649,7 +665,8 @@ final class AppStore: ObservableObject {
                existingTags == cleanTags,
                existingPaperStyle == paperStyle,
                existingPaperDensity == paperDensity,
-               existing.handwritingPageCount == targetPageCount {
+               existing.handwritingPageCount == targetPageCount,
+               existing.handwritingPageHeight == targetPageHeight {
                 return
             }
         }
@@ -664,6 +681,7 @@ final class AppStore: ObservableObject {
         updated.paperStyle = paperStyle == .blank ? nil : paperStyle
         updated.paperDensity = paperDensity == .standard ? nil : paperDensity
         updated.handwritingPageCount = targetPageCount
+        updated.handwritingPageHeight = targetPageHeight
         if existingInk != ink {
             if ink == nil {
                 updated.clearHandwritingOCR()

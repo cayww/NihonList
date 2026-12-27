@@ -463,7 +463,8 @@ struct WrongBookDetailView: View {
                 initialInkData: store.noteInk(for: noteKey),
                 initialPaperStyle: savedNote?.paperStyle ?? .blank,
                 initialPaperDensity: savedNote?.paperDensity ?? .standard,
-                initialHandwritingPageCount: savedNote?.handwritingPageCount ?? 1
+                initialHandwritingPageCount: savedNote?.handwritingPageCount ?? 1,
+                initialHandwritingPageHeight: savedNote?.handwritingPageHeight
             )
         }
         .alert(kind == .favorite ? "取消收藏" : "移除错题", isPresented: $showRemoveConfirm) {

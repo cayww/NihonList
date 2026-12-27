@@ -2054,6 +2054,7 @@ private struct ExamQuestionCard: View {
                 initialPaperStyle: savedNote?.paperStyle ?? .blank,
                 initialPaperDensity: savedNote?.paperDensity ?? .standard,
                 initialHandwritingPageCount: savedNote?.handwritingPageCount ?? 1,
+                initialHandwritingPageHeight: savedNote?.handwritingPageHeight,
                 selectedOverride: selected
             )
         }

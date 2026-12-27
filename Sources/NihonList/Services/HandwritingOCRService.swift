@@ -32,6 +32,8 @@ final class HandwritingOCRService {
 
     private var pendingKeys: [String] = []
     private var rerunKeys = Set<String>()
+    /// 用户明确要求丢弃旧结果整篇重识别的任务；即使已有任务正在进行，也不允许旧结果再写回。
+    private var forcedRerunKeys = Set<String>()
     private var activeKey: String?
     private var pendingScanInFlight = false
 
@@ -65,16 +67,22 @@ final class HandwritingOCRService {
     }
 
     /// 保存笔记后调用：仅当墨迹非空且缺失 / 过期识别结果时排队。
-    func scheduleRecognition(for key: String, store: AppStore) {
+    /// `force` 用于“重新识别整篇”：允许跳过当前结果仍在识别中的旧任务，强制采用新结果。
+    func scheduleRecognition(for key: String, store: AppStore, force: Bool = false) {
         guard let note = store.state.notes?[key],
               let ink = note.inkData,
               !ink.isEmpty else {
             pendingKeys.removeAll { $0 == key }
             rerunKeys.remove(key)
+            forcedRerunKeys.remove(key)
             return
         }
+        if force, activeKey == key {
+            // 正在运行的旧任务完成后不能把旧识别结果写回；标记后跳过写回并重新排队。
+            forcedRerunKeys.insert(key)
+        }
         let hash = Self.inkHash(for: ink)
-        guard Self.needsRecognition(note: note, inkHash: hash) else {
+        guard force || Self.needsRecognition(note: note, inkHash: hash) else {
             pendingKeys.removeAll { $0 == key }
             return
         }
@@ -159,17 +167,19 @@ final class HandwritingOCRService {
             )
             await MainActor.run { [weak self, weak store] in
                 guard let self else { return }
-                if let store, let result {
+                let shouldRerun = self.rerunKeys.remove(key) != nil
+                let forcedRerun = self.forcedRerunKeys.remove(key) != nil
+                if !forcedRerun, let store, let result {
                     store.applyHandwritingOCRResult(result, for: key)
-                } else if result == nil {
+                } else if result == nil, !forcedRerun {
                     self.logger.warning("手写识别未生成结果：\(key, privacy: .private)")
                 }
-                let shouldRerun = self.rerunKeys.remove(key) != nil
-                if shouldRerun, let store,
+                if shouldRerun || forcedRerun,
+                   let store,
                    let latest = store.state.notes?[key],
                    let latestInk = latest.inkData,
                    !latestInk.isEmpty,
-                   Self.needsRecognition(note: latest, inkHash: Self.inkHash(for: latestInk)),
+                   (forcedRerun || Self.needsRecognition(note: latest, inkHash: Self.inkHash(for: latestInk))),
                    !self.pendingKeys.contains(key) {
                     self.pendingKeys.append(key)
                 }
@@ -316,10 +326,16 @@ final class HandwritingOCRService {
             layout: layout,
             pageCount: pageCount
         )
+        let stableText = lines.map(\.text).joined(separator: "\n")
+        guard !stableText.isEmpty else { return nil }
+        // 有稳定基线时，未改动行保留旧文本，全文与索引也必须由稳定后的行重建，
+        // 不能继续使用整篇原始识别文本，否则搜索仍会命中抖动结果。
+        let hadBaseline = !(baselineLines?.isEmpty ?? true)
+        let extraIndexParts = hadBaseline ? [] : indexable.components(separatedBy: .newlines)
         return HandwritingOCRResult(
-            text: text,
+            text: stableText,
             lines: lines,
-            indexText: indexable.isEmpty ? nil : indexable,
+            indexText: indexText(from: lines, extraParts: extraIndexParts),
             strokeIDs: drawing.strokes.map(\.id.uuidString).sorted(),
             inkHash: inkHash(for: inkData),
             version: recognitionVersion,
@@ -340,6 +356,7 @@ final class HandwritingOCRService {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         var lines: [NoteHandwritingLine] = []
+        let signatureIndex = StrokeSignatureIndex(drawing: layout.drawing)
 
         for lineText in rawLines {
             var results = await recognizer.search(
@@ -377,7 +394,7 @@ final class HandwritingOCRService {
                 confidence: 1,
                 alternatives: nil,
                 drawingRect: HandwritingDrawingRect(rect: bounds),
-                strokeSignature: strokeSignature(in: bounds, drawing: layout.drawing),
+                strokeSignature: strokeSignature(in: bounds, index: signatureIndex),
                 strokeIDs: sortedStrokeIDs.isEmpty ? nil : sortedStrokeIDs
             ))
         }
@@ -400,7 +417,7 @@ final class HandwritingOCRService {
             confidence: 1,
             alternatives: nil,
             drawingRect: HandwritingDrawingRect(rect: pageRect),
-            strokeSignature: strokeSignature(in: pageRect, drawing: layout.drawing),
+            strokeSignature: strokeSignature(in: pageRect, index: signatureIndex),
             strokeIDs: layout.drawing.strokes.map(\.id.uuidString).sorted()
         )]
     }
@@ -422,6 +439,7 @@ final class HandwritingOCRService {
         let baselineAllStrokeIDs = Set(baselineStrokeIDs.compactMap { UUID(uuidString: $0) })
         guard baselineAllStrokeIDs.count == baselineStrokeIDs.count else { return nil }
         let currentStrokeIDs = Set(layout.drawing.strokes.map(\.id))
+        let signatureIndex = StrokeSignatureIndex(drawing: layout.drawing)
         var stableLines: [NoteHandwritingLine] = []
         var coveredStrokeIDs: Set<UUID> = []
         var changedStrokeIDs: Set<UUID> = []
@@ -434,7 +452,7 @@ final class HandwritingOCRService {
                 && ids.isSubset(of: currentStrokeIDs)
                 && base.drawingRect.map { rect in
                     guard let signature = base.strokeSignature, !signature.isEmpty else { return false }
-                    return strokeSignature(in: rect.cgRect, drawing: layout.drawing) == signature
+                    return strokeSignature(in: rect.cgRect, index: signatureIndex) == signature
                 } == true
             if canReuse, let rect = base.drawingRect?.cgRect {
                 var updated = base
@@ -462,10 +480,11 @@ final class HandwritingOCRService {
                 return !baselineAllStrokeIDs.contains(id) || changedStrokeIDs.contains(id)
             }
         )
+        var remainingStrokeIDs = uncoveredStrokeIDs
         var newLines: [NoteHandwritingLine] = []
 
-        if !uncoveredStrokeIDs.isEmpty {
-            let rawText = (await recognizer.recognizedText(strokeIDs: uncoveredStrokeIDs) ?? "")
+        if !remainingStrokeIDs.isEmpty {
+            let rawText = (await recognizer.recognizedText(strokeIDs: remainingStrokeIDs) ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let lineTexts = rawText
                 .components(separatedBy: .newlines)
@@ -473,6 +492,7 @@ final class HandwritingOCRService {
                 .filter { !$0.isEmpty }
 
             for lineText in lineTexts {
+                guard !remainingStrokeIDs.isEmpty else { break }
                 var results = await recognizer.search(
                     lineText,
                     fullWordsOnly: false,
@@ -488,19 +508,24 @@ final class HandwritingOCRService {
                         )
                     }
                 }
-                // 只接受包含本次新识别笔画的命中，避免把未改动行的笔画算进新行。
-                results = results.filter { !$0.strokes.isDisjoint(with: uncoveredStrokeIDs) }
-                guard let first = results.first else {
+                // 只接受仍属于本次新识别笔画的命中，避免把未改动行或已分配行算进来。
+                results = results.filter { !$0.strokes.isDisjoint(with: remainingStrokeIDs) }
+                guard let anchor = results.first else {
                     // 局部识别找不到行框时直接整篇识别，保证文字与位置完整。
                     return nil
                 }
-                let bounds = results.dropFirst().reduce(first.bounds) { $0.union($1.bounds) }
-                let matched = results.reduce(into: Set<UUID>()) { partial, result in
+                // 相同文字出现多行时，只消费与首个命中处于同一水平行、尚未分配的结果。
+                let tolerance = max(min(anchor.bounds.height, 40) * 0.6, 12)
+                let lineResults = results.filter {
+                    abs($0.bounds.midY - anchor.bounds.midY) <= tolerance
+                }
+                let bounds = lineResults.dropFirst().reduce(anchor.bounds) { $0.union($1.bounds) }
+                let matched = lineResults.reduce(into: Set<UUID>()) { partial, result in
                     partial.formUnion(result.strokes)
-                }.intersection(uncoveredStrokeIDs)
-                let lineStrokeIDs = (matched.isEmpty ? uncoveredStrokeIDs : matched)
-                    .map(\.uuidString)
-                    .sorted()
+                }.intersection(remainingStrokeIDs)
+                guard !matched.isEmpty else { return nil }
+                remainingStrokeIDs.subtract(matched)
+                let lineStrokeIDs = matched.map(\.uuidString).sorted()
                 let normalized = normalizedRect(forDrawingRect: bounds, layout: layout)
                 guard normalized.minX.isFinite, normalized.minY.isFinite,
                       normalized.width.isFinite, normalized.height.isFinite else {
@@ -516,10 +541,12 @@ final class HandwritingOCRService {
                     confidence: 1,
                     alternatives: nil,
                     drawingRect: HandwritingDrawingRect(rect: bounds),
-                    strokeSignature: strokeSignature(in: bounds, drawing: layout.drawing),
+                    strokeSignature: strokeSignature(in: bounds, index: signatureIndex),
                     strokeIDs: lineStrokeIDs.isEmpty ? nil : lineStrokeIDs
                 ))
             }
+            // 仍有未归属的新笔画而文本行已消费完时，退回整篇识别避免丢字或重叠框。
+            if !remainingStrokeIDs.isEmpty { return nil }
         }
 
         let lines = sortedDrawingLines(stableLines + newLines)
@@ -564,11 +591,14 @@ final class HandwritingOCRService {
         }
     }
 
-    nonisolated private static func indexText(from lines: [NoteHandwritingLine]) -> String? {
+    nonisolated private static func indexText(
+        from lines: [NoteHandwritingLine],
+        extraParts: [String] = []
+    ) -> String? {
         var uniqueIndexParts: [String] = []
         var seen: Set<String> = []
-        for line in lines {
-            for part in [line.text] + (line.alternatives ?? []) {
+        func appendParts(_ parts: [String]) {
+            for part in parts {
                 let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmed.isEmpty else { continue }
                 let key = normalizedForOverlap(trimmed)
@@ -576,6 +606,10 @@ final class HandwritingOCRService {
                 uniqueIndexParts.append(trimmed)
             }
         }
+        for line in lines {
+            appendParts([line.text] + (line.alternatives ?? []))
+        }
+        appendParts(extraParts)
         return uniqueIndexParts.isEmpty ? nil : uniqueIndexParts.joined(separator: "\n")
     }
 
@@ -686,6 +720,7 @@ final class HandwritingOCRService {
         }
 
         var rawLines: [NoteHandwritingLine] = []
+        let signatureIndex = StrokeSignatureIndex(drawing: layout.drawing)
         for group in groups {
             let prepared = prepareLine(from: group, contextWords: customWords)
             guard let line = prepared.line else { continue }
@@ -702,7 +737,7 @@ final class HandwritingOCRService {
                 confidence: line.confidence,
                 alternatives: prepared.alternatives.isEmpty ? nil : prepared.alternatives,
                 drawingRect: HandwritingDrawingRect(rect: drawingRect),
-                strokeSignature: strokeSignature(in: drawingRect, drawing: layout.drawing)
+                strokeSignature: strokeSignature(in: drawingRect, index: signatureIndex)
             ))
         }
 
@@ -784,6 +819,7 @@ final class HandwritingOCRService {
     ) -> [NoteHandwritingLine] {
         guard let baselineLines, !baselineLines.isEmpty else { return newLines }
         let safePageCount = max(pageCount, 1)
+        let signatureIndex = StrokeSignatureIndex(drawing: layout.drawing)
         var preserved: [NoteHandwritingLine] = []
         var preservedRects: [CGRect] = []
 
@@ -791,7 +827,7 @@ final class HandwritingOCRService {
             guard let drawingRect = base.drawingRect?.cgRect,
                   let signature = base.strokeSignature,
                   !signature.isEmpty else { continue }
-            let currentSignature = strokeSignature(in: drawingRect, drawing: layout.drawing)
+            let currentSignature = strokeSignature(in: drawingRect, index: signatureIndex)
             guard currentSignature == signature else { continue }
             var updated = base
             let normalized = normalizedRect(forDrawingRect: drawingRect, layout: layout)
@@ -834,21 +870,39 @@ final class HandwritingOCRService {
         return merged
     }
 
-    /// 对行框内每条笔画的点坐标采样后做 SHA256；未改动区域重新计算得到完全相同的指纹。
-    nonisolated private static func strokeSignature(in rect: CGRect, drawing: PKDrawing) -> String {
+    /// 一次识别过程中复用的笔画索引：预取 `renderBounds`，避免每个 OCR 行重复遍历整篇绘图。
+    private struct StrokeSignatureIndex {
+        struct Entry {
+            let stroke: PKStroke
+            let bounds: CGRect
+        }
+
+        let entries: [Entry]
+
+        init(drawing: PKDrawing) {
+            entries = drawing.strokes.compactMap { stroke in
+                let bounds = stroke.renderBounds
+                guard bounds.width.isFinite, bounds.height.isFinite,
+                      !bounds.isEmpty, !bounds.isNull else { return nil }
+                return Entry(stroke: stroke, bounds: bounds)
+            }
+        }
+    }
+
+    /// 对行框内每条笔画的点坐标、可见范围、蒙版与擦除区间采样后做 SHA256；
+    /// 未改动区域重新计算得到完全相同的指纹，局部擦除或增删笔画会稳定改变指纹。
+    nonisolated private static func strokeSignature(in rect: CGRect, index: StrokeSignatureIndex) -> String {
         guard rect.width > 0, rect.height > 0 else { return "" }
         let expanded = rect.insetBy(
             dx: -max(rect.width * 0.03, 2),
             dy: -max(rect.height * 0.06, 2)
         )
-        let strokes = drawing.strokes.filter { stroke in
-            let bounds = stroke.renderBounds
-            guard bounds.width.isFinite, bounds.height.isFinite else { return false }
-            let center = CGPoint(x: bounds.midX, y: bounds.midY)
-            return expanded.contains(center)
+        // 使用相交而非中心点判断，避免跨行或贴近行边缘的笔画被漏掉。
+        let strokes = index.entries.filter { entry in
+            expanded.intersects(entry.bounds)
         }.sorted { lhs, rhs in
-            let l = lhs.renderBounds
-            let r = rhs.renderBounds
+            let l = lhs.bounds
+            let r = rhs.bounds
             let lMinX = quantized(l.minX)
             let rMinX = quantized(r.minX)
             if lMinX != rMinX { return lMinX < rMinX }
@@ -861,15 +915,33 @@ final class HandwritingOCRService {
             let lMaxY = quantized(l.maxY)
             let rMaxY = quantized(r.maxY)
             if lMaxY != rMaxY { return lMaxY < rMaxY }
-            return lhs.path.count < rhs.path.count
+            let lCount = lhs.stroke.path.count
+            let rCount = rhs.stroke.path.count
+            if lCount != rCount { return lCount < rCount }
+            let lMask = lhs.stroke.mask
+            let rMask = rhs.stroke.mask
+            if (lMask == nil) != (rMask == nil) { return lMask == nil }
+            return quantized(lMask?.bounds.minX ?? 0) < quantized(rMask?.bounds.minX ?? 0)
         }
 
         var hasher = SHA256()
         hasher.update(data: Data("\(strokes.count)|".utf8))
-        for stroke in strokes {
+        for entry in strokes {
+            let stroke = entry.stroke
+            let bounds = entry.bounds
             let transform = stroke.transform
             let path = stroke.path
-            let header = "\(quantized(transform.a)),\(quantized(transform.b)),\(quantized(transform.c)),\(quantized(transform.d)),\(quantized(transform.tx)),\(quantized(transform.ty))|\(path.count)|"
+            let mask = stroke.mask
+            let maskHeader: String
+            if let maskBounds = mask?.bounds, let mask, !mask.isEmpty {
+                let ranges = stroke.maskedPathRanges.map {
+                    "\(quantized($0.lowerBound))-\(quantized($0.upperBound))"
+                }.joined(separator: ",")
+                maskHeader = "\(quantized(maskBounds.minX)),\(quantized(maskBounds.minY)),\(quantized(maskBounds.maxX)),\(quantized(maskBounds.maxY))|\(ranges)"
+            } else {
+                maskHeader = "-"
+            }
+            let header = "\(quantized(bounds.minX)),\(quantized(bounds.minY)),\(quantized(bounds.maxX)),\(quantized(bounds.maxY))|\(quantized(transform.a)),\(quantized(transform.b)),\(quantized(transform.c)),\(quantized(transform.d)),\(quantized(transform.tx)),\(quantized(transform.ty))|\(path.count)|\(maskHeader)|"
             hasher.update(data: Data(header.utf8))
             guard !path.isEmpty else { continue }
             let count = path.count

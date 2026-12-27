@@ -46,6 +46,9 @@ struct NoteEditorView: View {
     @State private var lastSavedText: String
     @State private var lastSavedTitle: String
     @State private var lastSavedTagsText: String
+    @State private var lastSavedPinned: Bool
+    @State private var lastSavedPaperStyle: NotePaperStyle
+    @State private var lastSavedPaperDensity: NotePaperDensity
     @State private var contextExpanded = true
     @State private var showContextMaterial = false
     @State private var showContextAnalysis = false
@@ -68,6 +71,7 @@ struct NoteEditorView: View {
         initialPaperStyle: NotePaperStyle = .blank,
         initialPaperDensity: NotePaperDensity = .standard,
         initialHandwritingPageCount: Int = 1,
+        initialHandwritingPageHeight: Double? = nil,
         initialHandwritingSearchQuery: String = "",
         selectedOverride: Int? = nil,
         embeddedInNavigation: Bool = false
@@ -89,12 +93,16 @@ struct NoteEditorView: View {
         _lastSavedText = State(initialValue: initialText)
         _lastSavedTitle = State(initialValue: initialTitle)
         _lastSavedTagsText = State(initialValue: initialTags.joined(separator: " "))
+        _lastSavedPinned = State(initialValue: initialPinned)
+        _lastSavedPaperStyle = State(initialValue: initialPaperStyle)
+        _lastSavedPaperDensity = State(initialValue: initialPaperDensity)
         _paperStyle = State(initialValue: initialPaperStyle)
         _paperDensity = State(initialValue: initialPaperDensity)
         _isPinned = State(initialValue: initialPinned)
         _ink = StateObject(wrappedValue: NoteInkStore(
             data: normalizedInk,
-            pageCount: hasInk ? initialHandwritingPageCount : 1
+            pageCount: hasInk ? initialHandwritingPageCount : 1,
+            pageHeight: hasInk ? initialHandwritingPageHeight : nil
         ))
         // 从手写搜索结果进入时直接定位到手写模式；否则沿用文字优先、纯手写直接编辑的规则。
         _isEditing = State(initialValue: hasHandwritingSearch || !hasText)
@@ -113,6 +121,37 @@ struct NoteEditorView: View {
 
     private var parsedTags: [String] {
         AppStore.normalizedNoteTags([customTagsText])
+    }
+
+    /// 没有本地修改时，编辑页状态的规范化签名；用于判断远端刷新和元数据防抖保存是否需要执行。
+    private func metadataSignature(
+        title: String,
+        tags: String,
+        pinned: Bool,
+        paperStyle: NotePaperStyle,
+        paperDensity: NotePaperDensity
+    ) -> String {
+        "\(title)|\(tags)|\(pinned ? 1 : 0)|\(paperStyle.rawValue)|\(paperDensity.rawValue)"
+    }
+
+    private var currentMetadataSignature: String {
+        metadataSignature(
+            title: customTitle,
+            tags: customTagsText,
+            pinned: isPinned,
+            paperStyle: paperStyle,
+            paperDensity: paperDensity
+        )
+    }
+
+    private var savedMetadataSignature: String {
+        metadataSignature(
+            title: lastSavedTitle,
+            tags: lastSavedTagsText,
+            pinned: lastSavedPinned,
+            paperStyle: lastSavedPaperStyle,
+            paperDensity: lastSavedPaperDensity
+        )
     }
 
     private var hasTextContent: Bool {
@@ -202,14 +241,14 @@ struct NoteEditorView: View {
         .onChange(of: customTagsText) { _, newValue in
             if newValue != lastSavedTagsText { hasLocalEdits = true }
         }
-        .onChange(of: isPinned) { _, _ in
-            hasLocalEdits = true
+        .onChange(of: isPinned) { _, newValue in
+            if newValue != lastSavedPinned { hasLocalEdits = true }
         }
-        .onChange(of: paperStyle) { _, _ in
-            hasLocalEdits = true
+        .onChange(of: paperStyle) { _, newValue in
+            if newValue != lastSavedPaperStyle { hasLocalEdits = true }
         }
-        .onChange(of: paperDensity) { _, _ in
-            hasLocalEdits = true
+        .onChange(of: paperDensity) { _, newValue in
+            if newValue != lastSavedPaperDensity { hasLocalEdits = true }
         }
         .onReceive(ink.didChange) { _ in
             hasLocalEdits = true
@@ -219,36 +258,60 @@ struct NoteEditorView: View {
             guard isEditing, text != lastSavedText else { return }
             try? await Task.sleep(nanoseconds: 700_000_000)
             guard !Task.isCancelled, hasLocalEdits else { return }
-            save(scheduleOCR: false)
+            save()
         }
-        // 手写落笔后同样防抖自动保存；didChange 不经过 @Published，不会每次抬笔都重绘整页。
+        // 标题、标签、置顶与纸张设置同样防抖自动保存；不再只有在退出或进后台时才落盘。
+        .task(id: currentMetadataSignature) {
+            guard isEditing, currentMetadataSignature != savedMetadataSignature else { return }
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard !Task.isCancelled, hasLocalEdits else { return }
+            save()
+        }
+        // 手写落笔或新增页后同样防抖自动保存；didChange 不经过 @Published，不会每次抬笔都重绘整页。
         .onReceive(ink.didChange.debounce(for: .milliseconds(1200), scheduler: DispatchQueue.main)) { _ in
             guard isEditing, hasLocalEdits else { return }
-            save(scheduleOCR: false)
+            save()
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase != .active else { return }
-            if hasLocalEdits {
-                save()
-            }
+            save()
             store.saveNow(notifySync: false)
             SyncService.shared.handleBackground()
         }
         // 编辑过程中收到 iCloud 远端更新：本地没有未保存修改时刷新页面，避免把旧内容写回覆盖新版本。
+        // 墨迹、页数与纸张状态也必须一起刷新；否则用户随后只改文字也会把旧墨迹整篇写回。
         .onChange(of: store.state.notes?[noteKey]) { _, note in
             guard !hasLocalEdits, let note else { return }
-            if note.content != text {
-                lastSavedText = note.content
-                text = note.content
-            }
-            if (note.title ?? "") != customTitle {
-                lastSavedTitle = note.title ?? ""
-                customTitle = note.title ?? ""
-            }
+            lastSavedText = note.content
+            if note.content != text { text = note.content }
+
+            let remoteTitle = note.title ?? ""
+            lastSavedTitle = remoteTitle
+            if remoteTitle != customTitle { customTitle = remoteTitle }
+
             let remoteTags = note.effectiveTags.joined(separator: " ")
-            if remoteTags != customTagsText {
-                lastSavedTagsText = remoteTags
-                customTagsText = remoteTags
+            lastSavedTagsText = remoteTags
+            if remoteTags != customTagsText { customTagsText = remoteTags }
+
+            let remotePinned = note.isPinned == true
+            lastSavedPinned = remotePinned
+            if remotePinned != isPinned { isPinned = remotePinned }
+
+            let remotePaperStyle = note.paperStyle ?? .blank
+            lastSavedPaperStyle = remotePaperStyle
+            if remotePaperStyle != paperStyle { paperStyle = remotePaperStyle }
+
+            let remotePaperDensity = note.paperDensity ?? .standard
+            lastSavedPaperDensity = remotePaperDensity
+            if remotePaperDensity != paperDensity { paperDensity = remotePaperDensity }
+
+            let remoteInk = NoteInkStore.normalizedInkData(note.inkData ?? Data())
+            let remotePages = remoteInk.isEmpty ? 1 : max(note.handwritingPageCount ?? 1, 1)
+            let remotePageHeight = note.handwritingPageHeight
+            if remoteInk != ink.data
+                || remotePages != ink.totalPages
+                || (remotePageHeight != nil && remotePageHeight != ink.logicalPageHeight) {
+                ink.replaceFromRemote(data: remoteInk, pageCount: remotePages, pageHeight: remotePageHeight)
             }
         }
         .onChange(of: handwritingSearchQuery) { _, _ in
@@ -628,7 +691,7 @@ struct NoteEditorView: View {
             status = "\(index + 1)/\(count)"
         } else if ink.hasLocalInkChanges {
             status = "保存后更新"
-        } else if hasHandwritingOCROutput {
+        } else if isHandwritingOCRFresh {
             status = "无匹配"
         } else {
             status = "识别中"
@@ -694,8 +757,9 @@ struct NoteEditorView: View {
     /// 已保存的 OCR 结果是否仍对应当前画布墨迹；本地有未保存修改时旧坐标不可再用于定位。
     private var isHandwritingOCRFresh: Bool {
         guard !ink.hasLocalInkChanges,
+              let inkHash = ink.inkHash,
               let note = store.state.notes?[noteKey],
-              note.handwritingOCRInkHash != nil,
+              note.handwritingOCRInkHash == inkHash,
               note.handwritingOCRVersion == HandwritingOCRService.recognitionVersion else {
             return false
         }
@@ -978,6 +1042,7 @@ struct NoteEditorView: View {
                 paperStyle: paperStyle,
                 paperDensity: paperDensity,
                 initialPageCount: ink.totalPages,
+                initialPageHeight: ink.logicalPageHeight,
                 highlightRect: currentHandwritingHighlightRect
             )
         }
@@ -992,42 +1057,120 @@ struct NoteEditorView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func save(scheduleOCR: Bool = true) {
+    private func save() {
         guard !isDeleted else { return }
-        ink.syncFromCanvas()
-        // 没有任何本地修改时不重复保存，尤其避免远端更新到达后把页面里的旧内容写回。
-        guard hasLocalEdits else { return }
-        let inkData = ink.persistedInkData
-        let pageCount = ink.persistedPageCount
+        let canvasChanged = ink.syncFromCanvas()
+        let localInkChanged = canvasChanged || ink.hasLocalInkChanges
+
+        // 即使自动保存已经落盘，退出时仍检查一次 OCR，保证新墨迹一定会被重新识别。
+        guard hasLocalEdits || localInkChanged else {
+            HandwritingOCRService.shared.scheduleRecognition(for: noteKey, store: store)
+            return
+        }
+
+        let current = store.state.notes?[noteKey]
+        let localTextChanged = text != lastSavedText
+        let localTitleChanged = customTitle != lastSavedTitle
+        let localTagsChanged = customTagsText != lastSavedTagsText
+        let localPinnedChanged = isPinned != lastSavedPinned
+        let localPaperStyleChanged = paperStyle != lastSavedPaperStyle
+        let localPaperDensityChanged = paperDensity != lastSavedPaperDensity
+
+        // 只采用本地真正修改过的字段；未修改字段沿用 AppStore 最新值，避免并发远端更新被旧状态覆盖。
+        let targetText = localTextChanged ? text : (current?.content ?? text)
+        let targetPaperStyle = localPaperStyleChanged ? paperStyle : (current?.paperStyle ?? paperStyle)
+        let targetPaperDensity = localPaperDensityChanged ? paperDensity : (current?.paperDensity ?? paperDensity)
+        let targetPinned = localPinnedChanged ? isPinned : (current?.isPinned == true)
+
+        let targetTitle = isCustomNote
+            ? (localTitleChanged ? customTitle : (current?.title ?? customTitle))
+            : customTitle
+        let targetTagsText: String
+        let targetTags: [String]
+        if isCustomNote {
+            let savedNormalizedTags = AppStore.normalizedNoteTags([lastSavedTagsText])
+            let currentTags = current?.effectiveTags ?? savedNormalizedTags
+            if localTagsChanged {
+                targetTagsText = customTagsText
+            } else if currentTags != savedNormalizedTags {
+                targetTagsText = currentTags.joined(separator: " ")
+            } else {
+                // 远端没有改标签时保留用户当前输入的原始格式（例如 # 前缀与分隔符）。
+                targetTagsText = customTagsText
+            }
+            targetTags = AppStore.normalizedNoteTags([targetTagsText])
+        } else {
+            targetTagsText = customTagsText
+            targetTags = []
+        }
+
+        let targetInkData: Data?
+        let targetPageCount: Int?
+        let targetPageHeight: Double?
+        if localInkChanged {
+            targetInkData = ink.persistedInkData
+            targetPageCount = ink.persistedPageCount
+            targetPageHeight = ink.persistedPageHeight
+        } else {
+            targetInkData = current?.hasInk == true ? current?.inkData : nil
+            if targetInkData != nil {
+                targetPageCount = max(ink.totalPages, current?.handwritingPageCount ?? 1)
+                targetPageHeight = current?.handwritingPageHeight ?? ink.persistedPageHeight
+            } else {
+                targetPageCount = nil
+                targetPageHeight = nil
+            }
+        }
+
         if isCustomNote {
             store.setCustomNote(
                 key: noteKey,
-                title: customTitle,
-                content: text,
-                inkData: inkData,
-                tags: parsedTags,
-                isPinned: isPinned,
-                paperStyle: paperStyle,
-                paperDensity: paperDensity,
-                handwritingPageCount: pageCount
+                title: targetTitle,
+                content: targetText,
+                inkData: targetInkData,
+                tags: targetTags,
+                isPinned: targetPinned,
+                paperStyle: targetPaperStyle,
+                paperDensity: targetPaperDensity,
+                handwritingPageCount: targetPageCount,
+                handwritingPageHeight: targetPageHeight
             )
         } else {
             store.setNote(
-                text,
-                inkData: inkData,
+                targetText,
+                inkData: targetInkData,
                 for: noteKey,
-                paperStyle: paperStyle,
-                paperDensity: paperDensity,
-                handwritingPageCount: pageCount
+                paperStyle: targetPaperStyle,
+                paperDensity: targetPaperDensity,
+                handwritingPageCount: targetPageCount,
+                handwritingPageHeight: targetPageHeight
             )
         }
-        lastSavedText = text
-        lastSavedTitle = customTitle
-        lastSavedTagsText = customTagsText
-        hasLocalEdits = false
-        if scheduleOCR {
-            HandwritingOCRService.shared.scheduleRecognition(for: noteKey, store: store)
+
+        if text != targetText { text = targetText }
+        if customTitle != targetTitle { customTitle = targetTitle }
+        if customTagsText != targetTagsText { customTagsText = targetTagsText }
+        if isPinned != targetPinned { isPinned = targetPinned }
+        if paperStyle != targetPaperStyle { paperStyle = targetPaperStyle }
+        if paperDensity != targetPaperDensity { paperDensity = targetPaperDensity }
+        lastSavedText = targetText
+        lastSavedTitle = targetTitle
+        lastSavedTagsText = targetTagsText
+        lastSavedPinned = targetPinned
+        lastSavedPaperStyle = targetPaperStyle
+        lastSavedPaperDensity = targetPaperDensity
+
+        if localInkChanged {
+            ink.markSaved()
+        } else if (targetInkData ?? Data()) != ink.data {
+            ink.replaceFromRemote(
+                data: targetInkData ?? Data(),
+                pageCount: targetPageCount ?? 1,
+                pageHeight: targetPageHeight
+            )
         }
+        hasLocalEdits = false
+        HandwritingOCRService.shared.scheduleRecognition(for: noteKey, store: store)
     }
 
     private func exportMarkdown() {
@@ -1356,6 +1499,7 @@ struct NotesListView: View {
                 initialPaperStyle: item.note.paperStyle ?? .blank,
                 initialPaperDensity: item.note.paperDensity ?? .standard,
                 initialHandwritingPageCount: item.note.handwritingPageCount ?? 1,
+                initialHandwritingPageHeight: item.note.handwritingPageHeight,
                 initialHandwritingSearchQuery: handwritingMatchPreview(for: item) != nil ? settledQuery : "",
                 embeddedInNavigation: true
             )

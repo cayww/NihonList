@@ -565,6 +565,8 @@ struct UserNote: Codable, Hashable {
     var paperDensity: NotePaperDensity? = nil
     /// 手写画布页数；nil 表示按笔迹范围自动推断。
     var handwritingPageCount: Int? = nil
+    /// 单个逻辑页在绘图坐标中的高度；跨设备复用同一页高，避免页码和跳页随屏幕比例变化。
+    var handwritingPageHeight: Double? = nil
     /// 手写识别文本；nil 表示尚未识别，空字符串表示已识别但没有文字。
     var handwritingOCRText: String? = nil
     /// 多语言候选 / 引擎索引文本；与主文本一起参与搜索，不直接展示在界面上。
