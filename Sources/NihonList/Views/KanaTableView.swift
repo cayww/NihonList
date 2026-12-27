@@ -8,6 +8,7 @@ struct KanaTableView: View {
     @State private var script: KanaScript = .hiragana
     @State private var activeKana: String? = nil
     @State private var strokeItem: KanaStrokeItem? = nil
+    @State private var showsStrokeOnTap = true
 
     private enum KanaScript: String, CaseIterable, Identifiable {
         case hiragana
@@ -163,9 +164,15 @@ struct KanaTableView: View {
                     }
                     .pickerStyle(.segmented)
 
-                    Text("点按任意假名查看笔顺与发音")
-                        .font(.system(size: 13))
-                        .foregroundColor(.secondary)
+                    HStack(spacing: 12) {
+                        Text(showsStrokeOnTap ? "点按任意假名查看笔顺与发音" : "点按任意假名听发音")
+                            .font(.system(size: 13))
+                            .foregroundColor(.secondary)
+                        Spacer(minLength: 8)
+                        Toggle("点击显示笔顺弹窗", isOn: $showsStrokeOnTap)
+                            .labelsHidden()
+                            .tint(.brandAccent)
+                    }
 
                     // 清音
                     VStack(alignment: .leading, spacing: 8) {
@@ -259,8 +266,12 @@ struct KanaTableView: View {
                 let roman = Self.romaji[hira] ?? ""
                 let isActive = activeKana == text
                 Button {
-                    activeKana = text
-                    strokeItem = KanaStrokeItem(hira: hira, display: text, romaji: roman)
+                    if showsStrokeOnTap {
+                        activeKana = text
+                        strokeItem = KanaStrokeItem(hira: hira, display: text, romaji: roman)
+                    } else {
+                        speak(hira, display: text)
+                    }
                 } label: {
                     VStack(spacing: 2) {
                         Text(text)
