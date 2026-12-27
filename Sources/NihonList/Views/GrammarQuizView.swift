@@ -112,7 +112,7 @@ struct GrammarQuizView: View {
                     questionView
                 }
             }
-            .frame(maxWidth: 760)
+            .frame(maxWidth: PadContentWidth.regular)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(AppBackground())
             .navigationTitle("强化测试")

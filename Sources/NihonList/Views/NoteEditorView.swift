@@ -649,7 +649,7 @@ struct NotesListView: View {
     }
 
     private var wideLayout: Bool { horizontalSizeClass == .regular }
-    private let wideContentMaxWidth: CGFloat = 760
+    private let wideContentMaxWidth: CGFloat = PadContentWidth.regular
 
     var body: some View {
         NavigationStack {

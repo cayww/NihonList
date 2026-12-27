@@ -119,7 +119,7 @@ struct ExamPaperSearchView: View {
                 .listStyle(.insetGrouped)
                 .scrollDismissesKeyboard(.interactively)
             }
-            .frame(maxWidth: 760)
+            .frame(maxWidth: PadContentWidth.regular)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(AppBackground())
             .navigationTitle("搜索试卷")

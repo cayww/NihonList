@@ -20,7 +20,7 @@ struct WrongBookView: View {
     @State private var hasActiveQuery = false
 
     private var wideLayout: Bool { horizontalSizeClass == .regular }
-    private let wideContentMaxWidth: CGFloat = 760
+    private let wideContentMaxWidth: CGFloat = PadContentWidth.regular
 
     init(kind: WrongBookKind = .wrong) {
         self.kind = kind

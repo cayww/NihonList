@@ -69,6 +69,8 @@ struct StudySearchView: View {
                 .listSectionSpacing(8)
                 .scrollDismissesKeyboard(.interactively)
             }
+            .frame(maxWidth: PadContentWidth.regular)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(AppBackground())
             .navigationTitle("全部搜索")
             .navigationBarTitleDisplayMode(.inline)

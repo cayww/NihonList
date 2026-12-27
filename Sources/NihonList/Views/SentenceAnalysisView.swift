@@ -100,6 +100,8 @@ struct SentenceAnalysisView: View {
                     }
                 }
                 .padding(16)
+                .frame(maxWidth: PadContentWidth.regular)
+                .frame(maxWidth: .infinity)
             }
             .background(AppBackground())
             .navigationTitle("句法解析")
@@ -202,7 +204,7 @@ struct SentenceHistoryView: View {
     var body: some View {
         NavigationStack {
             content
-                .frame(maxWidth: 760)
+                .frame(maxWidth: PadContentWidth.regular)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(AppBackground())
                 .navigationTitle("句法解析历史")

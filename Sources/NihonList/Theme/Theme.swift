@@ -324,6 +324,24 @@ struct AppBackground: View {
     }
 }
 
+/// 宽屏（iPad）全屏工具页统一的内容限宽：与「学习统计」一致，内容居中、两侧留白。
+enum PadContentWidth {
+    static let regular: CGFloat = 720
+    /// 把内容限制在 720 宽并居中；嵌套在外层全宽容器里时，背景由调用方铺设。
+    static func centered(_ maxWidth: CGFloat = regular) -> some ViewModifier {
+        CenteredContentModifier(maxWidth: maxWidth)
+    }
+}
+
+private struct CenteredContentModifier: ViewModifier {
+    let maxWidth: CGFloat
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: maxWidth)
+            .frame(maxWidth: .infinity)
+    }
+}
+
 /// iPad 全屏学习本页面使用的居中空状态卡片，避免整屏空白只有一个很小的图标。
 struct BookEmptyCard: View {
     let icon: String

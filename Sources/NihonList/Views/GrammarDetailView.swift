@@ -191,7 +191,7 @@ struct GrammarDetailView: View {
             }
         }
         .listStyle(.insetGrouped)
-        .frame(maxWidth: 760)
+        .frame(maxWidth: PadContentWidth.regular)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AppBackground())
         .navigationTitle("语法详情")

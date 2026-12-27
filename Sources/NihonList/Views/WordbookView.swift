@@ -11,7 +11,7 @@ struct WordbookView: View {
 
     private var motionAllowed: Bool { appAnimationsEnabled && !reduceMotion }
     private var wideLayout: Bool { horizontalSizeClass == .regular }
-    private let wideContentMaxWidth: CGFloat = 760
+    private let wideContentMaxWidth: CGFloat = PadContentWidth.regular
 
     @State private var sort: BookSort = .newest
     @State private var query = ""

@@ -107,7 +107,7 @@ struct KanaTableView: View {
         "ぴゃ": "pya", "ぴゅ": "pyu", "ぴょ": "pyo",
     ]
 
-    private var contentMaxWidth: CGFloat { horizontalSizeClass == .regular ? 720 : .infinity }
+    private var contentMaxWidth: CGFloat { horizontalSizeClass == .regular ? PadContentWidth.regular : .infinity }
 
     private func kana(_ hira: String) -> String {
         guard script == .katakana else { return hira }
@@ -223,6 +223,7 @@ struct KanaTableView: View {
                 }
                 .padding(16)
                 .frame(maxWidth: contentMaxWidth)
+                .frame(maxWidth: .infinity)
             }
             .background(AppBackground())
             .navigationTitle("五十音表")

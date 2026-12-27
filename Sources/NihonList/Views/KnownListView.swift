@@ -69,7 +69,7 @@ struct KnownListView: View {
                     .listStyle(.plain)
                 }
             }
-            .frame(maxWidth: 760)
+            .frame(maxWidth: PadContentWidth.regular)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(AppBackground())
             .navigationTitle("词单\(listIndex + 1)已掌握（\(words.count)）")
