@@ -522,19 +522,12 @@ struct HomeView: View {
     }
 
     private var headerTitle: some View {
-        HStack(alignment: .center, spacing: 5) {
-            Text(dayTitle)
-                .font(.title.weight(.bold))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-                .layoutPriority(1)
-            Circle()
-                .fill(Color.brandAccent)
-                .frame(width: 5, height: 5)
-                .accessibilityHidden(true)
-        }
-        .accessibilityElement(children: .combine)
+        Text(dayTitle)
+            .font(.title.weight(.bold))
+            .foregroundStyle(.primary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            .layoutPriority(1)
     }
 
     private var countdownLabel: some View {
