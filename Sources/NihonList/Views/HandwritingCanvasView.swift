@@ -45,11 +45,13 @@ final class NoteInkStore: ObservableObject {
 }
 
 /// 只读手写预览：把手写墨迹渲染成图片，避免在预览模式下挂载可交互画布和工具面板。
+/// 渲染范围保留页面的原始坐标与留白，不再按笔迹外接矩形裁成小图后放大铺满宽度。
 struct HandwritingPreviewView: View {
     let data: Data
     @Environment(\.displayScale) private var displayScale
     @State private var image: UIImage?
     @State private var didAttemptRender = false
+    @State private var availableWidth: CGFloat = 0
 
     var body: some View {
         Group {
@@ -77,6 +79,12 @@ struct HandwritingPreviewView: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            GeometryReader { proxy in
+                Color.clear.preference(key: HandwritingPreviewWidthKey.self, value: proxy.size.width)
+            }
+        )
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
@@ -92,6 +100,11 @@ struct HandwritingPreviewView: View {
         .onAppear { render() }
         .onChange(of: data) { _, _ in render() }
         .onChange(of: displayScale) { _, _ in render() }
+        .onPreferenceChange(HandwritingPreviewWidthKey.self) { width in
+            guard width > 1, abs(width - availableWidth) > 0.5 else { return }
+            availableWidth = width
+            render()
+        }
     }
 
     private func render() {
@@ -102,16 +115,35 @@ struct HandwritingPreviewView: View {
             image = nil
             return
         }
-        var bounds = drawing.bounds
-        guard bounds.width.isFinite, bounds.height.isFinite else {
+        let bounds = drawing.bounds
+        guard bounds.minX.isFinite, bounds.minY.isFinite,
+              bounds.maxX.isFinite, bounds.maxY.isFinite else {
             image = nil
             return
         }
-        // 单笔水平线 / 点可能让 bounds 某个维度为 0；先垫到最小尺寸再向外留白，避免整张图被跳过。
-        if bounds.width <= 0 { bounds.size.width = 1 }
-        if bounds.height <= 0 { bounds.size.height = 1 }
-        bounds = bounds.insetBy(dx: -12, dy: -12)
-        image = drawing.image(from: bounds, scale: max(displayScale, 1))
+        let edgePadding: CGFloat = 12
+        // 笔迹坐标以画布左上角为原点；原点仍保留 0，让只写一个小字时周围留白不被裁掉。
+        let pageOriginX = min(0, bounds.minX - edgePadding)
+        let pageOriginY = min(0, bounds.minY - edgePadding)
+        let measuredWidth = availableWidth > 1
+            ? availableWidth
+            : max(bounds.maxX + edgePadding * 2, 320)
+        let pageWidth = max(measuredWidth, bounds.maxX + edgePadding) - pageOriginX
+        let pageHeight = max(pageWidth * (4.0 / 3.0), bounds.maxY + edgePadding - pageOriginY)
+        let pageRect = CGRect(
+            x: pageOriginX,
+            y: pageOriginY,
+            width: max(pageWidth, 1),
+            height: max(pageHeight, 1)
+        )
+        image = drawing.image(from: pageRect, scale: max(displayScale, 1))
+    }
+}
+
+private struct HandwritingPreviewWidthKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
 
