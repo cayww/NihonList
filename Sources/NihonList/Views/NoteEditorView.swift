@@ -173,6 +173,10 @@ struct NoteEditorView: View {
                     }
                     isEditing.toggle()
                 }
+                Button("完成") {
+                    save()
+                    dismiss()
+                }
                 if hasAnyContent || store.hasNote(for: noteKey) {
                     Menu {
                         if isCustomNote {
@@ -199,10 +203,6 @@ struct NoteEditorView: View {
                         Image(systemName: "ellipsis.circle")
                     }
                     .accessibilityLabel("更多")
-                }
-                Button("完成") {
-                    save()
-                    dismiss()
                 }
             }
         }
