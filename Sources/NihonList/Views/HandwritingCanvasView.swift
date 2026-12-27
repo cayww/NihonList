@@ -290,6 +290,12 @@ struct HandwritingCanvasView: UIViewRepresentable {
     let ink: NoteInkStore
     let paperStyle: NotePaperStyle
 
+    /// iPad 上禁用手指落笔：手指只负责滚动、缩放与选择，Apple Pencil 负责书写，
+    /// 从根源避免双指手势起笔时在画布上留下误画；iPhone 没有 Pencil，仍保留手指书写。
+    private static var usesPencilOnlyDrawing: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad
+    }
+
     func makeCoordinator() -> Coordinator {
         Coordinator(ink: ink)
     }
@@ -300,7 +306,7 @@ struct HandwritingCanvasView: UIViewRepresentable {
         canvas.delegate = context.coordinator
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
-        canvas.drawingPolicy = .anyInput
+        canvas.drawingPolicy = Self.usesPencilOnlyDrawing ? .pencilOnly : .anyInput
         canvas.tool = PKInkingTool(.pen, color: .black, width: 3)
         canvas.isScrollEnabled = true
         canvas.alwaysBounceVertical = true
@@ -358,6 +364,9 @@ struct HandwritingCanvasView: UIViewRepresentable {
         }
 
         func attachToolPicker(to canvas: PKCanvasView) {
+            // 输入策略由设备固定：iPad 仅 Pencil 可写、iPhone 仅手指可写，
+            // 隐藏工具面板里的“用手指绘制”开关，避免用户切换后与画布策略不一致。
+            toolPicker.showsDrawingPolicyControls = false
             toolPicker.addObserver(canvas)
             DispatchQueue.main.async { [toolPicker, weak canvas] in
                 guard let canvas else { return }
