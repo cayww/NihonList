@@ -237,6 +237,15 @@ final class GrammarStore {
         current.byID[id]
     }
 
+    /// 跨标准 / 扩展两套语法库查找单个语法点，供笔记等不依赖当前所选词库的场景使用。
+    func pointInAnyLibrary(_ id: String) -> GrammarPoint? {
+        if let currentHit = current.byID[id] { return currentHit }
+        for lib in GrammarLibrary.allCases {
+            if let hit = data[lib]?.byID[id] { return hit }
+        }
+        return nil
+    }
+
     func points(ids: [String]) -> [GrammarPoint] {
         ids.compactMap { current.byID[$0] }
     }

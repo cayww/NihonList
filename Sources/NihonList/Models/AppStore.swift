@@ -552,7 +552,14 @@ final class AppStore: ObservableObject {
     }
 
     /// 保存笔记：文字与手写都为空时删除条目；内容未变化时直接返回，避免无修改退出也刷新更新时间。
-    func setNote(_ content: String, inkData: Data? = nil, for key: String) {
+    /// 纸张样式与线距对单词 / 语法 / 题目等关联笔记同样生效；未传入时沿用已保存的设置。
+    func setNote(
+        _ content: String,
+        inkData: Data? = nil,
+        for key: String,
+        paperStyle: NotePaperStyle? = nil,
+        paperDensity: NotePaperDensity? = nil
+    ) {
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
         let ink = (inkData?.isEmpty ?? true) ? nil : inkData
         var map = state.notes ?? [:]
@@ -562,17 +569,28 @@ final class AppStore: ObservableObject {
             scheduleSave()
             return
         }
-        if let existing = map[key] {
+        let existing = map[key]
+        let targetPaperStyle = paperStyle ?? existing?.paperStyle ?? .blank
+        let targetPaperDensity = paperDensity ?? existing?.paperDensity ?? .standard
+        if let existing {
             let existingInk = existing.hasInk ? existing.inkData : nil
-            if existing.content == content && existingInk == ink { return }
+            let existingPaperStyle = existing.paperStyle ?? .blank
+            let existingPaperDensity = existing.paperDensity ?? .standard
+            if existing.content == content,
+               existingInk == ink,
+               existingPaperStyle == targetPaperStyle,
+               existingPaperDensity == targetPaperDensity {
+                return
+            }
         }
         let now = Date()
-        map[key] = UserNote(
-            content: content,
-            createdAt: map[key]?.createdAt ?? now,
-            updatedAt: now,
-            inkData: ink
-        )
+        var updated = existing ?? UserNote(content: content, createdAt: now, updatedAt: now)
+        updated.content = content
+        updated.updatedAt = now
+        updated.inkData = ink
+        updated.paperStyle = targetPaperStyle == .blank ? nil : targetPaperStyle
+        updated.paperDensity = targetPaperDensity == .standard ? nil : targetPaperDensity
+        map[key] = updated
         state.notes = map.isEmpty ? nil : map
         scheduleSave()
     }

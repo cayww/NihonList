@@ -451,6 +451,7 @@ struct WrongBookDetailView: View {
             noteContextLoader.prepare(noteKey: entry.id, store: store)
         }
         .fullScreenCover(isPresented: $showNote) {
+            let savedNote = store.state.notes?[noteKey]
             NoteEditorView(
                 noteKey: noteKey,
                 title: entry.questionNumber.map { "第 \($0) 题 · \(entry.examTitle ?? "真题题目")" } ?? (entry.examTitle ?? "真题题目"),
@@ -459,7 +460,9 @@ struct WrongBookDetailView: View {
                     .filter { !$0.isEmpty }
                     .joined(separator: " · "),
                 initialText: store.note(for: noteKey),
-                initialInkData: store.noteInk(for: noteKey)
+                initialInkData: store.noteInk(for: noteKey),
+                initialPaperStyle: savedNote?.paperStyle ?? .blank,
+                initialPaperDensity: savedNote?.paperDensity ?? .standard
             )
         }
         .alert(kind == .favorite ? "取消收藏" : "移除错题", isPresented: $showRemoveConfirm) {

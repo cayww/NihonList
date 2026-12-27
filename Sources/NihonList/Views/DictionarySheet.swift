@@ -76,12 +76,16 @@ struct DictionarySheet: View {
                 MeaningEditor(word: word)
             }
             .fullScreenCover(isPresented: $showNote) {
+                let key = "word:\(word.id)"
+                let savedNote = store.state.notes?[key]
                 NoteEditorView(
-                    noteKey: "word:\(word.id)",
+                    noteKey: key,
                     title: word.w,
                     subtitle: word.m,
-                    initialText: store.note(for: "word:\(word.id)"),
-                    initialInkData: store.noteInk(for: "word:\(word.id)")
+                    initialText: store.note(for: key),
+                    initialInkData: store.noteInk(for: key),
+                    initialPaperStyle: savedNote?.paperStyle ?? .blank,
+                    initialPaperDensity: savedNote?.paperDensity ?? .standard
                 )
             }
             .toolbar {

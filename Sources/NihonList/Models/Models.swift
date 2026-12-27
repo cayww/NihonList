@@ -510,9 +510,9 @@ struct UserNote: Codable, Hashable {
     var isPinned: Bool? = nil
     /// 旧版自定义笔记分组（单层文件夹）；仅用于兼容读取旧数据，新版本统一作为标签展示与筛选。
     var folder: String? = nil
-    /// 自定义笔记手写纸张样式；nil 表示空白，兼容旧数据。
+    /// 笔记手写纸张样式；nil 表示空白，兼容旧数据。
     var paperStyle: NotePaperStyle? = nil
-    /// 自定义笔记手写纸张线距密度；nil 表示标准密度，兼容旧数据。
+    /// 笔记手写纸张线距密度；nil 表示标准密度，兼容旧数据。
     var paperDensity: NotePaperDensity? = nil
 
     var hasInk: Bool { !(inkData ?? Data()).isEmpty }

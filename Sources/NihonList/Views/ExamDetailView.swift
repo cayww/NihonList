@@ -2042,6 +2042,7 @@ private struct ExamQuestionCard: View {
             analysisExpanded = false
         }
         .fullScreenCover(isPresented: $showNote) {
+            let savedNote = store.state.notes?[entryID]
             NoteEditorView(
                 noteKey: entryID,
                 title: "第 \(question.number) 题 · \(exam.title)",
@@ -2050,6 +2051,8 @@ private struct ExamQuestionCard: View {
                     .joined(separator: " · "),
                 initialText: store.note(for: entryID),
                 initialInkData: store.noteInk(for: entryID),
+                initialPaperStyle: savedNote?.paperStyle ?? .blank,
+                initialPaperDensity: savedNote?.paperDensity ?? .standard,
                 selectedOverride: selected
             )
         }

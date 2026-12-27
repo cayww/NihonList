@@ -118,10 +118,28 @@ struct NoteEditorView: View {
         return title
     }
 
+    /// 非自定义的单词笔记：按 `word:<id>` 从任一内置词库取回完整词条。
+    private var wordReference: VocabWord? {
+        guard !isCustomNote, noteKey.hasPrefix("word:") else { return nil }
+        return store.word(String(noteKey.dropFirst("word:".count)))
+    }
+
+    /// 非自定义的语法笔记：按 `grammar:<id>` 从任一内置语法库取回完整语法点。
+    private var grammarReference: GrammarPoint? {
+        guard !isCustomNote, noteKey.hasPrefix("grammar:") else { return nil }
+        return GrammarStore.shared.pointInAnyLibrary(String(noteKey.dropFirst("grammar:".count)))
+    }
+
     private var displaySubtitle: String? {
         if isCustomNote {
             let tags = parsedTags
             return tags.isEmpty ? nil : tags.map { "#\($0)" }.joined(separator: " ")
+        }
+        if let word = wordReference {
+            return store.meaning(for: word)
+        }
+        if let point = grammarReference {
+            return point.displayMeaning
         }
         if let ctx = questionContext {
             let parts = [ctx.examTag.map { "JLPT \($0)" }, ctx.categoryTitle]
@@ -156,6 +174,17 @@ struct NoteEditorView: View {
             VStack(spacing: 0) {
                 if let ctx = questionContext {
                     questionContextCard(ctx, maxContentHeight: contextMaxHeight(for: geo.size.height))
+                } else if let word = wordReference {
+                    WordNoteReferenceCard(
+                        word: word,
+                        meaning: store.meaning(for: word),
+                        maxContentHeight: contextMaxHeight(for: geo.size.height)
+                    )
+                } else if let point = grammarReference {
+                    GrammarNoteReferenceCard(
+                        point: point,
+                        maxContentHeight: contextMaxHeight(for: geo.size.height)
+                    )
                 }
                 editorArea
             }
@@ -322,10 +351,6 @@ struct NoteEditorView: View {
         .accessibilityHint("切回手写编辑模式，可缩放与翻页查看")
     }
 
-    private var editorHint: String {
-        editMode == .text ? "支持 Markdown · 离开时自动保存" : "手写 · 离开时自动保存"
-    }
-
     private var tagField: some View {
         HStack(spacing: 5) {
             Image(systemName: "tag")
@@ -399,19 +424,13 @@ struct NoteEditorView: View {
                         .accessibilityLabel("Markdown 排版预览，只读")
                 }
             }
-            if isEditing {
+            if isEditing && (isCustomNote || editMode == .ink) {
                 HStack(spacing: 8) {
                     if isCustomNote {
                         tagField
-                    } else {
-                        Text(editorHint)
-                            .font(.system(size: 11))
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
                     }
                     Spacer(minLength: 8)
-                    if isCustomNote && editMode == .ink {
+                    if editMode == .ink {
                         paperStyleMenu
                     }
                     if editMode == .ink {
@@ -740,7 +759,13 @@ struct NoteEditorView: View {
                 paperDensity: paperDensity
             )
         } else {
-            store.setNote(text, inkData: inkData, for: noteKey)
+            store.setNote(
+                text,
+                inkData: inkData,
+                for: noteKey,
+                paperStyle: paperStyle,
+                paperDensity: paperDensity
+            )
         }
     }
 

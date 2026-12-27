@@ -210,12 +210,16 @@ struct GrammarDetailView: View {
             SpeechService.shared.stop()
         }
         .fullScreenCover(isPresented: $showNote) {
+            let key = "grammar:\(point.id)"
+            let savedNote = store.state.notes?[key]
             NoteEditorView(
-                noteKey: "grammar:\(point.id)",
+                noteKey: key,
                 title: point.pattern,
                 subtitle: point.displayMeaning,
-                initialText: store.note(for: "grammar:\(point.id)"),
-                initialInkData: store.noteInk(for: "grammar:\(point.id)")
+                initialText: store.note(for: key),
+                initialInkData: store.noteInk(for: key),
+                initialPaperStyle: savedNote?.paperStyle ?? .blank,
+                initialPaperDensity: savedNote?.paperDensity ?? .standard
             )
         }
         .toolbar {
