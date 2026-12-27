@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 /// 个人笔记编辑器：新增笔记直接进入编辑；已有笔记有文字时默认进入 Markdown 只读预览，
 /// 纯手写或空笔记直接进入编辑。编辑状态统一管理 Markdown 文字与 Apple Pencil 手写两种输入，
@@ -6,6 +7,7 @@ import SwiftUI
 struct NoteEditorView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.appAnimationsEnabled) private var appAnimationsEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var motionAllowed: Bool { appAnimationsEnabled && !reduceMotion }
@@ -39,6 +41,11 @@ struct NoteEditorView: View {
     @State private var showClearInkConfirm = false
     @State private var showHandwritingCorrection = false
     @State private var isDeleted = false
+    /// 是否有尚未保存到 AppStore 的本地修改，用于防抖自动保存与避免覆盖远端新内容。
+    @State private var hasLocalEdits = false
+    @State private var lastSavedText: String
+    @State private var lastSavedTitle: String
+    @State private var lastSavedTagsText: String
     @State private var contextExpanded = true
     @State private var showContextMaterial = false
     @State private var showContextAnalysis = false
@@ -79,6 +86,9 @@ struct NoteEditorView: View {
         _text = State(initialValue: initialText)
         _customTitle = State(initialValue: initialTitle)
         _customTagsText = State(initialValue: initialTags.joined(separator: " "))
+        _lastSavedText = State(initialValue: initialText)
+        _lastSavedTitle = State(initialValue: initialTitle)
+        _lastSavedTagsText = State(initialValue: initialTags.joined(separator: " "))
         _paperStyle = State(initialValue: initialPaperStyle)
         _paperDensity = State(initialValue: initialPaperDensity)
         _isPinned = State(initialValue: initialPinned)
@@ -183,6 +193,64 @@ struct NoteEditorView: View {
             noteContextLoader.prepare(noteKey: noteKey, store: store)
         }
         .presentationDragIndicator(.visible)
+        .onChange(of: text) { _, newValue in
+            if newValue != lastSavedText { hasLocalEdits = true }
+        }
+        .onChange(of: customTitle) { _, newValue in
+            if newValue != lastSavedTitle { hasLocalEdits = true }
+        }
+        .onChange(of: customTagsText) { _, newValue in
+            if newValue != lastSavedTagsText { hasLocalEdits = true }
+        }
+        .onChange(of: isPinned) { _, _ in
+            hasLocalEdits = true
+        }
+        .onChange(of: paperStyle) { _, _ in
+            hasLocalEdits = true
+        }
+        .onChange(of: paperDensity) { _, _ in
+            hasLocalEdits = true
+        }
+        .onReceive(ink.didChange) { _ in
+            hasLocalEdits = true
+        }
+        // 文字停顿 0.7 秒自动保存，避免平板上还在编辑页时远端只看到上一次较短的旧版本。
+        .task(id: text) {
+            guard isEditing, text != lastSavedText else { return }
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard !Task.isCancelled, hasLocalEdits else { return }
+            save(scheduleOCR: false)
+        }
+        // 手写落笔后同样防抖自动保存；didChange 不经过 @Published，不会每次抬笔都重绘整页。
+        .onReceive(ink.didChange.debounce(for: .milliseconds(1200), scheduler: DispatchQueue.main)) { _ in
+            guard isEditing, hasLocalEdits else { return }
+            save(scheduleOCR: false)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase != .active else { return }
+            if hasLocalEdits {
+                save()
+            }
+            store.saveNow(notifySync: false)
+            SyncService.shared.handleBackground()
+        }
+        // 编辑过程中收到 iCloud 远端更新：本地没有未保存修改时刷新页面，避免把旧内容写回覆盖新版本。
+        .onChange(of: store.state.notes?[noteKey]) { _, note in
+            guard !hasLocalEdits, let note else { return }
+            if note.content != text {
+                lastSavedText = note.content
+                text = note.content
+            }
+            if (note.title ?? "") != customTitle {
+                lastSavedTitle = note.title ?? ""
+                customTitle = note.title ?? ""
+            }
+            let remoteTags = note.effectiveTags.joined(separator: " ")
+            if remoteTags != customTagsText {
+                lastSavedTagsText = remoteTags
+                customTagsText = remoteTags
+            }
+        }
         .onChange(of: handwritingSearchQuery) { _, _ in
             handwritingMatchIndex = 0
         }
@@ -924,9 +992,11 @@ struct NoteEditorView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func save() {
+    private func save(scheduleOCR: Bool = true) {
         guard !isDeleted else { return }
         ink.syncFromCanvas()
+        // 没有任何本地修改时不重复保存，尤其避免远端更新到达后把页面里的旧内容写回。
+        guard hasLocalEdits else { return }
         let inkData = ink.persistedInkData
         let pageCount = ink.persistedPageCount
         if isCustomNote {
@@ -951,7 +1021,13 @@ struct NoteEditorView: View {
                 handwritingPageCount: pageCount
             )
         }
-        HandwritingOCRService.shared.scheduleRecognition(for: noteKey, store: store)
+        lastSavedText = text
+        lastSavedTitle = customTitle
+        lastSavedTagsText = customTagsText
+        hasLocalEdits = false
+        if scheduleOCR {
+            HandwritingOCRService.shared.scheduleRecognition(for: noteKey, store: store)
+        }
     }
 
     private func exportMarkdown() {

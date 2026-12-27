@@ -1,17 +1,20 @@
 import SwiftUI
 import PencilKit
 import UIKit
+import Combine
 
 /// 手写墨迹持有对象：画布回调直接写入 `data`，编辑器保存与切换模式时读取最新值。
 /// `isEmpty` 只在「有/无墨迹」切换时发布，避免笔画过程中频繁触发界面刷新。
 final class NoteInkStore: ObservableObject {
     private(set) var data: Data
     /// 打开编辑器时的墨迹基线：用于判断当前画布是否已有尚未保存（因而 OCR 可能过期）的修改。
-    private let baselineData: Data
+    private var baselineData: Data
     @Published private(set) var isEmpty: Bool
     @Published private(set) var hasLocalInkChanges = false
     @Published private(set) var currentPage: Int = 1
     @Published private(set) var totalPages: Int = 1
+    /// 不经过 @Published 的轻量变更信号，供编辑页防抖自动保存使用，避免每次落笔都重绘整个编辑页。
+    let didChange = PassthroughSubject<Void, Never>()
     /// 当前挂载的画布；用于保存前同步最新墨迹与清空手写。
     weak var canvas: PKCanvasView?
 
@@ -45,7 +48,11 @@ final class NoteInkStore: ObservableObject {
     }
 
     func update(_ newData: Data, deferPublish: Bool = false) {
+        let dataChanged = newData != data
         data = newData
+        if dataChanged {
+            didChange.send()
+        }
         let changedFromBaseline = newData != baselineData
         // 只在“是否相对基线有修改”发生变化时发布一次，避免书写过程中频繁刷新编辑器。
         if hasLocalInkChanges != changedFromBaseline {
