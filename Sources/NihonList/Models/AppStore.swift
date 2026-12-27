@@ -683,8 +683,7 @@ final class AppStore: ObservableObject {
         guard let decoded = try? JSONDecoder().decode(BackupArchive.self, from: data) else {
             return false
         }
-        let restoredSettings = decoded.settings ?? AppSettings(defaults: settingsDefaults).snapshot
-        AppSettings.apply(restoredSettings, defaults: settingsDefaults)
+        AppSettings.apply(decoded.settings, defaults: settingsDefaults)
         objectWillChange.send()
         state = decoded.state
         ExamProgressStore.shared.replaceAll(decoded.examAnswers)

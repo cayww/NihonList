@@ -510,8 +510,7 @@ struct BackupArchive: Codable {
     var state: PersistedState
     var examAnswers: [String: [String: Int]] = [:]
     var examSessions: [String: ExamSessionSnapshot]
-    /// 旧版本备份没有配置字段；导入时为 nil，由调用方回退到默认配置。
-    var settings: AppSettingsSnapshot? = nil
+    var settings: AppSettingsSnapshot
 }
 
 // MARK: - Learning tasks

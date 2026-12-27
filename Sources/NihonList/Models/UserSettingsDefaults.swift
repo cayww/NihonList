@@ -290,9 +290,8 @@ enum UserSettingsDefaults {
 
 /// 备份导出 / 导入使用的完整配置快照（配置本身持久化在 UserDefaults）。
 struct AppSettingsSnapshot: Codable, Equatable {
-    /// 后加字段用可选类型并在应用时回退默认值，确保旧版本备份中的配置快照仍能解码。
-    var animationsEnabled: Bool?
-    var hapticFeedbackEnabled: Bool?
+    var animationsEnabled: Bool
+    var hapticFeedbackEnabled: Bool
     var displayMode: DisplayMode
     var singleStyle: SingleStyle
     var tapBehavior: TapBehavior
@@ -353,8 +352,8 @@ extension AppSettings {
 
     static func apply(_ snapshot: AppSettingsSnapshot, defaults: UserDefaults = .standard) {
         var settings = AppSettings(defaults: defaults)
-        settings.animationsEnabled = snapshot.animationsEnabled ?? true
-        settings.hapticFeedbackEnabled = snapshot.hapticFeedbackEnabled ?? true
+        settings.animationsEnabled = snapshot.animationsEnabled
+        settings.hapticFeedbackEnabled = snapshot.hapticFeedbackEnabled
         settings.displayMode = snapshot.displayMode
         settings.singleStyle = snapshot.singleStyle
         settings.tapBehavior = snapshot.tapBehavior

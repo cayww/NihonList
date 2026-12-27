@@ -224,7 +224,7 @@ final class SyncCoreTests: XCTestCase {
 
         XCTAssertEqual(result.settings.displayMode, .japaneseOnly)
         XCTAssertEqual(result.settings.speechRate, 1.25)
-        XCTAssertEqual(result.settings.animationsEnabled, Optional(false))
+        XCTAssertFalse(result.settings.animationsEnabled)
         XCTAssertEqual(result.settings.aiModel, "local-model")
         XCTAssertTrue(result.localEdits)
         XCTAssertTrue(result.needsPublish)

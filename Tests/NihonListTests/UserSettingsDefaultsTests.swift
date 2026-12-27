@@ -22,8 +22,8 @@ final class UserSettingsDefaultsTests: XCTestCase {
         XCTAssertFalse(settings.reminderEnabled)
 
         let snapshot = settings.snapshot
-        XCTAssertEqual(snapshot.animationsEnabled, Optional(true))
-        XCTAssertEqual(snapshot.hapticFeedbackEnabled, Optional(true))
+        XCTAssertTrue(snapshot.animationsEnabled)
+        XCTAssertTrue(snapshot.hapticFeedbackEnabled)
     }
 
     func testSnapshotRoundTripsThroughApplyToAnotherSuite() throws {
