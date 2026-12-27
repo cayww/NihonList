@@ -1332,9 +1332,9 @@ struct WrongBookEntry: Codable, Hashable, Identifiable {
     var selectedIndex: Int?
     var analysis: String?
     var source: String
-    /// 收藏标记：nil 视为 false（兼容旧数据）。同一题可既是错题又是收藏。
-    var isFavorite: Bool? = nil
-    /// 听力题逐题音频片段所属材料 id（片段文件名 `M_<materialID>.mp3`）；非听力题或旧数据为 nil。
+    /// 收藏标记。同一题可既是错题又是收藏。
+    var isFavorite: Bool = false
+    /// 听力题逐题音频片段所属材料 id（片段文件名 `M_<materialID>.mp3`）；非听力题为 nil。
     var audioMaterialID: String? = nil
     /// 听力材料的字幕 HTML，供详情 / 笔记里展示逐句同步原文。
     var audioSubtitleHTML: String? = nil
@@ -1406,8 +1406,8 @@ struct ExamRecord: Codable, Hashable, Identifiable {
     var total: Int
     /// 各板块正确 / 作答 / 总题数，键为 ExamCategory.rawValue
     var categoryStats: [String: ExamCategoryStat]
-    /// 交卷时的逐题作答（题目 id → 选项索引），用于从成绩记录回看评卷；旧记录可能没有。
-    var answers: [String: Int]? = nil
+    /// 交卷时的逐题作答（题目 id → 选项索引），用于从成绩记录回看评卷。
+    var answers: [String: Int] = [:]
 
     var score: Int {
         total > 0 ? Int((Double(correct) / Double(total) * 100).rounded()) : 0

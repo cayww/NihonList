@@ -799,7 +799,7 @@ struct StudyView: View {
         .buttonStyle(.plain)
     }
 
-    /// 底部完成提示：回看历史天只提示已打卡；当天全部完成后会自动进入下一天，这里只兜底旧数据/最后一天。
+    /// 底部完成提示：回看历史天只提示已打卡；当天全部完成后会自动进入下一天，这里只处理最后一天。
     private var footerHintText: String {
         let currentDay = store.plan?.currentDay ?? store.viewDay
         if store.viewDay < currentDay { return "本日打卡成功" }

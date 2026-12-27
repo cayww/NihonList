@@ -112,27 +112,6 @@ final class SQLiteDatabase: @unchecked Sendable {
         );
         """
         exec(sql)
-        // 旧版本数据库没有语法自定义含义列，启动时原地补齐，避免丢失已有学习状态。
-        ensureColumn(table: "grammar_states", column: "meaning_override", definition: "meaning_override TEXT")
-        // 旧版本遗留的配置表；配置已全部改存 UserDefaults。
-        exec("DROP TABLE IF EXISTS settings;")
-    }
-
-    /// 检查并添加缺失的列（SQLite 的 ADD COLUMN 在列已存在时会报错，因此先查 PRAGMA）。
-    private func ensureColumn(table: String, column: String, definition: String) {
-        var exists = false
-        if let stmt = prepare("PRAGMA table_info(\(table))") {
-            while sqlite3_step(stmt) == SQLITE_ROW {
-                if columnText(stmt, 1) == column {
-                    exists = true
-                    break
-                }
-            }
-            sqlite3_finalize(stmt)
-        }
-        if !exists {
-            _ = exec("ALTER TABLE \(table) ADD COLUMN \(definition);")
-        }
     }
 
     // MARK: - Public API
@@ -177,7 +156,7 @@ final class SQLiteDatabase: @unchecked Sendable {
                     var gs = GrammarState()
                     gs.mastered = columnInt(stmt, 1) != 0
                     gs.starred = columnInt(stmt, 2) != 0
-                    gs.hardness = columnOptionalInt(stmt, 3)
+                    gs.hardness = columnInt(stmt, 3)
                     gs.meaningOverride = columnText(stmt, 4)
                     map[id] = gs
                 }
@@ -306,7 +285,7 @@ final class SQLiteDatabase: @unchecked Sendable {
         }
     }
 
-    /// 将完整状态写入 SQLite（单事务全量替换）。任一步失败即回滚并保留旧数据。
+    /// 将完整状态写入 SQLite（单事务全量替换）。任一步失败即回滚并保留原有数据。
     @discardableResult
     func saveState(_ state: PersistedState) -> Bool {
         queue.sync {
@@ -367,7 +346,7 @@ final class SQLiteDatabase: @unchecked Sendable {
                     bindText(stmt, 1, id)
                     bindInt(stmt, 2, gs.mastered ? 1 : 0)
                     bindInt(stmt, 3, gs.starred ? 1 : 0)
-                    bindOptionalInt(stmt, 4, gs.hardness)
+                    bindInt(stmt, 4, gs.hardness)
                     bindText(stmt, 5, gs.meaningOverride)
                     try step(stmt)
                 }
@@ -714,14 +693,6 @@ final class SQLiteDatabase: @unchecked Sendable {
         sqlite3_bind_int64(stmt, index, Int64(value))
     }
 
-    private func bindOptionalInt(_ stmt: OpaquePointer?, _ index: Int32, _ value: Int?) {
-        if let value {
-            sqlite3_bind_int64(stmt, index, Int64(value))
-        } else {
-            sqlite3_bind_null(stmt, index)
-        }
-    }
-
     private func bindDate(_ stmt: OpaquePointer?, _ index: Int32, _ value: Date?) {
         if let value {
             sqlite3_bind_double(stmt, index, value.timeIntervalSince1970)
@@ -738,11 +709,6 @@ final class SQLiteDatabase: @unchecked Sendable {
 
     private func columnInt(_ stmt: OpaquePointer?, _ index: Int32) -> Int {
         Int(sqlite3_column_int64(stmt, index))
-    }
-
-    private func columnOptionalInt(_ stmt: OpaquePointer?, _ index: Int32) -> Int? {
-        guard let stmt, sqlite3_column_type(stmt, index) != SQLITE_NULL else { return nil }
-        return Int(sqlite3_column_int64(stmt, index))
     }
 
     private func columnDate(_ stmt: OpaquePointer?, _ index: Int32) -> Date? {

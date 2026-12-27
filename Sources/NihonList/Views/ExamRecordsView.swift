@@ -302,7 +302,7 @@ private struct ExamRecordDetailView: View {
             }
 
             Section {
-                if record.answers != nil, let exam = matchingExam {
+                if let exam = matchingExam {
                     NavigationLink {
                         ExamDetailView(
                             exam: exam,
@@ -315,9 +315,7 @@ private struct ExamRecordDetailView: View {
                         Label("查看评卷", systemImage: "doc.text.magnifyingglass")
                     }
                 } else {
-                    Text(record.answers == nil
-                         ? "这次考试没有保存逐题作答，重做一次考试后即可查看完整评卷。"
-                         : "找不到对应试卷，无法查看评卷。")
+                    Text("找不到对应试卷，无法查看评卷。")
                         .font(.system(size: 14))
                         .foregroundColor(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

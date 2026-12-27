@@ -43,7 +43,7 @@ struct VocabCollection: Codable, Identifiable, Hashable {
 
 struct VocabCollectionFile: Codable {
     var version: Int
-    /// 新版内置合集文件不含来源字段，保持可选以兼容。
+    /// 内置合集文件可能包含来源字段。
     var source: String?
     var collections: [VocabCollection]
 }
@@ -362,7 +362,7 @@ struct PlanConfig: Codable, Equatable {
     var customReviewOffsets: [Int]? = nil
     /// 可选：词书 / 精选合集 ID；为 nil 表示按 JLPT 级别划分。
     var collectionID: String? = nil
-    /// 可选：内置词库版本（nil 表示标准词库，兼容旧数据）。
+    /// 内置词库版本；nil 表示标准词库。
     var libraryRaw: String? = nil
 
     var library: VocabLibrary {
@@ -394,29 +394,27 @@ struct StudyDayRecord: Codable, Equatable {
     var reviewed: Int = 0
     var quizCorrect: Int = 0
     var quizTotal: Int = 0
-    /// 单词 / 语法测试分项（可选字段，兼容旧 state.json；旧记录统一归入单词测试）。
-    var wordQuizCorrect: Int? = nil
-    var wordQuizTotal: Int? = nil
-    var grammarQuizCorrect: Int? = nil
-    var grammarQuizTotal: Int? = nil
-    /// 语法记忆 / 复习条数（可选以兼容旧 state.json）。
-    var grammarLearned: Int? = nil
-    var grammarReviewed: Int? = nil
+    /// 单词 / 语法测试分项。
+    var wordQuizCorrect: Int = 0
+    var wordQuizTotal: Int = 0
+    var grammarQuizCorrect: Int = 0
+    var grammarQuizTotal: Int = 0
+    /// 语法记忆 / 复习条数。
+    var grammarLearned: Int = 0
+    var grammarReviewed: Int = 0
     /// 当日打卡是否成功：当天该模式的全部任务（新学 + 当天所有复习）都完成才为 true。
-    /// 只要当天产生过学习或测试记录就会先置为 false；nil 表示缺少该模块的打卡信息（按未打卡处理）。
-    var wordCheckedIn: Bool? = nil
-    var grammarCheckedIn: Bool? = nil
-    /// 当日打卡成功对应的计划键（可能一天内先后打卡多个计划，因此用数组）；nil 表示尚未记录。
-    var wordCheckedPlanKeys: [String]? = nil
-    var grammarCheckedPlanKeys: [String]? = nil
+    var wordCheckedIn: Bool = false
+    var grammarCheckedIn: Bool = false
+    /// 当日打卡成功对应的计划键（可能一天内先后打卡多个计划，因此用数组）。
+    var wordCheckedPlanKeys: [String] = []
+    var grammarCheckedPlanKeys: [String] = []
     /// 当日整体计划是否全部完成：当天计划内的单词 / 语法模块都完成才为 true；真题不计入。
-    /// nil 表示缺少整体打卡信息（按未完成处理）。
-    var planCheckedIn: Bool? = nil
+    var planCheckedIn: Bool = false
 
     /// 任意学习 / 测试活动（不代表当天已打卡）。
     var hasActivity: Bool {
         learned > 0 || reviewed > 0 || quizTotal > 0
-            || (grammarLearned ?? 0) > 0 || (grammarReviewed ?? 0) > 0
+            || grammarLearned > 0 || grammarReviewed > 0
     }
 }
 
@@ -447,7 +445,7 @@ struct StudySession: Codable, Hashable, Identifiable {
     var kind: String
 }
 
-/// 手写纸张样式：空白、横线、方格、点阵；仅自定义笔记保存该选择，旧数据缺省为空白。
+/// 手写纸张样式：空白、横线、方格、点阵；仅自定义笔记保存该选择，nil 表示空白。
 enum NotePaperStyle: String, Codable, CaseIterable, Identifiable, Hashable {
     case blank
     case ruled
@@ -475,7 +473,7 @@ enum NotePaperStyle: String, Codable, CaseIterable, Identifiable, Hashable {
     }
 }
 
-/// 手写纸张线距密度：窄 / 标准 / 宽；旧数据缺省为标准。
+/// 手写纸张线距密度：窄 / 标准 / 宽；nil 表示标准。
 enum NotePaperDensity: String, Codable, CaseIterable, Identifiable, Hashable {
     case narrow
     case standard
@@ -521,19 +519,17 @@ struct UserNote: Codable, Hashable {
     var content: String
     var createdAt: Date
     var updatedAt: Date
-    /// 手写墨迹（PencilKit `PKDrawing.dataRepresentation()`）；nil 表示没有手写内容，兼容旧笔记。
+    /// 手写墨迹（PencilKit `PKDrawing.dataRepresentation()`）；nil 表示没有手写内容。
     var inkData: Data? = nil
-    /// 自定义笔记标题；旧笔记与关联合并笔记为 nil。
+    /// 自定义笔记标题；关联合并笔记为 nil。
     var title: String? = nil
-    /// 自定义笔记标签（不带 #，可多个）；旧数据为 nil。
+    /// 自定义笔记标签（不带 #，可多个）；nil 表示没有标签。
     var tags: [String]? = nil
     /// 自定义笔记是否置顶；nil / false 表示未置顶。
     var isPinned: Bool? = nil
-    /// 旧版自定义笔记分组（单层文件夹）；仅用于兼容读取旧数据，新版本统一作为标签展示与筛选。
-    var folder: String? = nil
-    /// 笔记手写纸张样式；nil 表示空白，兼容旧数据。
+    /// 笔记手写纸张样式；nil 表示空白。
     var paperStyle: NotePaperStyle? = nil
-    /// 笔记手写纸张线距密度；nil 表示标准密度，兼容旧数据。
+    /// 笔记手写纸张线距密度；nil 表示标准密度。
     var paperDensity: NotePaperDensity? = nil
     /// 手写画布页数；nil 表示按笔迹范围自动推断。
     var handwritingPageCount: Int? = nil
@@ -564,14 +560,11 @@ struct UserNote: Codable, Hashable {
         !(handwritingOCRText ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    /// 统一读取标签：新数据直接读 `tags`；旧数据里若只有分组，就把原分组当作一个标签。
+    /// 清洗后的标签列表。
     var effectiveTags: [String] {
-        let cleanTags = (tags ?? [])
+        (tags ?? [])
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
-        if !cleanTags.isEmpty { return cleanTags }
-        let legacyFolder = (folder ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return legacyFolder.isEmpty ? [] : [legacyFolder]
     }
 
     /// 列表与搜索展示用标题：优先自定义标题，其次正文第一行去掉 Markdown 标记后的纯文本，最后回退为「未命名笔记」。

@@ -69,7 +69,7 @@ struct StatsView: View {
     }
 
     private var totalGrammar: Int {
-        log.values.reduce(0) { $0 + ($1.grammarLearned ?? 0) + ($1.grammarReviewed ?? 0) }
+        log.values.reduce(0) { $0 + $1.grammarLearned + $1.grammarReviewed }
     }
 
     private var quizTotalAll: Int { log.values.reduce(0) { $0 + $1.quizTotal } }
@@ -78,21 +78,21 @@ struct StatsView: View {
     private var wordQuizTotal: Int { log.values.reduce(0) { $0 + wordQuizCount($1).total } }
     private var wordQuizCorrect: Int { log.values.reduce(0) { $0 + wordQuizCount($1).correct } }
 
-    private var grammarQuizTotal: Int { log.values.reduce(0) { $0 + ($1.grammarQuizTotal ?? 0) } }
-    private var grammarQuizCorrect: Int { log.values.reduce(0) { $0 + ($1.grammarQuizCorrect ?? 0) } }
+    private var grammarQuizTotal: Int { log.values.reduce(0) { $0 + $1.grammarQuizTotal } }
+    private var grammarQuizCorrect: Int { log.values.reduce(0) { $0 + $1.grammarQuizCorrect } }
 
     private func wordQuizCount(_ rec: StudyDayRecord) -> (total: Int, correct: Int) {
-        (rec.wordQuizTotal ?? 0, rec.wordQuizCorrect ?? 0)
+        (rec.wordQuizTotal, rec.wordQuizCorrect)
     }
 
     /// 单词视角当天是否打卡成功：需要当天全部词单任务（新学 + 当天所有复习）都完成。
     private func wordCheckedIn(_ rec: StudyDayRecord) -> Bool {
-        rec.wordCheckedIn ?? false
+        rec.wordCheckedIn
     }
 
     /// 语法视角当天是否打卡成功：需要当天全部语法任务（新学 + 当天所有复习）都完成。
     private func grammarCheckedIn(_ rec: StudyDayRecord) -> Bool {
-        rec.grammarCheckedIn ?? false
+        rec.grammarCheckedIn
     }
 
     private func isActive(_ rec: StudyDayRecord) -> Bool {
@@ -110,7 +110,7 @@ struct StatsView: View {
         case .all: return rec.hasActivity
         case .words: return rec.learned > 0 || rec.reviewed > 0 || wordQuizCount(rec).total > 0
         case .grammar:
-            return (rec.grammarLearned ?? 0) > 0 || (rec.grammarReviewed ?? 0) > 0 || (rec.grammarQuizTotal ?? 0) > 0
+            return rec.grammarLearned > 0 || rec.grammarReviewed > 0 || rec.grammarQuizTotal > 0
         case .exam: return false
         }
     }
@@ -661,17 +661,17 @@ struct StatsView: View {
                         }
                     }
                     if scope != .words {
-                        if let learned = rec.grammarLearned, learned > 0 {
-                            detailLine("语法学习", "\(learned) 条")
+                        if rec.grammarLearned > 0 {
+                            detailLine("语法学习", "\(rec.grammarLearned) 条")
                         }
-                        if let reviewed = rec.grammarReviewed, reviewed > 0 {
-                            detailLine("语法复习", "\(reviewed) 条")
+                        if rec.grammarReviewed > 0 {
+                            detailLine("语法复习", "\(rec.grammarReviewed) 条")
                         }
-                        if let gq = rec.grammarQuizTotal, gq > 0 {
-                            detailLine("语法测试", "\(rec.grammarQuizCorrect ?? 0) / \(gq) 正确")
+                        if rec.grammarQuizTotal > 0 {
+                            detailLine("语法测试", "\(rec.grammarQuizCorrect) / \(rec.grammarQuizTotal) 正确")
                         }
                     }
-                    if scope == .all && rec.quizTotal > 0 && wordQuizCount(rec).total > 0 && (rec.grammarQuizTotal ?? 0) > 0 {
+                    if scope == .all && rec.quizTotal > 0 && wordQuizCount(rec).total > 0 && rec.grammarQuizTotal > 0 {
                         detailLine("测试合计", "\(rec.quizCorrect) / \(rec.quizTotal) 正确")
                     }
                 }

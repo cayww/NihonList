@@ -3,7 +3,7 @@ import Foundation
 struct GrammarExample: Codable, Hashable {
     var jp: String
     var zh: String
-    /// 振假名读音（格式同单词例句，如「専門[せんもん] 家[か]」），可选以兼容旧数据。
+    /// 振假名读音（格式同单词例句，如「専門[せんもん] 家[か]」）；部分内置例句没有读音。
     var r: String? = nil
 }
 
@@ -35,7 +35,7 @@ struct GrammarPoint: Codable, Identifiable, Hashable {
     var similar: [String]
     var senses: [GrammarSense]
     var comparisons: [GrammarComparison]
-    /// 来源词书分类（扩展语法库中如 `lvbaoshu` 表示绿宝书），可选以兼容旧数据。
+    /// 来源词书分类（扩展语法库中如 `lvbaoshu` 表示绿宝书）；部分内置条目没有该字段。
     var t: [String]? = nil
 
     var displayMeaning: String {
@@ -91,7 +91,7 @@ struct GrammarPlanConfig: Codable, Equatable {
     var customReviewOffsets: [Int]? = nil
     /// 可选：语法合集 ID；为 nil 表示 JLPT 语法库分级。
     var collectionID: String? = nil
-    /// 可选：内置语法库版本（nil 表示标准库，兼容旧数据）。
+    /// 内置语法库版本；nil 表示标准库。
     var libraryRaw: String? = nil
 
     var effectiveReviewOffsets: [Int] {
@@ -105,9 +105,9 @@ struct GrammarPlanProgress: Codable, Equatable {
     var lists: [[String]]
     var dayDone: [String: [String]]
     var currentDay: Int
-    /// 可选字段：兼容已保存的旧语法计划。
-    var sortMode: SortMode? = nil
-    var shuffleSeed: UInt64? = nil
+    /// 当前语法计划的排序方式与随机种子。
+    var sortMode: SortMode = .initial
+    var shuffleSeed: UInt64 = 0
     /// 可选：计划开始日期（yyyy-MM-dd）；晚于今天时表示计划延后到该日开始显示。
     var startDate: String? = nil
 }
@@ -129,10 +129,10 @@ struct GrammarTask: Identifiable, Hashable {
 struct GrammarState: Codable, Hashable {
     var mastered: Bool = false
     var starred: Bool = false
-    /// 加入语法本的时间，用于「从新到旧 / 从旧到新」排序；旧数据为空。
+    /// 加入语法本的时间，用于「从新到旧 / 从旧到新」排序；未收藏时为 nil。
     var starredAt: Date? = nil
-    /// 「不熟次数」，可选以兼容旧 state.json。
-    var hardness: Int? = nil
+    /// 「不熟次数」。
+    var hardness: Int = 0
     /// 用户编辑后的中文含义；nil 表示使用语法库默认含义。
     var meaningOverride: String? = nil
 }
@@ -142,7 +142,7 @@ struct GrammarState: Codable, Hashable {
 final class GrammarStore {
     static let shared = GrammarStore()
 
-    /// 旧数据中未标注级别的通用语法（扩展语法库中 `level == ""`，实际主要来自绿宝书）。
+    /// 扩展语法库中未标注级别的通用语法（`level == ""`，实际主要来自绿宝书）。
     static let unleveledTag = "未分级"
     static let allLevelTag = "全部"
 
@@ -196,7 +196,7 @@ final class GrammarStore {
         } else {
             file = GrammarFile(version: 1, levels: library.levels, count: 0, items: [], collections: [])
         }
-        // 把空级别统一归入「未分级」，供级别筛选、旧计划与统计使用。
+        // 把空级别统一归入「未分级」，供级别筛选与统计使用。
         let normalized = file.items.map { item -> GrammarPoint in
             var p = item
             if p.level.isEmpty { p.level = GrammarStore.unleveledTag }

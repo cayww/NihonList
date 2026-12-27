@@ -402,7 +402,7 @@ final class AppStore: ObservableObject {
                 // 已是收藏条目：补上错题来源，同时保留收藏标记。
                 updated.source = entry.source
                 updated.selectedIndex = entry.selectedIndex
-                updated.isFavorite = (updated.isFavorite ?? false) || (entry.isFavorite ?? false)
+                updated.isFavorite = updated.isFavorite || entry.isFavorite
                 if updated != list[idx] {
                     list[idx] = updated
                     changed = true
@@ -449,7 +449,7 @@ final class AppStore: ObservableObject {
         for var entry in list {
             if entry.source == "收藏" {
                 kept.append(entry)
-            } else if entry.isFavorite ?? false {
+            } else if entry.isFavorite {
                 entry.source = "收藏"
                 entry.selectedIndex = nil
                 kept.append(entry)
@@ -464,7 +464,7 @@ final class AppStore: ObservableObject {
         guard let list = state.wrongBook, !list.isEmpty else { return }
         var kept: [WrongBookEntry] = []
         for var entry in list {
-            guard entry.isFavorite ?? false else {
+            guard entry.isFavorite else {
                 kept.append(entry)
                 continue
             }
@@ -481,16 +481,16 @@ final class AppStore: ObservableObject {
         let all = wrongBookEntries()
         switch kind {
         case .wrong: return all.filter { $0.source != "收藏" }
-        case .favorite: return all.filter { $0.isFavorite ?? false }
+        case .favorite: return all.filter { $0.isFavorite }
         }
     }
 
     func isFavorite(_ id: String) -> Bool {
-        state.wrongBook?.first { $0.id == id && ($0.isFavorite ?? false) } != nil
+        state.wrongBook?.first { $0.id == id && $0.isFavorite } != nil
     }
 
     func favoriteCount() -> Int {
-        (state.wrongBook ?? []).filter { $0.isFavorite ?? false }.count
+        (state.wrongBook ?? []).filter { $0.isFavorite }.count
     }
 
     /// 收藏 / 取消收藏。若该题已是错题，则只切换收藏标记，保留错题来源；
@@ -498,7 +498,7 @@ final class AppStore: ObservableObject {
     func toggleFavorite(_ entry: WrongBookEntry) {
         var list = state.wrongBook ?? []
         if let idx = list.firstIndex(where: { $0.id == entry.id }) {
-            let favorite = !(list[idx].isFavorite ?? false)
+            let favorite = !list[idx].isFavorite
             list[idx].isFavorite = favorite
             if !favorite && list[idx].source == "收藏" {
                 list.remove(at: idx)
@@ -521,7 +521,7 @@ final class AppStore: ObservableObject {
         let entry = list[idx]
         if entry.source == "收藏" {
             list.remove(at: idx)
-        } else if entry.isFavorite ?? false {
+        } else if entry.isFavorite {
             list[idx].source = "收藏"
             list[idx].selectedIndex = nil
         } else {
@@ -643,7 +643,6 @@ final class AppStore: ObservableObject {
                existingInk == ink,
                existingPinned == isPinned,
                existingTags == cleanTags,
-               existing.folder == nil,
                existingPaperStyle == paperStyle,
                existingPaperDensity == paperDensity,
                existing.handwritingPageCount == targetPageCount {
@@ -658,8 +657,6 @@ final class AppStore: ObservableObject {
         updated.inkData = ink
         updated.isPinned = isPinned ? true : nil
         updated.tags = cleanTags.isEmpty ? nil : cleanTags
-        // 旧分组已迁移为标签，保存时清掉旧字段，避免后续再次被当作标签读入。
-        updated.folder = nil
         updated.paperStyle = paperStyle == .blank ? nil : paperStyle
         updated.paperDensity = paperDensity == .standard ? nil : paperDensity
         updated.handwritingPageCount = targetPageCount
@@ -1064,11 +1061,11 @@ final class AppStore: ObservableObject {
         let rec = state.studyLog[Self.dayKey()]
         switch subject {
         case .words:
-            guard rec?.wordCheckedIn == true, let keys = rec?.wordCheckedPlanKeys else { return false }
-            return keys.contains(key)
+            guard let rec, rec.wordCheckedIn else { return false }
+            return rec.wordCheckedPlanKeys.contains(key)
         case .grammar:
-            guard rec?.grammarCheckedIn == true, let keys = rec?.grammarCheckedPlanKeys else { return false }
-            return keys.contains(key)
+            guard let rec, rec.grammarCheckedIn else { return false }
+            return rec.grammarCheckedPlanKeys.contains(key)
         }
     }
 
@@ -1097,9 +1094,7 @@ final class AppStore: ObservableObject {
         guard let key else { return }
         let day = Self.dayKey()
         var rec = state.studyLog[day] ?? StudyDayRecord()
-        var keys = rec.wordCheckedPlanKeys ?? []
-        if !keys.contains(key) { keys.append(key) }
-        rec.wordCheckedPlanKeys = keys
+        if !rec.wordCheckedPlanKeys.contains(key) { rec.wordCheckedPlanKeys.append(key) }
         state.studyLog[day] = rec
     }
 
@@ -1107,9 +1102,7 @@ final class AppStore: ObservableObject {
         guard let key else { return }
         let day = Self.dayKey()
         var rec = state.studyLog[day] ?? StudyDayRecord()
-        var keys = rec.grammarCheckedPlanKeys ?? []
-        if !keys.contains(key) { keys.append(key) }
-        rec.grammarCheckedPlanKeys = keys
+        if !rec.grammarCheckedPlanKeys.contains(key) { rec.grammarCheckedPlanKeys.append(key) }
         state.studyLog[day] = rec
     }
 
@@ -1484,10 +1477,8 @@ final class AppStore: ObservableObject {
         if let p = plan, !wordDeferred {
             let activeKey = activePlanKey
             let checkedForPlan: Bool = {
-                guard rec?.wordCheckedIn == true,
-                      let keys = rec?.wordCheckedPlanKeys,
-                      let activeKey else { return false }
-                return keys.contains(activeKey)
+                guard let rec, rec.wordCheckedIn, let activeKey else { return false }
+                return rec.wordCheckedPlanKeys.contains(activeKey)
             }()
             word = todayPlanModule(
                 checkedToday: checkedForPlan,
@@ -1505,10 +1496,8 @@ final class AppStore: ObservableObject {
         if let p = grammarPlan, !grammarDeferred {
             let activeKey = grammarActiveKey
             let checkedForPlan: Bool = {
-                guard rec?.grammarCheckedIn == true,
-                      let keys = rec?.grammarCheckedPlanKeys,
-                      let activeKey else { return false }
-                return keys.contains(activeKey)
+                guard let rec, rec.grammarCheckedIn, let activeKey else { return false }
+                return rec.grammarCheckedPlanKeys.contains(activeKey)
             }()
             grammar = todayPlanModule(
                 checkedToday: checkedForPlan,
@@ -1678,9 +1667,6 @@ final class AppStore: ObservableObject {
         var rec = state.studyLog[key] ?? StudyDayRecord()
         if modules.allSatisfy({ $0.isDone }) {
             rec.planCheckedIn = true
-        } else if rec.planCheckedIn != true {
-            // 已打卡的记录不因当天之后切换计划、继续学新计划而降级。
-            rec.planCheckedIn = false
         }
         state.studyLog[key] = rec
     }
@@ -1706,8 +1692,6 @@ final class AppStore: ObservableObject {
     private func recordStudy(kind: TaskKind, wordCount: Int) {
         let key = Self.dayKey()
         var rec = state.studyLog[key] ?? StudyDayRecord()
-        // 当天有学习记录先标记为未打卡，等当天全部词单任务完成后再由 checkIn 置为 true。
-        if rec.wordCheckedIn == nil { rec.wordCheckedIn = false }
         if kind == .learn { rec.learned += wordCount } else { rec.reviewed += wordCount }
         state.studyLog[key] = rec
     }
@@ -1725,12 +1709,11 @@ final class AppStore: ObservableObject {
     func recordQuizAnswer(wordID: String, correct: Bool) {
         let key = Self.dayKey()
         var rec = state.studyLog[key] ?? StudyDayRecord()
-        if rec.wordCheckedIn == nil { rec.wordCheckedIn = false }
         rec.quizTotal += 1
-        rec.wordQuizTotal = (rec.wordQuizTotal ?? 0) + 1
+        rec.wordQuizTotal += 1
         if correct {
             rec.quizCorrect += 1
-            rec.wordQuizCorrect = (rec.wordQuizCorrect ?? 0) + 1
+            rec.wordQuizCorrect += 1
         }
         state.studyLog[key] = rec
         let level = VocabStore.shared.wordInAnyLibrary(wordID)?.l ?? ""
@@ -1742,18 +1725,17 @@ final class AppStore: ObservableObject {
     func recordGrammarQuizAnswer(pointID: String, correct: Bool) {
         let key = Self.dayKey()
         var rec = state.studyLog[key] ?? StudyDayRecord()
-        if rec.grammarCheckedIn == nil { rec.grammarCheckedIn = false }
         rec.quizTotal += 1
-        rec.grammarQuizTotal = (rec.grammarQuizTotal ?? 0) + 1
+        rec.grammarQuizTotal += 1
         if correct {
             rec.quizCorrect += 1
-            rec.grammarQuizCorrect = (rec.grammarQuizCorrect ?? 0) + 1
+            rec.grammarQuizCorrect += 1
         }
         state.studyLog[key] = rec
         let level = GrammarStore.shared.point(id: pointID)?.level ?? ""
         recordQuizBucket(kind: "grammar", level: level, correct: correct)
         updateGrammarState(pointID) { state in
-            state.hardness = max(0, (state.hardness ?? 0) + (correct ? -1 : 1))
+            state.hardness = max(0, state.hardness + (correct ? -1 : 1))
         }
     }
 
@@ -1977,11 +1959,11 @@ final class AppStore: ObservableObject {
     }
 
     func addGrammarHardness(_ id: String) {
-        updateGrammarState(id) { $0.hardness = ($0.hardness ?? 0) + 1 }
+        updateGrammarState(id) { $0.hardness += 1 }
     }
 
     func decreaseGrammarHardness(_ id: String) {
-        updateGrammarState(id) { $0.hardness = max(0, ($0.hardness ?? 0) - 1) }
+        updateGrammarState(id) { $0.hardness = max(0, $0.hardness - 1) }
     }
 
     func starredGrammarPoints() -> [GrammarPoint] {
@@ -2344,7 +2326,7 @@ final class AppStore: ObservableObject {
         guard var p = grammarPlan, let key = grammarActiveKey else { return }
         p.sortMode = mode
         if mode == .random {
-            p.shuffleSeed = (p.shuffleSeed ?? p.config.seed) &+ 0x9E3779B97F4A7C15
+            p.shuffleSeed = p.shuffleSeed &+ 0x9E3779B97F4A7C15
         }
         storeGrammarPlan(p, key: key)
         scheduleSave()
@@ -2354,14 +2336,14 @@ final class AppStore: ObservableObject {
     func grammarVisiblePoints(for task: GrammarTask) -> [GrammarPoint] {
         guard let p = grammarPlan, task.listIndex >= 0, task.listIndex < p.lists.count else { return [] }
         var arr = p.lists[task.listIndex].compactMap { GrammarStore.shared.point(id: $0) }
-        switch p.sortMode ?? .initial {
+        switch p.sortMode {
         case .initial, .frequency:
             // 语法没有词频数据，按词频排序时保持初始顺序
             break
         case .alphabetical:
             arr.sort { $0.pattern.localizedStandardCompare($1.pattern) == .orderedAscending }
         case .random:
-            var rng = SeededRNG(state: p.shuffleSeed ?? p.config.seed)
+            var rng = SeededRNG(state: p.shuffleSeed)
             arr = arr.shuffled(using: &rng)
         case .hardFirst:
             let indexed = Array(arr.enumerated())
@@ -2481,12 +2463,10 @@ final class AppStore: ObservableObject {
     private func recordGrammarStudy(kind: TaskKind, count: Int) {
         let key = Self.dayKey()
         var rec = state.studyLog[key] ?? StudyDayRecord()
-        // 当天有学习记录先标记为未打卡，等当天全部语法任务完成后再由 checkInGrammar 置为 true。
-        if rec.grammarCheckedIn == nil { rec.grammarCheckedIn = false }
         if kind == .learn {
-            rec.grammarLearned = (rec.grammarLearned ?? 0) + count
+            rec.grammarLearned += count
         } else {
-            rec.grammarReviewed = (rec.grammarReviewed ?? 0) + count
+            rec.grammarReviewed += count
         }
         state.studyLog[key] = rec
     }

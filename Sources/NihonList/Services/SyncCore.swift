@@ -113,7 +113,7 @@ final class SyncRevisionClock {
 // MARK: - Known state & digests
 
 /// 本机对某一条目上次同步时的摘要与版本；digest == nil 表示删除墓碑。
-/// deletedAt 记录墓碑创建时间，用于按时间回收长期保留的墓碑（旧数据没有该字段时视为 nil，不回收）。
+/// deletedAt 记录墓碑创建时间，用于按时间回收长期保留的墓碑。
 struct KnownEntry: Codable, Equatable {
     var digest: String?
     var revision: SyncRevision
@@ -126,18 +126,6 @@ struct SyncKnownMeta: Codable, Equatable {
     var collections: [String: [String: KnownEntry]] = [:]
 
     init() {}
-
-    private enum CodingKeys: String, CodingKey {
-        case preferences
-        case collections
-    }
-
-    /// 当前版本曾短暂移除 `preferences` 字段，旧 known 文件缺少任一键时按空字典处理。
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        preferences = try container.decodeIfPresent([String: KnownEntry].self, forKey: .preferences) ?? [:]
-        collections = try container.decodeIfPresent([String: [String: KnownEntry]].self, forKey: .collections) ?? [:]
-    }
 
     var isEmpty: Bool {
         preferences.isEmpty && collections.values.allSatisfy(\.isEmpty)

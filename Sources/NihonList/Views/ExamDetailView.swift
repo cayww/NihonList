@@ -83,7 +83,7 @@ struct ExamDetailView: View {
         self._examRunning = examRunning
         self.reviewRecord = reviewRecord
         if let record = reviewRecord {
-            _examAnswers = State(initialValue: record.answers ?? [:])
+            _examAnswers = State(initialValue: record.answers)
             _examStarted = State(initialValue: true)
             _headerPresented = State(initialValue: true)
             _examTimeUp = State(initialValue: true)
@@ -614,7 +614,7 @@ struct ExamDetailView: View {
         let answeredCount = questions.filter { selectedAnswer(for: $0) != nil }.count
         let categoryQuestions = Dictionary(grouping: questions, by: \.category)
         let wrongEntries = store.state.wrongBook ?? []
-        let favoriteEntryIDs = Set(wrongEntries.filter { $0.isFavorite ?? false }.map(\.id))
+        let favoriteEntryIDs = Set(wrongEntries.filter { $0.isFavorite }.map(\.id))
         let wrongBookEntryIDs = Set(wrongEntries.filter { $0.source != "收藏" }.map(\.id))
         return NavigationStack {
             ScrollView {
@@ -1408,7 +1408,7 @@ struct ExamDetailView: View {
     /// 评卷中按与「错题」筛选项一致的口径列出答错的题目（已作答且选项错误）。
     private func reviewWrongQuestions(for record: ExamRecord) -> [ExamQuestion] {
         guard let paper = loader.paper else { return [] }
-        let answers = record.answers ?? examAnswers
+        let answers = record.answers
         return paper.orderedQuestions.filter { question in
             guard let selected = answers[question.id] else { return false }
             let correct = Int(question.block.rightAnswer ?? "") ?? -1
@@ -1424,7 +1424,7 @@ struct ExamDetailView: View {
 
     private func collectWrongQuestions(from record: ExamRecord) {
         guard let paper = loader.paper else { return }
-        let answers = record.answers ?? examAnswers
+        let answers = record.answers
         let collectedIDs = Set((store.state.wrongBook ?? []).filter { $0.source != "收藏" }.map(\.id))
         let questions = reviewWrongQuestions(for: record).filter {
             !collectedIDs.contains(reviewWrongEntryID(for: $0.id))

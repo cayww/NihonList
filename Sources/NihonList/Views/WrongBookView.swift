@@ -323,7 +323,7 @@ private struct WrongBookRow: View {
                         .foregroundColor(.secondary)
                 }
                 Spacer(minLength: 0)
-                if entry.isFavorite ?? false {
+                if entry.isFavorite {
                     Image(systemName: "star.fill")
                         .font(.system(size: 12))
                         .foregroundColor(Color.brandAccent)
@@ -479,7 +479,7 @@ struct WrongBookDetailView: View {
         } message: {
             if kind == .favorite {
                 Text(entry.source == "收藏" ? "取消后不再显示在收藏本里。" : "取消后仍会保留在错题本里。")
-            } else if entry.isFavorite ?? false {
+            } else if entry.isFavorite {
                 Text("移除后不再显示在错题本里，仍会保留在收藏本中。")
             } else {
                 Text("移除后不再显示在这本错题本里。")

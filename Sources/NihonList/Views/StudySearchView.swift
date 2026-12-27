@@ -790,7 +790,7 @@ enum StudySearchEngine {
             if let title = entry.examTitle, !title.isEmpty { fields.append(title) }
             if let section = entry.sectionTitle, !section.isEmpty { fields.append(section) }
             guard MatchText.matches(fields, tokens: tokens) else { continue }
-            let isFavorite = entry.isFavorite ?? false
+            let isFavorite = entry.isFavorite
             let badge: String
             if entry.source == "收藏" {
                 badge = "收藏本"
