@@ -12,10 +12,6 @@ struct SettingsView: View {
         store.settings.dictionaries.filter { $0.enabled }.count
     }
 
-    private var learningDataSummary: String {
-        "\(store.starredWords().count) 词 · \(store.wrongBookEntries().count) 题 · \(store.allNotes().count) 篇"
-    }
-
     var body: some View {
         NavigationStack {
             List {
@@ -109,8 +105,7 @@ struct SettingsView: View {
                         IconRow(
                             icon: "books.vertical.fill",
                             color: .orange,
-                            title: "学习数据",
-                            detail: learningDataSummary
+                            title: "学习数据"
                         )
                     }
                     NavigationLink {
