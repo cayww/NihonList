@@ -12,6 +12,7 @@ struct HandwritingOCRCorrectionSheet: View {
     @State private var fullText = ""
     @State private var usesFullText = false
     @State private var loaded = false
+    @State private var showRerecognizeConfirm = false
 
     var body: some View {
         NavigationStack {
@@ -64,6 +65,15 @@ struct HandwritingOCRCorrectionSheet: View {
                             .foregroundColor(.secondary)
                     }
                 }
+                Section {
+                    Button {
+                        showRerecognizeConfirm = true
+                    } label: {
+                        Label("重新识别整篇", systemImage: "arrow.clockwise")
+                    }
+                } footer: {
+                    Text("保留当前墨迹，丢弃现有识别文本和稳定基线，按最新识别结果重新生成，可能覆盖手动校正。")
+                }
             }
             .navigationTitle("校正手写识别")
             .navigationBarTitleDisplayMode(.inline)
@@ -80,6 +90,20 @@ struct HandwritingOCRCorrectionSheet: View {
                         }
                     }
                 }
+            }
+            .confirmationDialog(
+                "重新识别整篇？",
+                isPresented: $showRerecognizeConfirm,
+                titleVisibility: .visible
+            ) {
+                Button("重新识别", role: .destructive) {
+                    store.resetHandwritingOCRForFreshRecognition(for: noteKey)
+                    HandwritingOCRService.shared.scheduleRecognition(for: noteKey, store: store)
+                    dismiss()
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("现有识别文本和手动校正会被替换为按当前墨迹重新识别的结果。")
             }
             .onAppear(perform: load)
         }

@@ -771,6 +771,20 @@ final class AppStore: ObservableObject {
         scheduleSave()
     }
 
+    /// 丢弃当前识别结果和稳定基线，让整篇墨迹按最新引擎完整重识别一次。
+    /// 用于旧结果本身不准确、希望接受新识别结果的场景。
+    func resetHandwritingOCRForFreshRecognition(for key: String) {
+        guard var map = state.notes,
+              var note = map[key],
+              note.hasInk else {
+            return
+        }
+        note.clearHandwritingOCR()
+        map[key] = note
+        state.notes = map
+        scheduleSave()
+    }
+
     /// 清空笔记本（全部文字与手写笔记）。
     func clearAllNotes() {
         guard state.notes != nil else { return }
