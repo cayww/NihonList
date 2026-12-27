@@ -241,7 +241,10 @@ struct ExamStudyView: View {
                                 Capsule(style: .continuous)
                                     .fill(selected ? Color.brandAccent.opacity(0.14) : Color.card)
                             )
-                            .contentShape(Capsule(style: .continuous))
+                            // 与单词 / 语法页的任务 Chips 保持同样的 44pt 可点击高度，
+                            // 让顶栏图标到标签行、标签行到列表的视觉间距完全一致。
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
