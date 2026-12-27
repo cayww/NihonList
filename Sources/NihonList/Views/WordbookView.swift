@@ -18,6 +18,7 @@ struct WordbookView: View {
     @State private var settledQuery = ""
     @State private var editing: VocabWord?
     @State private var detailWord: VocabWord?
+    @State private var practiceRoute: BookPracticeRoute?
 
     @State private var items: [WordbookItem] = []
     @State private var totalCount = 0
@@ -131,6 +132,14 @@ struct WordbookView: View {
             .onDebouncedSearch(query) { value in settledQuery = value }
             .sheet(item: $editing) { word in MeaningEditor(word: word) }
             .adaptiveFullScreen(item: $detailWord) { word in DictionarySheet(word: word) }
+            .adaptiveFullScreen(item: $practiceRoute) { route in
+                switch route {
+                case .spelling:
+                    SpellingView(bookWords: store.starredWords())
+                case .quiz:
+                    QuizView(bookWords: store.starredWords())
+                }
+            }
         }
         .presentationDragIndicator(.visible)
     }
@@ -149,6 +158,12 @@ struct WordbookView: View {
                     .foregroundColor(.secondary)
                 Spacer(minLength: 0)
             }
+            BookPracticeEntryBar(
+                spellingTitle: "拼词模式",
+                quizTitle: "强化测试",
+                onSpelling: { practiceRoute = .spelling },
+                onQuiz: { practiceRoute = .quiz }
+            )
         }
         .padding(.horizontal, 16)
         .padding(.top, 6)

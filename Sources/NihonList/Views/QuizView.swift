@@ -67,7 +67,13 @@ struct QuizView: View {
 
     private var motionAllowed: Bool { appAnimationsEnabled && !reduceMotion }
 
-    @State private var scope: QuizScope = .weak
+    private let bookWordsSnapshot: [VocabWord]?
+    private var bookOnly: Bool { bookWordsSnapshot != nil }
+
+    @State private var scope: QuizScope
+    @State private var selectedBookIDs: Set<String>
+    @State private var autoRemoveCorrect: Bool
+    @State private var showFilter = false
     @State private var mode: QuizMode = .wordToMeaning
     @State private var questions: [QuizQuestion] = []
     @State private var index = 0
@@ -78,8 +84,26 @@ struct QuizView: View {
     @State private var showEmptyAlert = false
     @State private var detailWord: VocabWord?
 
+    init(bookWords: [VocabWord]? = nil) {
+        self.bookWordsSnapshot = bookWords
+        _scope = State(initialValue: bookWords == nil ? .weak : .starred)
+        _selectedBookIDs = State(initialValue: Set((bookWords ?? []).map(\.id)))
+        _autoRemoveCorrect = State(initialValue: true)
+    }
+
+    private var availableBookWords: [VocabWord] {
+        guard let snapshot = bookWordsSnapshot else { return [] }
+        let starred = Set(store.starredWords().map(\.id))
+        return snapshot.filter { starred.contains($0.id) }
+    }
+
+    private var selectedBookWords: [VocabWord] {
+        availableBookWords.filter { selectedBookIDs.contains($0.id) }
+    }
+
     private var scopeWords: [VocabWord] {
-        scope.words(in: store)
+        if bookOnly { return selectedBookWords }
+        return scope.words(in: store)
     }
 
     var body: some View {
@@ -114,16 +138,51 @@ struct QuizView: View {
 
     private var setupView: some View {
         Form {
-            Section("范围") {
-                Picker("范围", selection: $scope) {
-                    ForEach(QuizScope.allCases) { s in
-                        Text(s.title).tag(s)
+            if bookOnly {
+                Section("范围") {
+                    HStack(spacing: 10) {
+                        Image(systemName: "character.book.closed")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundColor(.brandAccent)
+                        Text("生词本")
+                            .font(.system(size: 17, weight: .semibold))
+                        Spacer(minLength: 8)
+                        Text("\(bookWordsSnapshot?.count ?? 0) 个单词")
+                            .font(.system(size: 15))
+                            .foregroundColor(.secondary)
                     }
+                    Button {
+                        showFilter = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text("筛选")
+                                .foregroundColor(.primary)
+                            Spacer(minLength: 8)
+                            Text("已选 \(selectedBookWords.count)/\(bookWordsSnapshot?.count ?? 0)")
+                                .font(.system(size: 15))
+                                .foregroundColor(.secondary)
+                                .monospacedDigit()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(Color.secondary.opacity(0.5))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("筛选生词，已选 \(selectedBookWords.count) / \(bookWordsSnapshot?.count ?? 0)")
                 }
-                .pickerStyle(.segmented)
-                Text("可用单词：\(scopeWords.count)")
-                    .font(.system(size: 15))
-                    .foregroundColor(.secondary)
+            } else {
+                Section("范围") {
+                    Picker("范围", selection: $scope) {
+                        ForEach(QuizScope.allCases) { s in
+                            Text(s.title).tag(s)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    Text("可用单词：\(scopeWords.count)")
+                        .font(.system(size: 15))
+                        .foregroundColor(.secondary)
+                }
             }
 
             Section("题型") {
@@ -131,6 +190,12 @@ struct QuizView: View {
                     ForEach(QuizMode.allCases) { m in
                         Text(m.title).tag(m)
                     }
+                }
+            }
+
+            if bookOnly {
+                Section("正确作答后") {
+                    Toggle("自动移出生词本", isOn: $autoRemoveCorrect)
                 }
             }
 
@@ -149,6 +214,12 @@ struct QuizView: View {
                 .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
             }
         }
+        .sheet(isPresented: $showFilter) {
+            WordPracticeFilterSheet(
+                words: bookWordsSnapshot ?? [],
+                selectedIDs: $selectedBookIDs
+            )
+        }
         .alert("没有可用的单词", isPresented: $showEmptyAlert) {
             Button("好", role: .cancel) {}
         } message: {
@@ -157,6 +228,13 @@ struct QuizView: View {
     }
 
     private var emptyHint: String {
+        if bookOnly {
+            let snapshot = bookWordsSnapshot ?? []
+            if snapshot.isEmpty { return "生词本暂无单词。" }
+            if selectedBookIDs.isEmpty { return "请至少选择一个单词。" }
+            if scopeWords.isEmpty { return "生词本中已无可用单词。" }
+            return "所选单词暂无可用题目。"
+        }
         switch scope {
         case .weak: return "先在单词行多点几次，把不会程度提到 2 以上。"
         case .starred: return "生词本还是空的。"
@@ -499,6 +577,9 @@ struct QuizView: View {
             ToolHaptic.tap()
         }
         store.recordQuizAnswer(wordID: q.word.id, correct: correct)
+        if correct && bookOnly && autoRemoveCorrect {
+            store.unstar(q.word)
+        }
     }
 
     private func advance() {

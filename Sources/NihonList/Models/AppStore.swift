@@ -1792,6 +1792,15 @@ final class AppStore: ObservableObject {
         scheduleSave()
     }
 
+    /// 练习中答对后移出语法本；重复调用保持幂等，不会把已移出的语法重新加入。
+    func unstarGrammar(_ id: String) {
+        guard state.grammarStates?[id]?.starred == true else { return }
+        updateGrammarState(id) { item in
+            item.starred = false
+            item.starredAt = nil
+        }
+    }
+
     func grammarHardness(_ id: String) -> Int {
         state.grammarStates?[id]?.hardness ?? 0
     }

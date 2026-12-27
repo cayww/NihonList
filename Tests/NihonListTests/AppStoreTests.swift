@@ -25,6 +25,28 @@ final class AppStoreTests: XCTestCase {
         XCTAssertFalse(store.isReady)
     }
 
+
+    @MainActor
+    func testUnstarGrammarIsIdempotent() {
+        let store = AppStore(initialLoadStarter: { _ in })
+
+        store.toggleGrammarStarred("g1")
+        XCTAssertTrue(store.grammarState("g1").starred)
+        XCTAssertNotNil(store.grammarState("g1").starredAt)
+
+        // 答对后移出语法本，不应再次调用 toggle 把已移出的条目加回来。
+        store.unstarGrammar("g1")
+        XCTAssertFalse(store.grammarState("g1").starred)
+        XCTAssertNil(store.grammarState("g1").starredAt)
+
+        store.unstarGrammar("g1")
+        XCTAssertFalse(store.grammarState("g1").starred)
+        XCTAssertNil(store.grammarState("g1").starredAt)
+
+        store.unstarGrammar("missing")
+        XCTAssertFalse(store.grammarState("missing").starred)
+    }
+
     @MainActor
     func testSetNoteSkipsUnchangedContentAndInk() throws {
         let store = AppStore(initialLoadStarter: { _ in })

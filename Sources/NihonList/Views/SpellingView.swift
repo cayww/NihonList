@@ -36,7 +36,13 @@ struct SpellingView: View {
         Binding(get: { spellingForm }, set: { formRaw = $0.rawValue })
     }
 
-    @State private var scope: QuizScope = .current
+    private let bookWordsSnapshot: [VocabWord]?
+    private var bookOnly: Bool { bookWordsSnapshot != nil }
+
+    @State private var scope: QuizScope
+    @State private var selectedBookIDs: Set<String>
+    @State private var autoRemoveCorrect: Bool
+    @State private var showFilter = false
     @State private var queue: [VocabWord] = []
     @State private var index = 0
     @State private var tiles: [SpellTile] = []
@@ -58,12 +64,30 @@ struct SpellingView: View {
 
     private static let kanaPool = Array("あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわをんがぎぐげござじずぜぞだでどばびぶべぼぱぴぷぺぽっゃゅょーアイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン")
 
+    init(bookWords: [VocabWord]? = nil) {
+        self.bookWordsSnapshot = bookWords
+        _scope = State(initialValue: bookWords == nil ? .current : .starred)
+        _selectedBookIDs = State(initialValue: Set((bookWords ?? []).map(\.id)))
+        _autoRemoveCorrect = State(initialValue: true)
+    }
+
     private var wideLayout: Bool { horizontalSizeClass == .regular }
     private var contentMaxWidth: CGFloat { wideLayout ? 720 : .infinity }
     private var tileColumns: Int { wideLayout ? 8 : 5 }
 
+    private var availableBookWords: [VocabWord] {
+        guard let snapshot = bookWordsSnapshot else { return [] }
+        let starred = Set(store.starredWords().map(\.id))
+        return snapshot.filter { starred.contains($0.id) }
+    }
+
+    private var selectedBookWords: [VocabWord] {
+        availableBookWords.filter { selectedBookIDs.contains($0.id) }
+    }
+
     private var scopeWords: [VocabWord] {
-        scope.words(in: store)
+        if bookOnly { return selectedBookWords }
+        return scope.words(in: store)
     }
 
     private var current: VocabWord? {
@@ -109,16 +133,51 @@ struct SpellingView: View {
 
     private var setupView: some View {
         Form {
-            Section("范围") {
-                Picker("范围", selection: $scope) {
-                    ForEach(QuizScope.allCases) { option in
-                        Text(option.title).tag(option)
+            if bookOnly {
+                Section("范围") {
+                    HStack(spacing: 10) {
+                        Image(systemName: "character.book.closed")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundColor(.brandAccent)
+                        Text("生词本")
+                            .font(.system(size: 17, weight: .semibold))
+                        Spacer(minLength: 8)
+                        Text("\(bookWordsSnapshot?.count ?? 0) 个单词")
+                            .font(.system(size: 15))
+                            .foregroundColor(.secondary)
                     }
+                    Button {
+                        showFilter = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text("筛选")
+                                .foregroundColor(.primary)
+                            Spacer(minLength: 8)
+                            Text("已选 \(selectedBookWords.count)/\(bookWordsSnapshot?.count ?? 0)")
+                                .font(.system(size: 15))
+                                .foregroundColor(.secondary)
+                                .monospacedDigit()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(Color.secondary.opacity(0.5))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("筛选生词，已选 \(selectedBookWords.count) / \(bookWordsSnapshot?.count ?? 0)")
                 }
-                .pickerStyle(.segmented)
-                Text("共 \(scopeWords.count) 个单词")
-                    .font(.system(size: 15))
-                    .foregroundColor(.secondary)
+            } else {
+                Section("范围") {
+                    Picker("范围", selection: $scope) {
+                        ForEach(QuizScope.allCases) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    Text("共 \(scopeWords.count) 个单词")
+                        .font(.system(size: 15))
+                        .foregroundColor(.secondary)
+                }
             }
 
             Section {
@@ -145,6 +204,12 @@ struct SpellingView: View {
                      : "按顺序点选。")
             }
 
+            if bookOnly {
+                Section("正确作答后") {
+                    Toggle("自动移出生词本", isOn: $autoRemoveCorrect)
+                }
+            }
+
             Section {
                 Button {
                     startSpelling()
@@ -160,9 +225,22 @@ struct SpellingView: View {
                 .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
             }
         }
+        .sheet(isPresented: $showFilter) {
+            WordPracticeFilterSheet(
+                words: bookWordsSnapshot ?? [],
+                selectedIDs: $selectedBookIDs
+            )
+        }
     }
 
     private var emptyHint: String {
+        if bookOnly {
+            let snapshot = bookWordsSnapshot ?? []
+            if snapshot.isEmpty { return "生词本暂无单词。" }
+            if selectedBookIDs.isEmpty { return "请至少选择一个单词。" }
+            if scopeWords.isEmpty { return "生词本中已无可用单词。" }
+            return "所选单词暂无可用题目。"
+        }
         switch scope {
         case .weak: return "请先将单词不熟程度标记到 2 以上。"
         case .starred: return "生词本暂无单词。"
@@ -462,7 +540,7 @@ struct SpellingView: View {
                     Button("上一题") { goPrevious() }
                         .buttonStyle(.bordered)
                 }
-                Button("再来一轮") { restart() }
+                Button("再来一轮") { restartFromSummary() }
                     .buttonStyle(.borderedProminent)
                 Button("返回列表") { dismiss() }
                     .buttonStyle(.bordered)
@@ -478,6 +556,14 @@ struct SpellingView: View {
             return
         }
         started = true
+        restart()
+    }
+
+    private func restartFromSummary() {
+        guard !scopeWords.isEmpty else {
+            showEmptyAlert = true
+            return
+        }
         restart()
     }
 
@@ -548,6 +634,14 @@ struct SpellingView: View {
         DispatchQueue.main.async { answerFocused = true }
     }
 
+    /// 每题首次答对时计数；从生词本进入并按设置开启时，把该词移出生词本。
+    private func registerCorrect(_ word: VocabWord) {
+        correctCount += 1
+        if bookOnly && autoRemoveCorrect {
+            store.unstar(word)
+        }
+    }
+
     private func saveCurrent() {
         guard current != nil else { return }
         savedStates[index] = SavedSpellState(
@@ -561,7 +655,7 @@ struct SpellingView: View {
     }
 
     private func submitTypedAnswer() {
-        guard !solved, current != nil else { return }
+        guard !solved, let word = current else { return }
         let chars = target
         guard !chars.isEmpty else { return }
         let answer = typedAnswer.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -571,7 +665,7 @@ struct SpellingView: View {
             answerFocused = false
             withAnimation(motionAllowed ? MotionSpec.selection : nil) {
                 solved = true
-                correctCount += 1
+                registerCorrect(word)
             }
             ToolHaptic.success()
         } else {
@@ -590,7 +684,7 @@ struct SpellingView: View {
     }
 
     private func handleTap(_ tile: SpellTile) {
-        guard !solved, current != nil else { return }
+        guard !solved, let word = current else { return }
         let chars = target
         guard picked.count < chars.count else { return }
         let expected = chars[picked.count]
@@ -601,7 +695,7 @@ struct SpellingView: View {
                 tiles.removeAll { $0.id == tile.id }
                 if picked.count == chars.count {
                     solved = true
-                    correctCount += 1
+                    registerCorrect(word)
                 }
             }
             ToolHaptic.tap()

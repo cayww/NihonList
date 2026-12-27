@@ -37,7 +37,13 @@ struct GrammarSpellingView: View {
         Binding(get: { spellingForm }, set: { formRaw = $0.rawValue })
     }
 
-    @State private var scope: GrammarQuizScope = .current
+    private let bookPointsSnapshot: [GrammarPoint]?
+    private var bookOnly: Bool { bookPointsSnapshot != nil }
+
+    @State private var scope: GrammarQuizScope
+    @State private var selectedBookIDs: Set<String>
+    @State private var autoRemoveCorrect: Bool
+    @State private var showFilter = false
     @State private var queue: [GrammarSpellingItem] = []
     @State private var index = 0
     @State private var tiles: [GrammarSpellTile] = []
@@ -66,8 +72,26 @@ struct GrammarSpellingView: View {
         GrammarSpellingBank.shared.items.flatMap { $0.answerKana.map(String.init) }
     ))
 
+    init(bookPoints: [GrammarPoint]? = nil) {
+        self.bookPointsSnapshot = bookPoints
+        _scope = State(initialValue: bookPoints == nil ? .current : .starred)
+        _selectedBookIDs = State(initialValue: Set((bookPoints ?? []).map(\.id)))
+        _autoRemoveCorrect = State(initialValue: true)
+    }
+
+    private var availableBookPoints: [GrammarPoint] {
+        guard let snapshot = bookPointsSnapshot else { return [] }
+        let starred = Set(store.starredGrammarPoints().map(\.id))
+        return snapshot.filter { starred.contains($0.id) }
+    }
+
+    private var selectedBookPoints: [GrammarPoint] {
+        availableBookPoints.filter { selectedBookIDs.contains($0.id) }
+    }
+
     private var scopePoints: [GrammarPoint] {
-        scope.points(in: store)
+        if bookOnly { return selectedBookPoints }
+        return scope.points(in: store)
     }
 
     /// 当前范围在拼句题库中实际可练的题目（同读音去重，题目数与实际轮次一致）。
@@ -140,16 +164,51 @@ struct GrammarSpellingView: View {
 
     private var setupView: some View {
         Form {
-            Section("范围") {
-                Picker("范围", selection: $scope) {
-                    ForEach(GrammarQuizScope.allCases) { option in
-                        Text(option.title).tag(option)
+            if bookOnly {
+                Section("范围") {
+                    HStack(spacing: 10) {
+                        Image(systemName: "bookmark")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundColor(.brandAccent)
+                        Text("语法本")
+                            .font(.system(size: 17, weight: .semibold))
+                        Spacer(minLength: 8)
+                        Text("\(bookPointsSnapshot?.count ?? 0) 条语法")
+                            .font(.system(size: 15))
+                            .foregroundColor(.secondary)
                     }
+                    Button {
+                        showFilter = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text("筛选")
+                                .foregroundColor(.primary)
+                            Spacer(minLength: 8)
+                            Text("已选 \(selectedBookPoints.count)/\(bookPointsSnapshot?.count ?? 0)")
+                                .font(.system(size: 15))
+                                .foregroundColor(.secondary)
+                                .monospacedDigit()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(Color.secondary.opacity(0.5))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("筛选语法，已选 \(selectedBookPoints.count) / \(bookPointsSnapshot?.count ?? 0)")
                 }
-                .pickerStyle(.segmented)
-                Text("共 \(scopeItems.count) 题")
-                    .font(.system(size: 15))
-                    .foregroundColor(.secondary)
+            } else {
+                Section("范围") {
+                    Picker("范围", selection: $scope) {
+                        ForEach(GrammarQuizScope.allCases) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    Text("共 \(scopeItems.count) 题")
+                        .font(.system(size: 15))
+                        .foregroundColor(.secondary)
+                }
             }
 
             Section {
@@ -176,6 +235,12 @@ struct GrammarSpellingView: View {
                      : "按顺序点选。")
             }
 
+            if bookOnly {
+                Section("正确作答后") {
+                    Toggle("自动移出语法本", isOn: $autoRemoveCorrect)
+                }
+            }
+
             Section {
                 Button {
                     startSpelling()
@@ -191,9 +256,22 @@ struct GrammarSpellingView: View {
                 .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
             }
         }
+        .sheet(isPresented: $showFilter) {
+            GrammarPracticeFilterSheet(
+                points: bookPointsSnapshot ?? [],
+                selectedIDs: $selectedBookIDs
+            )
+        }
     }
 
     private var emptyHint: String {
+        if bookOnly {
+            let snapshot = bookPointsSnapshot ?? []
+            if snapshot.isEmpty { return "语法本暂无语法。" }
+            if selectedBookIDs.isEmpty { return "请至少选择一条语法。" }
+            if scopePoints.isEmpty { return "语法本中已无可用语法。" }
+            return "所选语法暂无可用题目。"
+        }
         if scopePoints.isEmpty {
             switch scope {
             case .weak: return "请先将语法不熟次数标记到 2 以上。"
@@ -603,7 +681,7 @@ struct GrammarSpellingView: View {
                     Button("上一题") { goPrevious() }
                         .buttonStyle(.bordered)
                 }
-                Button("再来一轮") { restart() }
+                Button("再来一轮") { restartFromSummary() }
                     .buttonStyle(.borderedProminent)
                 Button("返回列表") { dismiss() }
                     .buttonStyle(.bordered)
@@ -619,6 +697,14 @@ struct GrammarSpellingView: View {
             return
         }
         started = true
+        restart()
+    }
+
+    private func restartFromSummary() {
+        guard !scopeItems.isEmpty else {
+            showEmptyAlert = true
+            return
+        }
         restart()
     }
 
@@ -690,6 +776,14 @@ struct GrammarSpellingView: View {
         DispatchQueue.main.async { answerFocused = true }
     }
 
+    /// 每题首次答对时计数；从语法本进入并按设置开启时，把该语法移出语法本。
+    private func registerCorrect(_ item: GrammarSpellingItem) {
+        correctCount += 1
+        if bookOnly && autoRemoveCorrect {
+            store.unstarGrammar(item.id)
+        }
+    }
+
     private func saveCurrent() {
         guard current != nil else { return }
         savedStates[index] = SavedGrammarSpellState(
@@ -703,7 +797,7 @@ struct GrammarSpellingView: View {
     }
 
     private func submitTypedAnswer() {
-        guard !solved, current != nil else { return }
+        guard !solved, let item = current else { return }
         let chars = target
         guard !chars.isEmpty else { return }
         let answer = typedAnswer.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -713,7 +807,7 @@ struct GrammarSpellingView: View {
             answerFocused = false
             withAnimation(motionAllowed ? MotionSpec.selection : nil) {
                 solved = true
-                correctCount += 1
+                registerCorrect(item)
             }
             ToolHaptic.success()
         } else {
@@ -732,7 +826,7 @@ struct GrammarSpellingView: View {
     }
 
     private func handleTap(_ tile: GrammarSpellTile) {
-        guard !solved, current != nil else { return }
+        guard !solved, let item = current else { return }
         let chars = target
         guard picked.count < chars.count else { return }
         let expected = chars[picked.count]
@@ -743,7 +837,7 @@ struct GrammarSpellingView: View {
                 tiles.removeAll { $0.id == tile.id }
                 if picked.count == chars.count {
                     solved = true
-                    correctCount += 1
+                    registerCorrect(item)
                 }
             }
             ToolHaptic.tap()

@@ -17,6 +17,7 @@ struct GrammarBookView: View {
     @State private var query = ""
     @State private var settledQuery = ""
     @State private var detailPoint: GrammarPoint?
+    @State private var practiceRoute: BookPracticeRoute?
 
     @State private var items: [GrammarBookItem] = []
     @State private var totalCount = 0
@@ -135,6 +136,14 @@ struct GrammarBookView: View {
                 }
                 .presentationDragIndicator(.visible)
             }
+            .adaptiveFullScreen(item: $practiceRoute) { route in
+                switch route {
+                case .spelling:
+                    GrammarSpellingView(bookPoints: store.starredGrammarPoints())
+                case .quiz:
+                    GrammarQuizView(bookPoints: store.starredGrammarPoints())
+                }
+            }
         }
         .presentationDragIndicator(.visible)
     }
@@ -153,6 +162,12 @@ struct GrammarBookView: View {
                     .foregroundColor(.secondary)
                 Spacer(minLength: 0)
             }
+            BookPracticeEntryBar(
+                spellingTitle: "拼句模式",
+                quizTitle: "强化测试",
+                onSpelling: { practiceRoute = .spelling },
+                onQuiz: { practiceRoute = .quiz }
+            )
         }
         .padding(.horizontal, 16)
         .padding(.top, 6)

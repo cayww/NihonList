@@ -62,7 +62,13 @@ struct GrammarQuizView: View {
 
     private var motionAllowed: Bool { appAnimationsEnabled && !reduceMotion }
 
-    @State private var scope: GrammarQuizScope = .weak
+    private let bookPointsSnapshot: [GrammarPoint]?
+    private var bookOnly: Bool { bookPointsSnapshot != nil }
+
+    @State private var scope: GrammarQuizScope
+    @State private var selectedBookIDs: Set<String>
+    @State private var autoRemoveCorrect: Bool
+    @State private var showFilter = false
     @State private var mode: GrammarQuizMode = .patternToMeaning
     @State private var questions: [GrammarQuizQuestion] = []
     @State private var index = 0
@@ -73,8 +79,26 @@ struct GrammarQuizView: View {
     @State private var showEmptyAlert = false
     @State private var detailPoint: GrammarPoint?
 
+    init(bookPoints: [GrammarPoint]? = nil) {
+        self.bookPointsSnapshot = bookPoints
+        _scope = State(initialValue: bookPoints == nil ? .weak : .starred)
+        _selectedBookIDs = State(initialValue: Set((bookPoints ?? []).map(\.id)))
+        _autoRemoveCorrect = State(initialValue: true)
+    }
+
+    private var availableBookPoints: [GrammarPoint] {
+        guard let snapshot = bookPointsSnapshot else { return [] }
+        let starred = Set(store.starredGrammarPoints().map(\.id))
+        return snapshot.filter { starred.contains($0.id) }
+    }
+
+    private var selectedBookPoints: [GrammarPoint] {
+        availableBookPoints.filter { selectedBookIDs.contains($0.id) }
+    }
+
     private var scopePoints: [GrammarPoint] {
-        scope.points(in: store)
+        if bookOnly { return selectedBookPoints }
+        return scope.points(in: store)
     }
 
     var body: some View {
@@ -117,16 +141,51 @@ struct GrammarQuizView: View {
 
     private var setupView: some View {
         Form {
-            Section("范围") {
-                Picker("范围", selection: $scope) {
-                    ForEach(GrammarQuizScope.allCases) { item in
-                        Text(item.title).tag(item)
+            if bookOnly {
+                Section("范围") {
+                    HStack(spacing: 10) {
+                        Image(systemName: "bookmark")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundColor(.brandAccent)
+                        Text("语法本")
+                            .font(.system(size: 17, weight: .semibold))
+                        Spacer(minLength: 8)
+                        Text("\(bookPointsSnapshot?.count ?? 0) 条语法")
+                            .font(.system(size: 15))
+                            .foregroundColor(.secondary)
                     }
+                    Button {
+                        showFilter = true
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text("筛选")
+                                .foregroundColor(.primary)
+                            Spacer(minLength: 8)
+                            Text("已选 \(selectedBookPoints.count)/\(bookPointsSnapshot?.count ?? 0)")
+                                .font(.system(size: 15))
+                                .foregroundColor(.secondary)
+                                .monospacedDigit()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(Color.secondary.opacity(0.5))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("筛选语法，已选 \(selectedBookPoints.count) / \(bookPointsSnapshot?.count ?? 0)")
                 }
-                .pickerStyle(.segmented)
-                Text("可用语法：\(scopePoints.count) 条")
-                    .font(.system(size: 15))
-                    .foregroundColor(.secondary)
+            } else {
+                Section("范围") {
+                    Picker("范围", selection: $scope) {
+                        ForEach(GrammarQuizScope.allCases) { item in
+                            Text(item.title).tag(item)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    Text("可用语法：\(scopePoints.count) 条")
+                        .font(.system(size: 15))
+                        .foregroundColor(.secondary)
+                }
             }
 
             Section("题型") {
@@ -134,6 +193,12 @@ struct GrammarQuizView: View {
                     ForEach(GrammarQuizMode.allCases) { item in
                         Text(item.title).tag(item)
                     }
+                }
+            }
+
+            if bookOnly {
+                Section("正确作答后") {
+                    Toggle("自动移出语法本", isOn: $autoRemoveCorrect)
                 }
             }
 
@@ -152,6 +217,12 @@ struct GrammarQuizView: View {
                 .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
             }
         }
+        .sheet(isPresented: $showFilter) {
+            GrammarPracticeFilterSheet(
+                points: bookPointsSnapshot ?? [],
+                selectedIDs: $selectedBookIDs
+            )
+        }
         .alert("没有可用的语法", isPresented: $showEmptyAlert) {
             Button("好", role: .cancel) {}
         } message: {
@@ -160,6 +231,13 @@ struct GrammarQuizView: View {
     }
 
     private var emptyHint: String {
+        if bookOnly {
+            let snapshot = bookPointsSnapshot ?? []
+            if snapshot.isEmpty { return "语法本暂无语法。" }
+            if selectedBookIDs.isEmpty { return "请至少选择一条语法。" }
+            if scopePoints.isEmpty { return "语法本中已无可用语法。" }
+            return "所选语法暂无可用题目。"
+        }
         switch scope {
         case .weak: return "先在语法行多点几次，把不熟次数提到 2 以上。"
         case .starred: return "语法本还是空的。"
@@ -485,6 +563,9 @@ struct GrammarQuizView: View {
             ToolHaptic.tap()
         }
         store.recordGrammarQuizAnswer(pointID: q.point.id, correct: correct)
+        if correct && bookOnly && autoRemoveCorrect {
+            store.unstarGrammar(q.point.id)
+        }
     }
 
     private func advance() {
