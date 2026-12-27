@@ -434,7 +434,7 @@ struct NoteEditorView: View {
                                 ink.resetZoom()
                                 ToolHaptic.tap()
                             } label: {
-                                Label("还原缩放", systemImage: "arrow.counterclockwise")
+                                Label("还原默认缩放", systemImage: "arrow.counterclockwise")
                             }
                         } label: {
                             Text("\(ink.currentPage)/\(ink.totalPages) 页")
