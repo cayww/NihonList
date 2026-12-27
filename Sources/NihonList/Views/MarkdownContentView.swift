@@ -53,6 +53,20 @@ struct MarkdownContentView: View {
             }
             .padding(.leading, CGFloat(depth) * 14)
 
+        case .task(let depth, let isDone, let text):
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Image(systemName: isDone ? "checkmark.square.fill" : "square")
+                    .font(.system(size: baseSize - 1, weight: .medium))
+                    .foregroundColor(isDone ? Color.brandAccent : Color.secondary)
+                Text(text)
+                    .font(.system(size: baseSize))
+                    .foregroundColor(isDone ? Color.secondary : Color.primary)
+                    .strikethrough(isDone, color: .secondary)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.leading, CGFloat(depth) * 14)
+
         case .ordered(let number, let depth, let text):
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("\(number).")
@@ -117,6 +131,7 @@ enum MarkdownBlock {
     case heading(level: Int, text: AttributedString)
     case paragraph(AttributedString)
     case bullet(depth: Int, text: AttributedString)
+    case task(depth: Int, isDone: Bool, text: AttributedString)
     case ordered(number: String, depth: Int, text: AttributedString)
     case quote(AttributedString)
     case code(String)
@@ -206,6 +221,18 @@ enum MarkdownBlockParser {
                 continue
             }
 
+            // 任务列表
+            if let task = taskMatch(line) {
+                try flushParagraph()
+                blocks.append(.task(
+                    depth: task.depth,
+                    isDone: task.isDone,
+                    text: try inline(task.text)
+                ))
+                index += 1
+                continue
+            }
+
             // 无序列表
             if let bullet = bulletMatch(line) {
                 try flushParagraph()
@@ -285,6 +312,24 @@ enum MarkdownBlockParser {
         let text = after.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return nil }
         return (leadingDepth(line), text)
+    }
+
+    private static func taskMatch(_ line: String) -> (depth: Int, isDone: Bool, text: String)? {
+        guard let bullet = bulletMatch(line) else { return nil }
+        let content = bullet.text
+        let marker = Array(content)
+        guard marker.count >= 3,
+              marker[0] == "[",
+              marker[2] == "]",
+              marker[1] == " " || marker[1] == "x" || marker[1] == "X" else {
+            return nil
+        }
+
+        var text = String(content.dropFirst(3))
+        if text.hasPrefix(" ") {
+            text.removeFirst()
+        }
+        return (bullet.depth, marker[1] != " ", text)
     }
 
     private static func orderedMatch(_ line: String) -> (number: String, depth: Int, text: String)? {
