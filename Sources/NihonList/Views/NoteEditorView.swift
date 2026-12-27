@@ -52,7 +52,7 @@ struct NoteEditorView: View {
     @State private var lastSavedPinned: Bool
     @State private var lastSavedPaperStyle: NotePaperStyle
     @State private var lastSavedPaperDensity: NotePaperDensity
-    @State private var contextExpanded = true
+    @State private var contextExpanded = false
     @State private var showContextMaterial = false
     @State private var showContextAnalysis = false
     /// 题目上下文内容的实际高度：用来把展开区限制在可用高度内并改为内部滚动，顶部「收起」始终固定可见。

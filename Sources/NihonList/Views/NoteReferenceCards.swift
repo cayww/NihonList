@@ -42,7 +42,7 @@ private struct NoteReferenceCard<Content: View>: View {
     let content: Content
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var expanded = true
+    @State private var expanded = false
     @State private var contentHeight: CGFloat = 0
 
     init(
