@@ -522,12 +522,19 @@ struct HomeView: View {
     }
 
     private var headerTitle: some View {
-        Text(dayTitle)
-            .font(.title.weight(.bold))
-            .foregroundStyle(.primary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            .layoutPriority(1)
+        HStack(alignment: .center, spacing: 5) {
+            Text(dayTitle)
+                .font(.title.weight(.bold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .layoutPriority(1)
+            Circle()
+                .fill(Color.brandAccent)
+                .frame(width: 5, height: 5)
+                .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     private var countdownLabel: some View {
@@ -539,7 +546,7 @@ struct HomeView: View {
             .minimumScaleFactor(0.85)
     }
 
-    private var dayTitle: String { "当前计划" }
+    private var dayTitle: String { "NihonList" }
 
     /// 距离下一次 JLPT（每年 7 月、12 月第一个周日）还有多少天。
     private var jlptCountdownText: String {
