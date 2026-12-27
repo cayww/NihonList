@@ -51,7 +51,22 @@ private struct HomeLayoutSpec {
         case threeColumn
     }
 
+    /// 单列手机在较矮的可用高度下压缩纵向间距与卡片内边距，避免仅因 20–40pt 溢出就整页回退滚动。
+    enum Density {
+        case regular
+        case compact
+
+        var heroSpacing: CGFloat { self == .compact ? 8 : 10 }
+        var moduleRowVerticalPadding: CGFloat { self == .compact ? 4 : 6 }
+        var sectionTitleSpacing: CGFloat { self == .compact ? 4 : 6 }
+        var sectionCardVerticalPadding: CGFloat { self == .compact ? 10 : 12 }
+        var entrySpacing: CGFloat { self == .compact ? 3 : 4 }
+        var entryIconMinHeight: CGFloat { self == .compact ? 20 : 22 }
+        var entryMinHeight: CGFloat { self == .compact ? 60 : 64 }
+    }
+
     let mode: Mode
+    let density: Density
     let horizontalPadding: CGFloat
     let topPadding: CGFloat
     let bottomPadding: CGFloat
@@ -62,6 +77,7 @@ private struct HomeLayoutSpec {
 
     static func make(
         width: CGFloat,
+        height: CGFloat,
         sizeClass: UserInterfaceSizeClass?,
         dynamicTypeSize: DynamicTypeSize
     ) -> HomeLayoutSpec {
@@ -69,6 +85,7 @@ private struct HomeLayoutSpec {
         if canUseColumns && width >= 960 {
             return HomeLayoutSpec(
                 mode: .threeColumn,
+                density: .regular,
                 horizontalPadding: 28,
                 topPadding: 12,
                 bottomPadding: 12,
@@ -81,6 +98,7 @@ private struct HomeLayoutSpec {
         if canUseColumns && width >= 680 {
             return HomeLayoutSpec(
                 mode: .twoColumn,
+                density: .regular,
                 horizontalPadding: 24,
                 topPadding: 12,
                 bottomPadding: 12,
@@ -98,14 +116,18 @@ private struct HomeLayoutSpec {
         } else {
             gridColumnCount = 5
         }
+        // 扣除固定 Header 的最小高度后估算内容区；只影响单列间距，不改变字号或功能。
+        let contentHeight = max(0, height - 56)
+        let density: Density = contentHeight < 700 ? .compact : .regular
         return HomeLayoutSpec(
             mode: .compact,
+            density: density,
             horizontalPadding: 16,
             topPadding: 8,
             bottomPadding: 12,
             contentMaxWidth: .infinity,
             columnSpacing: 0,
-            sectionSpacing: 12,
+            sectionSpacing: density == .compact ? 10 : 12,
             gridColumnCount: gridColumnCount
         )
     }
@@ -125,7 +147,6 @@ struct HomeView: View {
 
     private enum HomeSheet: Identifiable {
         case settings
-        case planCenter(PlanSubject)
         case wordbook
         case grammarBook
         case wrongBook
@@ -149,14 +170,13 @@ struct HomeView: View {
             case .wordbook, .grammarBook, .wrongBook, .favoriteBook, .notes,
                  .search, .stats, .examRecords, .kana, .sentence:
                 return true
-            case .settings, .planCenter:
+            case .settings:
                 return false
             }
         }
 
         var id: String {
             switch self {
-            case .planCenter(let subject): return "planCenter-\(subject.rawValue)"
             case .settings: return "settings"
             case .wordbook: return "wordbook"
             case .grammarBook: return "grammarBook"
@@ -206,6 +226,7 @@ struct HomeView: View {
         GeometryReader { proxy in
             let spec = HomeLayoutSpec.make(
                 width: proxy.size.width,
+                height: proxy.size.height,
                 sizeClass: horizontalSizeClass,
                 dynamicTypeSize: dynamicTypeSize
             )
@@ -234,7 +255,8 @@ struct HomeView: View {
         let contentWidth = min(width, spec.contentMaxWidth)
         let innerWidth = max(0, contentWidth - spec.horizontalPadding * 2)
         let availableHeight = max(0, height - spec.topPadding - spec.bottomPadding)
-        let fillsHeight = requiredDashboardHeight <= 0 || requiredDashboardHeight <= availableHeight + 0.5
+        // 测量副本已包含上下内边距，因此直接与整个内容区高度比较。
+        let fillsHeight = requiredDashboardHeight <= 0 || requiredDashboardHeight <= height + 0.5
 
         return ZStack(alignment: .top) {
             if fillsHeight {
@@ -277,9 +299,6 @@ struct HomeView: View {
     @ViewBuilder
     private func dashboard(spec: HomeLayoutSpec, fillsHeight: Bool) -> some View {
         VStack(alignment: .leading, spacing: spec.sectionSpacing) {
-            if hasPlanLinks {
-                planSelector
-            }
             switch spec.mode {
             case .compact:
                 compactDashboard(spec: spec, fillsHeight: fillsHeight)
@@ -292,16 +311,22 @@ struct HomeView: View {
         .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .topLeading)
     }
 
-    private var hasPlanLinks: Bool {
-        planLinkText != nil || grammarPlanLinkText != nil
-    }
-
     private func compactDashboard(spec: HomeLayoutSpec, fillsHeight: Bool) -> some View {
         VStack(alignment: .leading, spacing: spec.sectionSpacing) {
-            heroCard(expands: fillsHeight)
+            heroCard(expands: fillsHeight, density: spec.density)
             weekCard
-            booksCard(usesList: false, fillsHeight: false, columnCount: spec.gridColumnCount)
-            toolsCard(usesList: false, fillsHeight: false, columnCount: spec.gridColumnCount)
+            booksCard(
+                usesList: false,
+                fillsHeight: false,
+                columnCount: spec.gridColumnCount,
+                density: spec.density
+            )
+            toolsCard(
+                usesList: false,
+                fillsHeight: false,
+                columnCount: spec.gridColumnCount,
+                density: spec.density
+            )
         }
         .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .topLeading)
     }
@@ -309,7 +334,7 @@ struct HomeView: View {
     private func twoColumnDashboard(spec: HomeLayoutSpec, fillsHeight: Bool) -> some View {
         HStack(alignment: .top, spacing: spec.columnSpacing) {
             VStack(spacing: spec.sectionSpacing) {
-                heroCard(expands: fillsHeight)
+                heroCard(expands: fillsHeight, density: .regular)
                 monthCard(expands: fillsHeight)
             }
             .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
@@ -326,7 +351,7 @@ struct HomeView: View {
     private func threeColumnDashboard(spec: HomeLayoutSpec, fillsHeight: Bool) -> some View {
         HStack(alignment: .top, spacing: spec.columnSpacing) {
             VStack(spacing: spec.sectionSpacing) {
-                heroCard(expands: fillsHeight)
+                heroCard(expands: fillsHeight, density: .regular)
                 monthCard(expands: fillsHeight)
             }
             .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
@@ -424,32 +449,6 @@ struct HomeView: View {
             .minimumScaleFactor(0.85)
     }
 
-    @ViewBuilder
-    private var planSelector: some View {
-        if hasPlanLinks {
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: 8) {
-                    planChips
-                }
-                .fixedSize(horizontal: true, vertical: false)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    planChips
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var planChips: some View {
-        if let link = planLinkText {
-            planChip(text: link, subject: .words)
-        }
-        if let link = grammarPlanLinkText {
-            planChip(text: link, subject: .grammar)
-        }
-    }
-
     private var dayTitle: String { "当前计划" }
 
     /// 距离下一次 JLPT（每年 7 月、12 月第一个周日）还有多少天。
@@ -472,50 +471,6 @@ struct HomeView: View {
         return "距 JLPT \(days) 天"
     }
 
-    private var planLinkText: String? {
-        guard let p = store.plan else { return nil }
-        return "\(store.vocabLibrary.title) \(store.activeTitle) · \(p.lists.count) 组"
-    }
-
-    private var grammarPlanLinkText: String? {
-        guard let p = store.grammarPlan else { return nil }
-        let title = store.grammarPlanTitle(for: p.config)
-        let shortTitle = title.hasPrefix("语法 ") ? String(title.dropFirst(3)) : title
-        return "\(store.grammarLibrary.title) \(shortTitle) · \(p.lists.count) 组"
-    }
-
-    /// 计划切换胶囊：视觉高度约 34pt，外层保留 44pt 触控区域；文字可随 Dynamic Type 换行。
-    private func planChip(text: String, subject: PlanSubject) -> some View {
-        Button {
-            sheetItem = .planCenter(subject)
-        } label: {
-            HStack(alignment: .center, spacing: 5) {
-                Text(text)
-                    .font(.footnote.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 9)
-            .background(
-                Capsule(style: .continuous)
-                    .fill(Color.card)
-            )
-            .overlay(
-                Capsule(style: .continuous)
-                    .stroke(Color.primary.opacity(0.08), lineWidth: 1)
-            )
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableButtonStyle(pressedScale: 0.97))
-        .accessibilityLabel("切换\(subject.title)学习计划")
-    }
-
     private var settingsButton: some View {
         Button {
             sheetItem = .settings
@@ -533,13 +488,13 @@ struct HomeView: View {
 
     // MARK: - 今日计划主卡
 
-    private func heroCard(expands: Bool = false) -> some View {
+    private func heroCard(expands: Bool = false, density: HomeLayoutSpec.Density = .regular) -> some View {
         let plan = store.todayPlanSummary()
         let fraction: Double = {
             guard plan.totalTasks > 0 else { return 0 }
             return min(max(Double(plan.completedTasks) / Double(plan.totalTasks), 0), 1)
         }()
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: density.heroSpacing) {
             heroHeader(plan)
             if plan.hasTasks {
                 GrowingProgressBar(
@@ -549,13 +504,13 @@ struct HomeView: View {
                 )
                 VStack(spacing: 0) {
                     if let word = plan.word {
-                        moduleRow(title: "单词", module: word, tab: .words)
+                        moduleRow(title: "单词", module: word, tab: .words, density: density)
                     }
                     if plan.word != nil && plan.grammar != nil {
                         Divider().padding(.leading, 46)
                     }
                     if let grammar = plan.grammar {
-                        moduleRow(title: "语法", module: grammar, tab: .grammar)
+                        moduleRow(title: "语法", module: grammar, tab: .grammar, density: density)
                     }
                 }
                 if let notice = plan.deferredNotice {
@@ -674,7 +629,12 @@ struct HomeView: View {
             .minimumScaleFactor(0.85)
     }
 
-    private func moduleRow(title: String, module: TodayPlanModule, tab: RootTab) -> some View {
+    private func moduleRow(
+        title: String,
+        module: TodayPlanModule,
+        tab: RootTab,
+        density: HomeLayoutSpec.Density = .regular
+    ) -> some View {
         Button {
             router.selection = tab
         } label: {
@@ -705,7 +665,7 @@ struct HomeView: View {
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(Color.secondary.opacity(0.5))
             }
-            .padding(.vertical, 6)
+            .padding(.vertical, density.moduleRowVerticalPadding)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1013,7 +973,12 @@ struct HomeView: View {
     }
 
     @ViewBuilder
-    private func booksCard(usesList: Bool, fillsHeight: Bool, columnCount: Int = 5) -> some View {
+    private func booksCard(
+        usesList: Bool,
+        fillsHeight: Bool,
+        columnCount: Int = 5,
+        density: HomeLayoutSpec.Density = .regular
+    ) -> some View {
         if usesList {
             wideSectionCard("学习本", fillsHeight: fillsHeight) {
                 VStack(spacing: 0) {
@@ -1069,21 +1034,21 @@ struct HomeView: View {
                 }
             }
         } else {
-            sectionCard("学习本") {
+            sectionCard("学习本", density: density) {
                 LazyVGrid(columns: gridColumns(columnCount), spacing: 6) {
-                    compactEntry(icon: "character.book.closed", title: "生词本", count: store.starredWords().count, unit: "个生词") {
+                    compactEntry(icon: "character.book.closed", title: "生词本", count: store.starredWords().count, unit: "个生词", density: density) {
                         sheetItem = .wordbook
                     }
-                    compactEntry(icon: "text.book.closed", title: "语法本", count: store.starredGrammarCount(), unit: "条语法") {
+                    compactEntry(icon: "text.book.closed", title: "语法本", count: store.starredGrammarCount(), unit: "条语法", density: density) {
                         sheetItem = .grammarBook
                     }
-                    compactEntry(icon: "bookmark", title: "错题本", count: store.wrongBookEntries(kind: .wrong).count, unit: "道错题") {
+                    compactEntry(icon: "bookmark", title: "错题本", count: store.wrongBookEntries(kind: .wrong).count, unit: "道错题", density: density) {
                         sheetItem = .wrongBook
                     }
-                    compactEntry(icon: "heart", title: "收藏本", count: store.favoriteCount(), unit: "道收藏") {
+                    compactEntry(icon: "heart", title: "收藏本", count: store.favoriteCount(), unit: "道收藏", density: density) {
                         sheetItem = .favoriteBook
                     }
-                    compactEntry(icon: "note.text", title: "笔记本", count: store.allNotes().count, unit: "篇笔记") {
+                    compactEntry(icon: "note.text", title: "笔记本", count: store.allNotes().count, unit: "篇笔记", density: density) {
                         sheetItem = .notes
                     }
                 }
@@ -1092,7 +1057,12 @@ struct HomeView: View {
     }
 
     @ViewBuilder
-    private func toolsCard(usesList: Bool, fillsHeight: Bool, columnCount: Int = 5) -> some View {
+    private func toolsCard(
+        usesList: Bool,
+        fillsHeight: Bool,
+        columnCount: Int = 5,
+        density: HomeLayoutSpec.Density = .regular
+    ) -> some View {
         if usesList {
             wideSectionCard("工具箱", fillsHeight: fillsHeight) {
                 VStack(spacing: 0) {
@@ -1148,21 +1118,21 @@ struct HomeView: View {
                 }
             }
         } else {
-            sectionCard("工具箱") {
+            sectionCard("工具箱", density: density) {
                 LazyVGrid(columns: gridColumns(columnCount), spacing: 6) {
-                    compactEntry(icon: "magnifyingglass", title: "全部搜索", count: nil, unit: nil) {
+                    compactEntry(icon: "magnifyingglass", title: "全部搜索", count: nil, unit: nil, density: density) {
                         sheetItem = .search
                     }
-                    compactEntry(icon: "chart.bar", title: "学习统计", count: nil, unit: nil) {
+                    compactEntry(icon: "chart.bar", title: "学习统计", count: nil, unit: nil, density: density) {
                         sheetItem = .stats
                     }
-                    compactEntry(icon: "checkmark.seal", title: "真题成绩", count: nil, unit: nil) {
+                    compactEntry(icon: "checkmark.seal", title: "真题成绩", count: nil, unit: nil, density: density) {
                         sheetItem = .examRecords
                     }
-                    compactEntry(icon: "a.square", title: "五十音表", count: nil, unit: nil) {
+                    compactEntry(icon: "a.square", title: "五十音表", count: nil, unit: nil, density: density) {
                         sheetItem = .kana
                     }
-                    compactEntry(icon: "list.bullet.indent", title: "句法解析", count: nil, unit: nil) {
+                    compactEntry(icon: "list.bullet.indent", title: "句法解析", count: nil, unit: nil, density: density) {
                         sheetItem = .sentence
                     }
                 }
@@ -1170,12 +1140,16 @@ struct HomeView: View {
         }
     }
 
-    private func sectionCard<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    private func sectionCard<Content: View>(
+        _ title: String,
+        density: HomeLayoutSpec.Density = .regular,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: density.sectionTitleSpacing) {
             sectionTitle(title)
             content()
                 .padding(.horizontal, 8)
-                .padding(.vertical, 12)
+                .padding(.vertical, density.sectionCardVerticalPadding)
                 .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.card))
         }
     }
@@ -1263,14 +1237,15 @@ struct HomeView: View {
         title: String,
         count: Int?,
         unit: String?,
+        density: HomeLayoutSpec.Density = .regular,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            VStack(spacing: 4) {
+            VStack(spacing: density.entrySpacing) {
                 Image(systemName: icon)
                     .font(.body)
                     .foregroundStyle(.primary)
-                    .frame(minHeight: 22)
+                    .frame(minHeight: density.entryIconMinHeight)
                 Text(title)
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(.primary)
@@ -1287,7 +1262,7 @@ struct HomeView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 64)
+            .frame(maxWidth: .infinity, minHeight: density.entryMinHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableButtonStyle())
@@ -1301,8 +1276,6 @@ struct HomeView: View {
         switch item {
         case .settings:
             SettingsView()
-        case .planCenter(let subject):
-            PlanCenterView(subject: subject)
         case .wordbook:
             WordbookView()
         case .grammarBook:
