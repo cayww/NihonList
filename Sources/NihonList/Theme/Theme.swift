@@ -282,6 +282,19 @@ extension View {
         }
     }
 
+    /// iOS 26+ 的圆角矩形液态玻璃；旧系统退回超薄材质。
+    @ViewBuilder
+    func liquidGlassRounded(cornerRadius: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular, in: shape)
+        } else {
+            self
+                .background(.ultraThinMaterial, in: shape)
+                .overlay(shape.stroke(Color.primary.opacity(0.08), lineWidth: 0.5))
+        }
+    }
+
     /// 成对 / 成组的控件共用一个玻璃胶囊；iOS 26+ 用系统液态玻璃。
     @ViewBuilder
     func liquidGlassCapsule() -> some View {

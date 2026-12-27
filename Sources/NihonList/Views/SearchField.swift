@@ -6,8 +6,18 @@ struct SearchField: View {
     @Binding var text: String
     var fontSize: CGFloat = 16
     var verticalPadding: CGFloat = 7
+    var usesLiquidGlass = false
 
+    @ViewBuilder
     var body: some View {
+        if usesLiquidGlass {
+            fieldContent.liquidGlassRounded(cornerRadius: 12)
+        } else {
+            fieldContent.background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.card))
+        }
+    }
+
+    private var fieldContent: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 15))
@@ -29,7 +39,6 @@ struct SearchField: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, verticalPadding)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.card))
     }
 }
 

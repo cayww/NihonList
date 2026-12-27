@@ -67,12 +67,17 @@ struct StudySearchView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 header(results)
-                List {
-                    listContent(results)
+                if tokens.isEmpty {
+                    emptyHintCard
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                } else {
+                    List {
+                        listContent(results)
+                    }
+                    .listStyle(.insetGrouped)
+                    .listSectionSpacing(8)
+                    .scrollDismissesKeyboard(.interactively)
                 }
-                .listStyle(.insetGrouped)
-                .listSectionSpacing(8)
-                .scrollDismissesKeyboard(.interactively)
             }
             .frame(maxWidth: PadContentWidth.regular)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -143,9 +148,7 @@ struct StudySearchView: View {
 
     @ViewBuilder
     private func listContent(_ results: StudySearchResults) -> some View {
-        if tokens.isEmpty {
-            emptyHintSection
-        } else if !hasVisibleResults(results) {
+        if !hasVisibleResults(results) {
             noResultSection
         } else {
             if (filter == .all || filter == .words), !results.words.isEmpty {
@@ -181,7 +184,7 @@ struct StudySearchView: View {
     private func header(_ results: StudySearchResults) -> some View {
         let statusText = headerText(results)
         return VStack(spacing: 8) {
-            SearchField(placeholder: "搜索单词、语法、生词本、笔记、真题…", text: $query)
+            SearchField(placeholder: "搜索单词、语法、生词本、笔记、真题…", text: $query, usesLiquidGlass: true)
             filterChips
             if !statusText.isEmpty {
                 HStack {
@@ -245,24 +248,26 @@ struct StudySearchView: View {
 
     // MARK: - Empty states
 
-    private var emptyHintSection: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("可搜索内容")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.primary)
-                hintLine("book", .blue, "单词：单词、假名、释义、音调、例句（生词本优先）")
-                hintLine("character.book.closed", .orange, "语法：句型、读音、释义、接续、说明、注意、例句（语法本优先）")
-                hintLine("bookmark.fill", .red, "错题与收藏：题干、原文、选项、译文、答案、解析")
-                hintLine("note.text", .purple, "笔记：正文、标题、标签、手写内容、关联上下文")
-                if searchStore.examIndex != nil {
-                    hintLine("doc.text", .blue, "真题：已缓存试卷的题干、选项、答案、解析、分类")
-                } else {
-                    hintLine("doc.text", .blue, "真题：正在索引本机已缓存试卷…")
-                }
+    private var emptyHintCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("可搜索内容")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(.primary)
+            hintLine("book", .blue, "单词：单词、假名、释义、音调、例句（生词本优先）")
+            hintLine("character.book.closed", .orange, "语法：句型、读音、释义、接续、说明、注意、例句（语法本优先）")
+            hintLine("bookmark.fill", .red, "错题与收藏：题干、原文、选项、译文、答案、解析")
+            hintLine("note.text", .purple, "笔记：正文、标题、标签、手写内容、关联上下文")
+            if searchStore.examIndex != nil {
+                hintLine("doc.text", .blue, "真题：已缓存试卷的题干、选项、答案、解析、分类")
+            } else {
+                hintLine("doc.text", .blue, "真题：正在索引本机已缓存试卷…")
             }
-            .padding(.vertical, 8)
         }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(Color.card))
+        .padding(.horizontal, 20)
     }
 
     private func hintLine(_ icon: String, _ color: Color, _ text: String) -> some View {
