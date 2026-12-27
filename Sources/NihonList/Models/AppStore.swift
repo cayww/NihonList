@@ -598,6 +598,7 @@ final class AppStore: ObservableObject {
         }
         let now = Date()
         var updated = existing ?? UserNote(content: content, createdAt: now, updatedAt: now)
+        updated.seedSyncFieldEditedAtIfNeeded()
         updated.content = content
         updated.updatedAt = now
         updated.inkData = ink
@@ -605,13 +606,24 @@ final class AppStore: ObservableObject {
         updated.paperDensity = targetPaperDensity == .standard ? nil : targetPaperDensity
         updated.handwritingPageCount = targetPageCount
         updated.handwritingPageHeight = targetPageHeight
+        var changedFields: [NoteSyncField] = [.updatedAt]
+        if existing?.content != content { changedFields.append(.content) }
+        if existing?.paperStyle != updated.paperStyle { changedFields.append(.paperStyle) }
+        if existing?.paperDensity != updated.paperDensity { changedFields.append(.paperDensity) }
+        if existing?.inkData != updated.inkData
+            || existing?.handwritingPageCount != targetPageCount
+            || existing?.handwritingPageHeight != targetPageHeight {
+            changedFields.append(.ink)
+        }
         if existingInk != ink {
             if ink == nil {
                 updated.clearHandwritingOCR()
             } else {
                 updated.captureHandwritingOCRBaselineForEdit()
             }
+            changedFields.append(contentsOf: [.ocrResult, .ocrBaseline])
         }
+        updated.markSyncFieldsEdited(changedFields, at: now)
         map[key] = updated
         state.notes = map.isEmpty ? nil : map
         scheduleSave()
@@ -672,6 +684,7 @@ final class AppStore: ObservableObject {
         }
         let now = Date()
         var updated = existing ?? UserNote(content: content, createdAt: now, updatedAt: now)
+        updated.seedSyncFieldEditedAtIfNeeded()
         updated.title = cleanTitle.isEmpty ? nil : cleanTitle
         updated.content = content
         updated.updatedAt = now
@@ -682,13 +695,27 @@ final class AppStore: ObservableObject {
         updated.paperDensity = paperDensity == .standard ? nil : paperDensity
         updated.handwritingPageCount = targetPageCount
         updated.handwritingPageHeight = targetPageHeight
+        var changedFields: [NoteSyncField] = [.updatedAt]
+        if existing?.title != updated.title { changedFields.append(.title) }
+        if existing?.content != content { changedFields.append(.content) }
+        if existing?.tags != updated.tags { changedFields.append(.tags) }
+        if existing?.isPinned != updated.isPinned { changedFields.append(.isPinned) }
+        if existing?.paperStyle != updated.paperStyle { changedFields.append(.paperStyle) }
+        if existing?.paperDensity != updated.paperDensity { changedFields.append(.paperDensity) }
+        if existing?.inkData != updated.inkData
+            || existing?.handwritingPageCount != targetPageCount
+            || existing?.handwritingPageHeight != targetPageHeight {
+            changedFields.append(.ink)
+        }
         if existingInk != ink {
             if ink == nil {
                 updated.clearHandwritingOCR()
             } else {
                 updated.captureHandwritingOCRBaselineForEdit()
             }
+            changedFields.append(contentsOf: [.ocrResult, .ocrBaseline])
         }
+        updated.markSyncFieldsEdited(changedFields, at: now)
         map[key] = updated
         state.notes = map.isEmpty ? nil : map
         scheduleSave()
@@ -739,6 +766,7 @@ final class AppStore: ObservableObject {
            !hasBaseline {
             return
         }
+        note.seedSyncFieldEditedAtIfNeeded()
         note.handwritingOCRText = result.text
         note.handwritingOCRIndexText = result.indexText
         note.handwritingOCRLines = result.lines
@@ -750,6 +778,7 @@ final class AppStore: ObservableObject {
         note.handwritingOCRBaselineLines = nil
         note.handwritingOCRBaselineStrokeIDs = nil
         note.handwritingOCRBaselineVersion = nil
+        note.markSyncFieldsEdited([.ocrResult, .ocrBaseline], at: result.recognizedAt)
         map[key] = note
         state.notes = map
         scheduleSave()
@@ -767,6 +796,8 @@ final class AppStore: ObservableObject {
               note.hasInk else {
             return
         }
+        note.seedSyncFieldEditedAtIfNeeded()
+        let now = Date()
         let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let lines {
             let cleanedLines = lines.compactMap { raw -> NoteHandwritingLine? in
@@ -783,11 +814,12 @@ final class AppStore: ObservableObject {
         }
         // 旧候选文本可能仍包含被用户纠正掉的错误写法，保留它会绕过手动校正继续命中。
         note.handwritingOCRIndexText = nil
-        note.handwritingOCRUpdatedAt = Date()
+        note.handwritingOCRUpdatedAt = now
         note.handwritingOCRBaselineText = nil
         note.handwritingOCRBaselineLines = nil
         note.handwritingOCRBaselineStrokeIDs = nil
         note.handwritingOCRBaselineVersion = nil
+        note.markSyncFieldsEdited([.ocrResult, .ocrBaseline], at: now)
         map[key] = note
         state.notes = map
         scheduleSave()
@@ -801,7 +833,10 @@ final class AppStore: ObservableObject {
               note.hasInk else {
             return
         }
+        note.seedSyncFieldEditedAtIfNeeded()
+        let resetAt = Date()
         note.clearHandwritingOCR()
+        note.markSyncFieldsEdited([.ocrResult, .ocrBaseline], at: resetAt)
         map[key] = note
         state.notes = map
         scheduleSave()

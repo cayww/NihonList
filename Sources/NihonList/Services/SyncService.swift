@@ -262,6 +262,7 @@ final class SyncService: ObservableObject {
 
     func handleBackground() {
         periodicTask?.cancel(); periodicTask = nil
+        manualFollowUpTask?.cancel(); manualFollowUpTask = nil
         guard enabled, connected else { return }
         debounceTask?.cancel(); debounceTask = nil
         Task { await self.performSync() }
@@ -387,6 +388,24 @@ final class SyncService: ObservableObject {
                 return
             }
 
+            // 合并计算完成后、写回同步文件前再次确认本地快照没有变化。
+            // 如果用户刚好在这段时间编辑，丢弃旧快照并立即基于最新状态重算，避免把过期标题发布出去。
+            let checkForLocalChanges = {
+                (
+                    state: provideState() != local,
+                    settings: provideSettings() != localSettings,
+                    examAnswers: ExamProgressStore.shared.answers != localExamAnswers,
+                    examSessions: ExamSessionStore.shared.sessions != localExamSessions
+                )
+            }
+            let changesBeforeWrite = checkForLocalChanges()
+            if changesBeforeWrite.state || changesBeforeWrite.settings
+                || changesBeforeWrite.examAnswers || changesBeforeWrite.examSessions {
+                pendingSync = true
+                finishSyncAttempt()
+                return
+            }
+
             if !computation.writes.isEmpty {
                 let writes = computation.writes
                 try await Task.detached(priority: .utility) {
@@ -411,13 +430,12 @@ final class SyncService: ObservableObject {
                 return
             }
 
-            // 后台合并期间用户可能继续编辑：有更新时保留本机更改，立即补跑一轮同步再合并。
-            let currentState = provideState()
-            let stateChangedDuringSync = currentState != local
-            let currentSettings = provideSettings()
-            let settingsChangedDuringSync = currentSettings != localSettings
-            let examAnswersChangedDuringSync = ExamProgressStore.shared.answers != localExamAnswers
-            let examSessionsChangedDuringSync = ExamSessionStore.shared.sessions != localExamSessions
+            // 写入/等待上传期间用户可能继续编辑：有更新时保留本机更改，立即补跑一轮同步再合并。
+            let changesAfterUpload = checkForLocalChanges()
+            let stateChangedDuringSync = changesAfterUpload.state
+            let settingsChangedDuringSync = changesAfterUpload.settings
+            let examAnswersChangedDuringSync = changesAfterUpload.examAnswers
+            let examSessionsChangedDuringSync = changesAfterUpload.examSessions
             if stateChangedDuringSync || settingsChangedDuringSync || examAnswersChangedDuringSync || examSessionsChangedDuringSync {
                 pendingSync = true
             }
@@ -652,18 +670,36 @@ final class SyncService: ObservableObject {
             records: wrongBookRecords,
             clock: clock
         )
-        // 笔记域按字段独立做 LWW：标题、正文、墨迹、OCR 各用各的版本与编辑时间，
-        // 任意一个字段更新不会把其它字段的旧值重新顶成新版本。
+        // 笔记域按字段独立做合并：标题、正文、墨迹、OCR 结果与基线都是独立原子字段，
+        // 并以字段的真实编辑时间优先裁决，避免离线旧标题覆盖远端较新的标题。
         let localNoteFields = NoteSyncCodec.items(for: state.notes ?? [:])
-        let noteFields = try SyncMergeEngine.mergeCollection(
+        var noteFields = try SyncMergeEngine.mergeCollection(
             domain: .noteFields,
             localItems: localNoteFields.items,
             known: knownMeta.known(for: .noteFields),
             records: noteFieldRecords,
             clock: clock,
-            editedAt: { key, _ in localNoteFields.editedAt[key] }
+            editedAt: { key, _ in localNoteFields.editedAt[key] },
+            preferEditedAt: true
         )
-        let mergedNotes = NoteSyncCodec.notes(from: noteFields.items)
+        let noteReconciliation = NoteSyncCodec.notesAndReconciliation(from: noteFields.items)
+        var mergedNotes = noteReconciliation.notes
+        if noteReconciliation.reconciled {
+            // 远端 OCR 结果与当前获胜墨迹不匹配时，按清除后的笔记重新发布一次，
+            // 避免把无效的「新墨迹 + 旧 OCR」组合继续写回自己的领域文件。
+            let reconciledLocalFields = NoteSyncCodec.items(for: mergedNotes)
+            noteFields = try SyncMergeEngine.mergeCollection(
+                domain: .noteFields,
+                localItems: reconciledLocalFields.items,
+                known: noteFields.known,
+                records: noteFieldRecords,
+                clock: clock,
+                editedAt: { key, _ in reconciledLocalFields.editedAt[key] },
+                preferEditedAt: true
+            )
+            mergedNotes = NoteSyncCodec.notes(from: noteFields.items)
+        }
+        NoteSyncCodec.attachFieldEditedAt(from: noteFields.known, to: &mergedNotes)
         let sentences = try SyncMergeEngine.mergeCollection(domain: .sentenceAnalyses, localItems: state.sentenceAnalyses ?? [:], known: knownMeta.known(for: .sentenceAnalyses), records: sentenceRecords, clock: clock)
         let examRecords = try SyncMergeEngine.mergeCollection(
             domain: .examRecords,

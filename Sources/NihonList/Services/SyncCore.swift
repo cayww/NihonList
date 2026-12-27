@@ -264,41 +264,20 @@ enum SyncSettingsCodec {
 
 // MARK: - Note field codec
 
-/// 笔记同步字段：每条笔记拆成独立字段条目，避免墨迹 / 正文 / OCR 更新携带旧标题覆盖远端新标题。
+/// 笔记同步字段：标题、正文等独立合并；墨迹、OCR 结果与稳定基线各自打包成原子字段，
+/// 避免墨迹与识别结果交叉组合，也避免任何字段更新携带旧标题覆盖远端新标题。
 enum NoteSyncField: String, CaseIterable {
     case content
     case createdAt
     case updatedAt
-    case inkData
+    case ink
     case title
     case tags
     case isPinned
     case paperStyle
     case paperDensity
-    case handwritingPageCount
-    case handwritingPageHeight
-    case handwritingOCRText
-    case handwritingOCRIndexText
-    case handwritingOCRLines
-    case handwritingOCRInkHash
-    case handwritingOCRStrokeIDs
-    case handwritingOCRVersion
-    case handwritingOCRUpdatedAt
-    case handwritingOCRBaselineText
-    case handwritingOCRBaselineLines
-    case handwritingOCRBaselineStrokeIDs
-    case handwritingOCRBaselineVersion
-
-    var isOCRResultField: Bool {
-        switch self {
-        case .handwritingOCRText, .handwritingOCRIndexText, .handwritingOCRLines,
-             .handwritingOCRInkHash, .handwritingOCRStrokeIDs, .handwritingOCRVersion,
-             .handwritingOCRUpdatedAt:
-            return true
-        default:
-            return false
-        }
-    }
+    case ocrResult
+    case ocrBaseline
 }
 
 enum NoteSyncCodec {
@@ -316,7 +295,7 @@ enum NoteSyncCodec {
         return (String(key[..<range.lowerBound]), field)
     }
 
-    /// 将本地笔记拆成「笔记键 + 字段」条目，并给出各字段对应的编辑时间。
+    /// 将本地笔记拆成「笔记键 + 字段」条目，并给出各字段对应的实际编辑时间。
     static func items(for notes: [String: UserNote]) -> (items: [String: JSONValue], editedAt: [String: Date]) {
         var items: [String: JSONValue] = [:]
         var editedAt: [String: Date] = [:]
@@ -331,25 +310,48 @@ enum NoteSyncCodec {
         return (items, editedAt)
     }
 
-    /// 把合并后的字段条目重新组装成笔记；缺失正文字段的残缺分组直接忽略。
     static func notes(from items: [String: JSONValue]) -> [String: UserNote] {
+        notesAndReconciliation(from: items).notes
+    }
+
+    /// 组装笔记并校验墨迹与 OCR 结果的一致性；reconciled 表示有 OCR 被判定为过期并清除。
+    static func notesAndReconciliation(from items: [String: JSONValue]) -> (
+        notes: [String: UserNote],
+        reconciled: Bool
+    ) {
         var grouped: [String: [NoteSyncField: JSONValue]] = [:]
         for (key, value) in items {
             guard let parsed = splitKey(key) else { continue }
             grouped[parsed.noteKey, default: [:]][parsed.field] = value
         }
         var result: [String: UserNote] = [:]
+        var reconciled = false
         for (noteKey, fields) in grouped {
-            if let note = decode(fields) {
-                result[noteKey] = note
-            }
+            guard let decoded = decode(fields) else { continue }
+            result[noteKey] = decoded.note
+            if decoded.reconciled { reconciled = true }
         }
-        return result
+        return (result, reconciled)
+    }
+
+    /// 把本机已知的字段编辑时间带回状态里的笔记，保证后续只改一个字段时其它字段仍保留原时间。
+    static func attachFieldEditedAt(from known: [String: KnownEntry], to notes: inout [String: UserNote]) {
+        for (key, entry) in known {
+            guard let parsed = splitKey(key), let editedAt = entry.editedAt,
+                  var note = notes[parsed.noteKey] else { continue }
+            var map = note.syncFieldEditedAt ?? [:]
+            map[parsed.field.rawValue] = editedAt
+            note.syncFieldEditedAt = map
+            notes[parsed.noteKey] = note
+        }
     }
 
     private static func timestamp(for field: NoteSyncField, in note: UserNote) -> Date {
+        if let explicit = note.syncFieldEditedAt?[field.rawValue] {
+            return explicit
+        }
         if field == .createdAt { return note.createdAt }
-        if field.isOCRResultField {
+        if field == .ocrResult || field == .ocrBaseline {
             return note.handwritingOCRUpdatedAt ?? note.updatedAt
         }
         return note.updatedAt
@@ -360,35 +362,71 @@ enum NoteSyncCodec {
             .content: .string(note.content),
             .createdAt: dateValue(note.createdAt),
             .updatedAt: dateValue(note.updatedAt),
-            .inkData: note.inkData.flatMap { $0.isEmpty ? nil : $0 }.map { .string($0.base64EncodedString()) } ?? .null,
+            .ink: encodeInk(note),
             .title: note.title.map(JSONValue.string) ?? .null,
             .tags: note.tags.map { .array($0.map(JSONValue.string)) } ?? .null,
             .isPinned: note.isPinned.map(JSONValue.bool) ?? .null,
             .paperStyle: note.paperStyle.map { .string($0.rawValue) } ?? .null,
             .paperDensity: note.paperDensity.map { .string($0.rawValue) } ?? .null,
-            .handwritingPageCount: note.handwritingPageCount.map { .int($0) } ?? .null,
-            .handwritingPageHeight: note.handwritingPageHeight.map { .double($0) } ?? .null,
-            .handwritingOCRText: note.handwritingOCRText.map(JSONValue.string) ?? .null,
-            .handwritingOCRIndexText: note.handwritingOCRIndexText.map(JSONValue.string) ?? .null,
-            .handwritingOCRLines: encodedJSON(note.handwritingOCRLines),
-            .handwritingOCRInkHash: note.handwritingOCRInkHash.map(JSONValue.string) ?? .null,
-            .handwritingOCRStrokeIDs: note.handwritingOCRStrokeIDs.map { .array($0.map(JSONValue.string)) } ?? .null,
-            .handwritingOCRVersion: note.handwritingOCRVersion.map { .int($0) } ?? .null,
-            .handwritingOCRUpdatedAt: dateValue(note.handwritingOCRUpdatedAt),
-            .handwritingOCRBaselineText: note.handwritingOCRBaselineText.map(JSONValue.string) ?? .null,
-            .handwritingOCRBaselineLines: encodedJSON(note.handwritingOCRBaselineLines),
-            .handwritingOCRBaselineStrokeIDs: note.handwritingOCRBaselineStrokeIDs.map { .array($0.map(JSONValue.string)) } ?? .null,
-            .handwritingOCRBaselineVersion: note.handwritingOCRBaselineVersion.map { .int($0) } ?? .null,
+            .ocrResult: encodeOCRResult(note),
+            .ocrBaseline: encodeOCRBaseline(note),
         ]
     }
 
-    private static func decode(_ fields: [NoteSyncField: JSONValue]) -> UserNote? {
+    private static func encodeInk(_ note: UserNote) -> JSONValue {
+        .object([
+            "data": note.inkData.flatMap { $0.isEmpty ? nil : $0 }.map { .string($0.base64EncodedString()) } ?? .null,
+            "pageCount": note.handwritingPageCount.map { .int($0) } ?? .null,
+            "pageHeight": note.handwritingPageHeight.map { .double($0) } ?? .null,
+        ])
+    }
+
+    private static func encodeOCRResult(_ note: UserNote) -> JSONValue {
+        let hasResult = note.handwritingOCRText != nil
+            || note.handwritingOCRIndexText != nil
+            || note.handwritingOCRLines != nil
+            || note.handwritingOCRInkHash != nil
+            || note.handwritingOCRStrokeIDs != nil
+            || note.handwritingOCRVersion != nil
+            || note.handwritingOCRUpdatedAt != nil
+        guard hasResult else { return .null }
+        return .object([
+            "text": note.handwritingOCRText.map(JSONValue.string) ?? .null,
+            "indexText": note.handwritingOCRIndexText.map(JSONValue.string) ?? .null,
+            "lines": encodedJSON(note.handwritingOCRLines),
+            "inkHash": note.handwritingOCRInkHash.map(JSONValue.string) ?? .null,
+            "strokeIDs": note.handwritingOCRStrokeIDs.map { .array($0.map(JSONValue.string)) } ?? .null,
+            "version": note.handwritingOCRVersion.map { .int($0) } ?? .null,
+            "updatedAt": dateValue(note.handwritingOCRUpdatedAt),
+        ])
+    }
+
+    private static func encodeOCRBaseline(_ note: UserNote) -> JSONValue {
+        let hasBaseline = note.handwritingOCRBaselineText != nil
+            || note.handwritingOCRBaselineLines != nil
+            || note.handwritingOCRBaselineStrokeIDs != nil
+            || note.handwritingOCRBaselineVersion != nil
+        guard hasBaseline else { return .null }
+        return .object([
+            "text": note.handwritingOCRBaselineText.map(JSONValue.string) ?? .null,
+            "lines": encodedJSON(note.handwritingOCRBaselineLines),
+            "strokeIDs": note.handwritingOCRBaselineStrokeIDs.map { .array($0.map(JSONValue.string)) } ?? .null,
+            "version": note.handwritingOCRBaselineVersion.map { .int($0) } ?? .null,
+        ])
+    }
+
+    private static func decode(_ fields: [NoteSyncField: JSONValue]) -> (note: UserNote, reconciled: Bool)? {
         guard fields[.content] != nil else { return nil }
         let content = string(fields[.content]) ?? ""
         let updatedAt = date(fields[.updatedAt]) ?? Date(timeIntervalSince1970: 0)
         let createdAt = date(fields[.createdAt]) ?? updatedAt
         var note = UserNote(content: content, createdAt: createdAt, updatedAt: updatedAt)
-        note.inkData = inkData(fields[.inkData])
+
+        let ink = object(fields[.ink])
+        note.inkData = inkData(ink?["data"])
+        note.handwritingPageCount = integer(ink?["pageCount"])
+        note.handwritingPageHeight = double(ink?["pageHeight"])
+
         note.title = string(fields[.title])
         note.tags = stringArray(fields[.tags])
         if let pinned = boolean(fields[.isPinned]) {
@@ -396,20 +434,40 @@ enum NoteSyncCodec {
         }
         note.paperStyle = string(fields[.paperStyle]).flatMap(NotePaperStyle.init(rawValue:))
         note.paperDensity = string(fields[.paperDensity]).flatMap(NotePaperDensity.init(rawValue:))
-        note.handwritingPageCount = integer(fields[.handwritingPageCount])
-        note.handwritingPageHeight = double(fields[.handwritingPageHeight])
-        note.handwritingOCRText = string(fields[.handwritingOCRText])
-        note.handwritingOCRIndexText = string(fields[.handwritingOCRIndexText])
-        note.handwritingOCRLines = decodedJSON(fields[.handwritingOCRLines], as: [NoteHandwritingLine].self)
-        note.handwritingOCRInkHash = string(fields[.handwritingOCRInkHash])
-        note.handwritingOCRStrokeIDs = stringArray(fields[.handwritingOCRStrokeIDs])
-        note.handwritingOCRVersion = integer(fields[.handwritingOCRVersion])
-        note.handwritingOCRUpdatedAt = date(fields[.handwritingOCRUpdatedAt])
-        note.handwritingOCRBaselineText = string(fields[.handwritingOCRBaselineText])
-        note.handwritingOCRBaselineLines = decodedJSON(fields[.handwritingOCRBaselineLines], as: [NoteHandwritingLine].self)
-        note.handwritingOCRBaselineStrokeIDs = stringArray(fields[.handwritingOCRBaselineStrokeIDs])
-        note.handwritingOCRBaselineVersion = integer(fields[.handwritingOCRBaselineVersion])
-        return note
+
+        if let ocr = object(fields[.ocrResult]) {
+            note.handwritingOCRText = string(ocr["text"])
+            note.handwritingOCRIndexText = string(ocr["indexText"])
+            note.handwritingOCRLines = decodedJSON(ocr["lines"], as: [NoteHandwritingLine].self)
+            note.handwritingOCRInkHash = string(ocr["inkHash"])
+            note.handwritingOCRStrokeIDs = stringArray(ocr["strokeIDs"])
+            note.handwritingOCRVersion = integer(ocr["version"])
+            note.handwritingOCRUpdatedAt = date(ocr["updatedAt"])
+        }
+        if let baseline = object(fields[.ocrBaseline]) {
+            note.handwritingOCRBaselineText = string(baseline["text"])
+            note.handwritingOCRBaselineLines = decodedJSON(baseline["lines"], as: [NoteHandwritingLine].self)
+            note.handwritingOCRBaselineStrokeIDs = stringArray(baseline["strokeIDs"])
+            note.handwritingOCRBaselineVersion = integer(baseline["version"])
+        }
+
+        let hasOCRResult = note.handwritingOCRText != nil
+            || note.handwritingOCRIndexText != nil
+            || note.handwritingOCRLines != nil
+            || note.handwritingOCRInkHash != nil
+            || note.handwritingOCRStrokeIDs != nil
+            || note.handwritingOCRVersion != nil
+            || note.handwritingOCRUpdatedAt != nil
+        var reconciled = false
+        if hasOCRResult {
+            let actualHash = HandwritingOCRService.inkHash(for: note.inkData ?? Data())
+            if !note.hasInk || note.handwritingOCRInkHash != actualHash {
+                note.clearHandwritingOCR()
+                note.markSyncFieldsEdited([.ocrResult, .ocrBaseline], at: Date())
+                reconciled = true
+            }
+        }
+        return (note, reconciled)
     }
 
     private static func dateValue(_ date: Date?) -> JSONValue {
@@ -429,6 +487,11 @@ enum NoteSyncCodec {
         guard let value, value != .null,
               let data = try? JSONEncoder().encode(value) else { return nil }
         return try? JSONDecoder().decode(type, from: data)
+    }
+
+    private static func object(_ value: JSONValue?) -> [String: JSONValue]? {
+        guard case .object(let fields)? = value else { return nil }
+        return fields
     }
 
     private static func string(_ value: JSONValue?) -> String? {
@@ -488,8 +551,8 @@ enum SyncDomain: String, CaseIterable {
     case studyLog = "study-log"
     case aiExplanations = "ai-explanations"
     case wrongBook = "wrong-book"
-    // 笔记按字段独立合并，使用新领域文件避免读取上一版整条笔记格式。
-    case noteFields = "note-fields"
+    // 笔记按字段独立合并；升级原子墨迹/OCR 分组后使用新领域文件，避免读取上一版字段结构。
+    case noteFields = "note-fields-v2"
     case sentenceAnalyses = "sentence-analyses"
     case examRecords = "exam-records"
     case studySessions = "study-sessions"
@@ -910,13 +973,19 @@ enum SyncMergeEngine {
     /// 同版本冲突裁决：先比较逻辑计数器；计数器相同则比较实际编辑时间；仍相同才用设备 ID 兜底。
     static func isNewer<Value: Codable & Equatable>(
         _ candidate: SyncedEntry<Value>,
-        than current: SyncedEntry<Value>
+        than current: SyncedEntry<Value>,
+        preferEditedAt: Bool = false
     ) -> Bool {
+        let candidateTime = candidate.editedAt ?? candidate.deletedAt
+        let currentTime = current.editedAt ?? current.deletedAt
+        // 笔记字段优先按实际编辑时间裁决：离线旧编辑即使晚同步拿到更高计数器，
+        // 也不能覆盖另一台设备已经发布的较新编辑。
+        if preferEditedAt, let candidateTime, let currentTime, candidateTime != currentTime {
+            return candidateTime > currentTime
+        }
         if candidate.revision.counter != current.revision.counter {
             return candidate.revision.counter > current.revision.counter
         }
-        let candidateTime = candidate.editedAt ?? candidate.deletedAt
-        let currentTime = current.editedAt ?? current.deletedAt
         if let candidateTime, let currentTime, candidateTime != currentTime {
             return candidateTime > currentTime
         }
@@ -931,7 +1000,8 @@ enum SyncMergeEngine {
         known: [String: KnownEntry],
         records: [SyncRecord<SyncedMap<Value>>],
         clock: SyncRevisionClock,
-        editedAt: ((String, Value) -> Date?)? = nil
+        editedAt: ((String, Value) -> Date?)? = nil,
+        preferEditedAt: Bool = false
     ) throws -> CollectionMergeResult<Value> {
         for record in records {
             clock.observe(record.revision)
@@ -984,7 +1054,8 @@ enum SyncMergeEngine {
             guard let payload = record.payload else { continue }
             for (key, entry) in payload.entries {
                 if entry.value == nil, let deletedAt = entry.deletedAt, deletedAt < tombstoneCutoff { continue }
-                if let current = winners[key], !isNewer(entry, than: current) { continue }
+                if let current = winners[key],
+                   !isNewer(entry, than: current, preferEditedAt: preferEditedAt) { continue }
                 winners[key] = entry
             }
         }

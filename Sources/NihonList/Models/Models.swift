@@ -586,8 +586,36 @@ struct UserNote: Codable, Hashable {
     var handwritingOCRBaselineLines: [NoteHandwritingLine]? = nil
     var handwritingOCRBaselineStrokeIDs: [String]? = nil
     var handwritingOCRBaselineVersion: Int? = nil
+    /// 本地记录的字段级最后编辑时间（键为 NoteSyncField.rawValue）；仅用于同步冲突裁决，不发布到同步文件。
+    var syncFieldEditedAt: [String: Date]? = nil
 
     var hasInk: Bool { !(inkData ?? Data()).isEmpty }
+
+    /// 编辑前为尚无逐字段记录的旧笔记补齐基线，避免未改字段借用新的 updatedAt 冒充刚编辑过。
+    mutating func seedSyncFieldEditedAtIfNeeded() {
+        guard syncFieldEditedAt == nil else { return }
+        var map: [String: Date] = [:]
+        for field in NoteSyncField.allCases {
+            switch field {
+            case .createdAt:
+                map[field.rawValue] = createdAt
+            case .ocrResult, .ocrBaseline:
+                map[field.rawValue] = handwritingOCRUpdatedAt ?? updatedAt
+            default:
+                map[field.rawValue] = updatedAt
+            }
+        }
+        syncFieldEditedAt = map
+    }
+
+    mutating func markSyncFieldsEdited(_ fields: [NoteSyncField], at date: Date) {
+        guard !fields.isEmpty else { return }
+        var map = syncFieldEditedAt ?? [:]
+        for field in fields {
+            map[field.rawValue] = date
+        }
+        syncFieldEditedAt = map
+    }
 
     /// 清除与旧墨迹绑定的手写识别结果；墨迹变化后旧结果不能再用于搜索或定位。
     mutating func clearHandwritingOCR() {

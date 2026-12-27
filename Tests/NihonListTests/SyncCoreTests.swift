@@ -395,8 +395,17 @@ final class SyncCoreTests: XCTestCase {
 
         let remoteRevision = SyncRevision(counter: 5, deviceID: remoteID)
         var map = SyncedMap<JSONValue>()
-        for (key, value) in remoteFields.items {
-            map.entries[key] = SyncedEntry(value: value, revision: remoteRevision, editedAt: remoteFields.editedAt[key])
+        // 远端只重新发布了标题和 updatedAt，正文等未改字段保持旧版本与旧时间。
+        for (key, value) in oldFields.items {
+            map.entries[key] = SyncedEntry(value: value, revision: oldRevision, editedAt: oldFields.editedAt[key])
+        }
+        for field in [NoteSyncField.title, .updatedAt] {
+            let key = NoteSyncCodec.fieldKey(noteKey: "custom:1", field: field)
+            map.entries[key] = SyncedEntry(
+                value: remoteFields.items[key],
+                revision: remoteRevision,
+                editedAt: remoteFields.editedAt[key]
+            )
         }
         let record = SyncRecord(revision: remoteRevision, deviceName: "Remote", payload: map)
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "SyncCoreTests-\(UUID().uuidString)"))
@@ -408,7 +417,8 @@ final class SyncCoreTests: XCTestCase {
             known: known,
             records: [record],
             clock: clock,
-            editedAt: { key, _ in localFields.editedAt[key] }
+            editedAt: { key, _ in localFields.editedAt[key] },
+            preferEditedAt: true
         )
         let merged = NoteSyncCodec.notes(from: result.items)
 
@@ -453,7 +463,8 @@ final class SyncCoreTests: XCTestCase {
             known: known,
             records: [record],
             clock: clock,
-            editedAt: { key, _ in localFields.editedAt[key] }
+            editedAt: { key, _ in localFields.editedAt[key] },
+            preferEditedAt: true
         )
         let merged = NoteSyncCodec.notes(from: result.items)
 
@@ -474,6 +485,7 @@ final class SyncCoreTests: XCTestCase {
         note.handwritingPageHeight = 900
         note.handwritingOCRText = "识别文本"
         note.handwritingOCRUpdatedAt = updated
+        note.handwritingOCRInkHash = HandwritingOCRService.inkHash(for: Data([1, 2, 3, 4]))
         note.handwritingOCRLines = [
             NoteHandwritingLine(text: "一行", page: 1, x: 0.1, y: 0.2, width: 0.3, height: 0.04, confidence: 0.9)
         ]
@@ -483,6 +495,126 @@ final class SyncCoreTests: XCTestCase {
         let decoded = try XCTUnwrap(NoteSyncCodec.notes(from: fields.items)["custom:2"])
 
         XCTAssertEqual(decoded, note)
+    }
+
+    func testOlderOfflineNoteTitleEditLosesToNewerSyncedTitle() throws {
+        let localID = UUID()
+        let remoteID = UUID()
+        let oldTime = Date(timeIntervalSince1970: 1_000)
+        let localTime = Date(timeIntervalSince1970: 2_000)
+        let remoteTime = Date(timeIntervalSince1970: 3_000)
+
+        var oldNote = UserNote(content: "正文", createdAt: oldTime, updatedAt: oldTime)
+        oldNote.title = "原标题"
+        var localNote = oldNote
+        localNote.title = "离线旧标题"
+        localNote.updatedAt = localTime
+        var remoteNote = oldNote
+        remoteNote.title = "远端新标题"
+        remoteNote.updatedAt = remoteTime
+
+        let oldFields = NoteSyncCodec.items(for: ["custom:1": oldNote])
+        let localFields = NoteSyncCodec.items(for: ["custom:1": localNote])
+        let remoteFields = NoteSyncCodec.items(for: ["custom:1": remoteNote])
+        let oldRevision = SyncRevision(counter: 1, deviceID: localID)
+        let known = Dictionary(uniqueKeysWithValues: oldFields.items.map { key, value in
+            (key, KnownEntry(digest: SyncDigest.hash(value), revision: oldRevision, editedAt: oldFields.editedAt[key]))
+        })
+        let remoteRevision = SyncRevision(counter: 5, deviceID: remoteID)
+        var map = SyncedMap<JSONValue>()
+        for (key, value) in remoteFields.items {
+            map.entries[key] = SyncedEntry(value: value, revision: remoteRevision, editedAt: remoteFields.editedAt[key])
+        }
+        let record = SyncRecord(revision: remoteRevision, deviceName: "Remote", payload: map)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "SyncCoreTests-\(UUID().uuidString)"))
+        let clock = SyncRevisionClock(defaults: defaults, deviceID: localID, deviceName: "Local")
+
+        let result = try SyncMergeEngine.mergeCollection(
+            domain: .noteFields,
+            localItems: localFields.items,
+            known: known,
+            records: [record],
+            clock: clock,
+            editedAt: { key, _ in localFields.editedAt[key] },
+            preferEditedAt: true
+        )
+        let merged = NoteSyncCodec.notes(from: result.items)
+
+        XCTAssertTrue(result.localEdits)
+        XCTAssertEqual(merged["custom:1"]?.title, "远端新标题")
+    }
+
+    func testNoteCodecReconcilesOCRFromDifferentInk() throws {
+        var note = UserNote(
+            content: "正文",
+            createdAt: Date(timeIntervalSince1970: 100),
+            updatedAt: Date(timeIntervalSince1970: 200)
+        )
+        note.inkData = Data([1, 2, 3])
+        note.handwritingOCRText = "旧墨迹的识别结果"
+        note.handwritingOCRInkHash = HandwritingOCRService.inkHash(for: Data([9, 9, 9]))
+        note.handwritingOCRUpdatedAt = Date(timeIntervalSince1970: 300)
+
+        let fields = NoteSyncCodec.items(for: ["custom:3": note])
+        let result = NoteSyncCodec.notesAndReconciliation(from: fields.items)
+        let decoded = try XCTUnwrap(result.notes["custom:3"])
+
+        XCTAssertTrue(result.reconciled)
+        XCTAssertEqual(decoded.inkData, Data([1, 2, 3]))
+        XCTAssertNil(decoded.handwritingOCRText)
+        XCTAssertNil(decoded.handwritingOCRInkHash)
+        XCTAssertNil(decoded.handwritingOCRUpdatedAt)
+    }
+
+    func testNoteFieldRecordJSONRoundTrip() throws {
+        let created = Date(timeIntervalSince1970: 100)
+        let updated = Date(timeIntervalSince1970: 200)
+        var note = UserNote(content: "正文", createdAt: created, updatedAt: updated)
+        note.title = "标题"
+        note.tags = ["日语"]
+        note.inkData = Data([1, 2, 3, 4])
+        note.handwritingPageCount = 2
+        note.handwritingPageHeight = 900
+        note.handwritingOCRText = "识别文本"
+        note.handwritingOCRInkHash = HandwritingOCRService.inkHash(for: Data([1, 2, 3, 4]))
+        note.handwritingOCRUpdatedAt = updated
+
+        let fields = NoteSyncCodec.items(for: ["custom:4": note]).items
+        let revision = SyncRevision(counter: 1, deviceID: UUID())
+        var map = SyncedMap<JSONValue>()
+        for (key, value) in fields {
+            map.entries[key] = SyncedEntry(value: value, revision: revision, editedAt: updated)
+        }
+        let record = SyncRecord(revision: revision, deviceName: "Local", payload: map)
+        let data = try JSONEncoder().encode(record)
+        let decodedRecord = try JSONDecoder().decode(SyncRecord<SyncedMap<JSONValue>>.self, from: data)
+        let decodedMap = try XCTUnwrap(decodedRecord.payload)
+        let values = decodedMap.entries.compactMapValues(\.value)
+        let decoded = try XCTUnwrap(NoteSyncCodec.notes(from: values)["custom:4"])
+
+        XCTAssertEqual(decoded.title, "标题")
+        XCTAssertEqual(decoded.tags, ["日语"])
+        XCTAssertEqual(decoded.inkData, Data([1, 2, 3, 4]))
+        XCTAssertEqual(decoded.handwritingOCRText, "识别文本")
+        XCTAssertEqual(decoded.handwritingOCRInkHash, note.handwritingOCRInkHash)
+    }
+
+    func testEditingOneNoteFieldKeepsOtherFieldEditTimes() {
+        let oldTime = Date(timeIntervalSince1970: 1_000)
+        let editTime = Date(timeIntervalSince1970: 2_000)
+        var note = UserNote(content: "旧正文", createdAt: oldTime, updatedAt: oldTime)
+        note.title = "旧标题"
+
+        note.seedSyncFieldEditedAtIfNeeded()
+        note.title = "新标题"
+        note.updatedAt = editTime
+        note.markSyncFieldsEdited([.title, .updatedAt], at: editTime)
+        let fields = NoteSyncCodec.items(for: ["custom:1": note])
+
+        let contentKey = NoteSyncCodec.fieldKey(noteKey: "custom:1", field: .content)
+        let titleKey = NoteSyncCodec.fieldKey(noteKey: "custom:1", field: .title)
+        XCTAssertEqual(fields.editedAt[contentKey], oldTime)
+        XCTAssertEqual(fields.editedAt[titleKey], editTime)
     }
 
 }
