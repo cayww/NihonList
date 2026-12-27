@@ -288,7 +288,7 @@ struct NoteEditorView: View {
 
     private var editorHint: String {
         guard isEditing else { return "预览 · 可切换混排 / 文字 / 手写" }
-        return editMode == .text ? "支持 Markdown · 离开时自动保存" : "手写 · 离开时自动保存"
+        return editMode == .text ? "支持 Markdown · 离开时自动保存" : "手写 · 可加页续写 · 离开时自动保存"
     }
 
     private var editorHeader: some View {
@@ -348,9 +348,30 @@ struct NoteEditorView: View {
                     .frame(width: 168)
                 }
             }
-            Text(editorHint)
-                .font(.system(size: 11))
-                .foregroundColor(.secondary)
+            HStack(spacing: 8) {
+                Text(editorHint)
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
+                Spacer(minLength: 8)
+                if isEditing && editMode == .ink {
+                    Button {
+                        ink.addPage()
+                        ToolHaptic.tap()
+                    } label: {
+                        Label("加一页", systemImage: "plus")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(.brandAccent)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(
+                                Capsule().fill(Color.brandAccent.opacity(0.12))
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("加一页手写画布")
+                    .accessibilityHint("在下方追加一页并滚动过去")
+                }
+            }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)

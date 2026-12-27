@@ -40,7 +40,13 @@ final class NoteInkStore: ObservableObject {
     /// 清空全部手写笔迹（同步清空正在显示的手写画布）。
     func clear() {
         canvas?.drawing = PKDrawing()
+        (canvas as? PagingCanvasView)?.resetScrollableHeight()
         update(Data())
+    }
+
+    /// 在当前手写画布下方追加一页，并滚动到新区域。
+    func addPage() {
+        (canvas as? PagingCanvasView)?.appendPage()
     }
 }
 
@@ -147,6 +153,52 @@ private struct HandwritingPreviewWidthKey: PreferenceKey {
     }
 }
 
+/// 可纵向扩展的 PencilKit 画布：初始高度等于可见区域，通过内容高度扩展实现向下滚动续写。
+final class PagingCanvasView: PKCanvasView {
+    private var minimumContentHeight: CGFloat = 0
+    private var isEnforcingContentSize = false
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        enforceContentSize()
+    }
+
+    /// 重新载入已有墨迹时，保证画布高度包含墨迹最低点，避免滚动区域装不下旧笔迹。
+    func ensureContentIncludes(bottom: CGFloat) {
+        guard bottom.isFinite, bottom > 0 else { return }
+        minimumContentHeight = max(minimumContentHeight, bottom)
+        enforceContentSize()
+    }
+
+    /// 向下追加一页，并滚动到新页面顶部（保留上一页底部少量重叠作上下文）。
+    func appendPage(animated: Bool = true) {
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        let currentBottom = max(contentSize.height, bounds.height)
+        let pageHeight = max(bounds.height - 80, 260)
+        minimumContentHeight = max(minimumContentHeight, currentBottom) + pageHeight
+        enforceContentSize()
+        layoutIfNeeded()
+        let maxOffsetY = max(0, contentSize.height - bounds.height)
+        setContentOffset(CGPoint(x: 0, y: maxOffsetY), animated: animated)
+    }
+
+    func resetScrollableHeight() {
+        minimumContentHeight = 0
+        enforceContentSize()
+        setContentOffset(.zero, animated: false)
+    }
+
+    private func enforceContentSize() {
+        guard !isEnforcingContentSize, bounds.width > 0, bounds.height > 0 else { return }
+        isEnforcingContentSize = true
+        defer { isEnforcingContentSize = false }
+        let target = CGSize(width: bounds.width, height: max(bounds.height, minimumContentHeight))
+        if abs(contentSize.width - target.width) > 0.5 || abs(contentSize.height - target.height) > 0.5 {
+            contentSize = target
+        }
+    }
+}
+
 /// PencilKit 手写画布：系统工具面板选择笔、橡皮与颜色，墨迹编码为 `PKDrawing.dataRepresentation()`。
 struct HandwritingCanvasView: UIViewRepresentable {
     let ink: NoteInkStore
@@ -156,14 +208,21 @@ struct HandwritingCanvasView: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> PKCanvasView {
-        let canvas = PKCanvasView()
+        let canvas = PagingCanvasView()
         canvas.delegate = context.coordinator
         canvas.backgroundColor = .clear
         canvas.isOpaque = false
         canvas.drawingPolicy = .anyInput
         canvas.tool = PKInkingTool(.pen, color: .black, width: 3)
+        canvas.isScrollEnabled = true
+        canvas.alwaysBounceVertical = true
+        canvas.showsVerticalScrollIndicator = true
         if !ink.data.isEmpty, let drawing = try? PKDrawing(data: ink.data) {
             canvas.drawing = drawing
+            let bottom = drawing.bounds.maxY
+            if bottom.isFinite, bottom > 0 {
+                canvas.ensureContentIncludes(bottom: bottom + 24)
+            }
         }
         context.coordinator.lastSyncedData = ink.data
         context.coordinator.ink.canvas = canvas
