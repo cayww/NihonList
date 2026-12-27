@@ -161,6 +161,34 @@ final class SyncCoreTests: XCTestCase {
         XCTAssertGreaterThan(knownEntry.revision.counter, oldRevision.counter)
     }
 
+    func testExpiredRemoteTombstoneDoesNotRemoveLocalItem() throws {
+        let localID = UUID()
+        let remoteID = UUID()
+        let localValue = "v"
+        let localRevision = SyncRevision(counter: 1, deviceID: localID)
+        let remoteRevision = SyncRevision(counter: 5, deviceID: remoteID)
+        let expiredAt = Date().addingTimeInterval(-SyncMergeEngine.tombstoneRetention - 60)
+        let known = [
+            "k": KnownEntry(digest: SyncDigest.hash(localValue), revision: localRevision)
+        ]
+        var map = SyncedMap<String>()
+        map.entries["k"] = SyncedEntry(value: nil, revision: remoteRevision, deletedAt: expiredAt)
+        let record = SyncRecord(revision: remoteRevision, deviceName: "Remote", payload: map)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "SyncCoreTests-\(UUID().uuidString)"))
+        let clock = SyncRevisionClock(defaults: defaults, deviceID: localID, deviceName: "Local")
+
+        let result = try SyncMergeEngine.mergeCollection(
+            domain: .notes,
+            localItems: ["k": localValue],
+            known: known,
+            records: [record],
+            clock: clock
+        )
+
+        XCTAssertEqual(result.items["k"], localValue)
+        XCTAssertFalse(result.localEdits)
+    }
+
     func testExamSessionMetaDeletionPublishesTombstone() throws {
         let localID = UUID()
         let oldMeta = ExamSessionMeta(remainingSeconds: 1200)
@@ -270,6 +298,75 @@ final class SyncCoreTests: XCTestCase {
         XCTAssertEqual(second.settings.displayMode, .chineseOnly)
         XCTAssertTrue(second.localEdits)
         XCTAssertTrue(second.needsPublish)
+    }
+
+    func testSettingsFieldsOnlyPublishesNonDefaultValues() throws {
+        let suite = "SyncCoreTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let defaultSettings = AppSettings(defaults: defaults)
+        XCTAssertTrue(SyncSettingsCodec.settingsFields(defaultSettings.snapshot).isEmpty)
+
+        var changed = defaultSettings
+        changed.displayMode = .japaneseOnly
+        changed.aiModel = "local-model"
+        let fields = SyncSettingsCodec.settingsFields(changed.snapshot)
+
+        XCTAssertEqual(fields["displayMode"], .string("japaneseOnly"))
+        XCTAssertEqual(fields["aiModel"], .string("local-model"))
+        XCTAssertNil(fields["animationsEnabled"])
+        XCTAssertNil(fields["speechRate"])
+    }
+
+    func testSettingsDecodingUsesFactoryDefaults() {
+        let settings = SyncSettingsCodec.settings(fromFields: [:])
+
+        XCTAssertEqual(settings.displayMode, .bilingual)
+        XCTAssertEqual(settings.speechRate, 0.45, accuracy: 0.0001)
+        XCTAssertEqual(settings.aiModel, "deepseek-chat")
+    }
+
+    func testPreferencesMergeIgnoresExpiredTombstone() throws {
+        let suite = "SyncCoreTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let remoteID = UUID()
+        let localID = UUID()
+        let clock = SyncRevisionClock(defaults: defaults, deviceID: localID, deviceName: "Local")
+        let revision = SyncRevision(counter: 5, deviceID: remoteID)
+        let expiredAt = Date().addingTimeInterval(-SyncMergeEngine.tombstoneRetention - 60)
+
+        var map = SyncedMap<JSONValue>()
+        map.entries["vocabLibraryRaw"] = SyncedEntry(value: nil, revision: revision, deletedAt: expiredAt)
+        let record = SyncRecord(revision: revision, deviceName: "Remote", payload: map)
+
+        var local = AppSettings(defaults: defaults)
+        local.vocabLibraryRaw = "extended"
+        let localSnapshot = local.snapshot
+
+        let first = try SyncMergeEngine.mergePreferences(
+            local: localSnapshot,
+            known: [:],
+            records: [record],
+            clock: clock
+        )
+        XCTAssertEqual(first.settings.vocabLibraryRaw, "extended")
+        XCTAssertTrue(first.localEdits)
+
+        let fieldValue = try XCTUnwrap(SyncSettingsCodec.settingsFields(localSnapshot)["vocabLibraryRaw"])
+        let localRevision = SyncRevision(counter: 1, deviceID: localID)
+        let known = [
+            "vocabLibraryRaw": KnownEntry(digest: SyncDigest.hash(fieldValue), revision: localRevision)
+        ]
+        let second = try SyncMergeEngine.mergePreferences(
+            local: localSnapshot,
+            known: known,
+            records: [record],
+            clock: clock
+        )
+        XCTAssertEqual(second.settings.vocabLibraryRaw, "extended")
+        XCTAssertFalse(second.localEdits)
     }
 
 }

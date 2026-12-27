@@ -6,7 +6,6 @@ struct ExamPictureView: View {
 
     @State private var image: UIImage?
     @State private var loading = true
-    @State private var failed = false
     @State private var retry = 0
 
     var body: some View {
@@ -42,11 +41,9 @@ struct ExamPictureView: View {
         }
         .task(id: "\(imageId):\(retry)") {
             loading = true
-            failed = false
             let loaded = await ExamPictureStore.shared.image(for: imageId)
             image = loaded
             loading = false
-            failed = loaded == nil
         }
     }
 }

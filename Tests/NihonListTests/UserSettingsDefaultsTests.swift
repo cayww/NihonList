@@ -98,4 +98,21 @@ final class UserSettingsDefaultsTests: XCTestCase {
         XCTAssertEqual(store.settings.displayMode, .chineseOnly)
         XCTAssertFalse(defaults.bool(forKey: UserSettingsKeys.animationsEnabled))
     }
+
+    @MainActor
+    func testApplySyncedSettingsWritesInjectedDefaults() throws {
+        let (suite, defaults) = try makeDefaults()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AppStore(initialLoadStarter: { _ in }, settingsDefaults: defaults)
+
+        var remote = store.settings.snapshot
+        remote.animationsEnabled = false
+        remote.displayMode = .japaneseOnly
+        remote.speechRate = 0.75
+        store.applySyncedSettings(remote)
+
+        XCTAssertEqual(store.settings.snapshot, remote)
+        XCTAssertFalse(defaults.bool(forKey: UserSettingsKeys.animationsEnabled))
+        XCTAssertEqual(defaults.double(forKey: UserSettingsKeys.speechRate), 0.75, accuracy: 0.0001)
+    }
 }

@@ -231,19 +231,39 @@ enum JSONValue: Codable, Equatable {
 }
 
 enum SyncSettingsCodec {
-    static func settingsFields(_ settings: AppSettingsSnapshot) -> [String: JSONValue] {
+    /// 与设备本地配置隔离的出厂默认值，避免导入/合并缺省字段时被 UserDefaults.standard 当前值污染。
+    static let defaultSnapshot: AppSettingsSnapshot = {
+        let suite = "NihonList.SyncSettingsDefaults-\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else {
+            return AppSettings(defaults: .standard).snapshot
+        }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        return AppSettings(defaults: defaults).snapshot
+    }()
+
+    private static let defaultFields: [String: JSONValue] = SyncSettingsCodec.encodeFields(defaultSnapshot)
+
+    private static func encodeFields(_ settings: AppSettingsSnapshot) -> [String: JSONValue] {
         guard let data = try? JSONEncoder().encode(settings),
               let value = try? JSONDecoder().decode(JSONValue.self, from: data),
               case .object(let fields) = value else { return [:] }
         return fields
     }
 
+    /// 仅发布与出厂默认值不同的字段：云端缺少某字段表示沿用默认值，本机显式设置才不会被远端默认值覆盖；
+    /// 字段恢复默认值时由合并逻辑生成删除墓碑。
+    static func settingsFields(_ settings: AppSettingsSnapshot) -> [String: JSONValue] {
+        encodeFields(settings).filter { key, value in
+            defaultFields[key] != value
+        }
+    }
+
     static func settings(fromFields fields: [String: JSONValue]) -> AppSettingsSnapshot {
-        var merged = settingsFields(AppSettings().snapshot)
+        var merged = defaultFields
         for (key, value) in fields { merged[key] = value }
         guard let data = try? JSONEncoder().encode(JSONValue.object(merged)),
               let settings = try? JSONDecoder().decode(AppSettingsSnapshot.self, from: data) else {
-            return AppSettings().snapshot
+            return defaultSnapshot
         }
         return settings
     }
@@ -703,6 +723,7 @@ enum SyncMergeEngine {
             }
         }
         let now = Date()
+        let tombstoneCutoff = now.addingTimeInterval(-SyncMergeEngine.tombstoneRetention)
         for key in Array(known.keys) where known[key]?.digest != nil && localItems[key] == nil {
             known[key] = KnownEntry(digest: nil, revision: try clock.nextRevision(), deletedAt: now)
             localEdits = true
@@ -711,6 +732,8 @@ enum SyncMergeEngine {
         var winners: [String: SyncedEntry<Value>] = [:]
         for (key, entry) in known {
             if entry.digest == nil {
+                // 过期墓碑视为不存在，本机/远端仍存在的数据可以重新生效。
+                if let deletedAt = entry.deletedAt, deletedAt < tombstoneCutoff { continue }
                 winners[key] = SyncedEntry(value: nil, revision: entry.revision, deletedAt: entry.deletedAt)
             } else if let value = localItems[key] {
                 winners[key] = SyncedEntry(value: value, revision: entry.revision)
@@ -719,12 +742,12 @@ enum SyncMergeEngine {
         for record in records {
             guard let payload = record.payload else { continue }
             for (key, entry) in payload.entries {
+                if entry.value == nil, let deletedAt = entry.deletedAt, deletedAt < tombstoneCutoff { continue }
                 if let current = winners[key], !(current.revision < entry.revision) { continue }
                 winners[key] = entry
             }
         }
         // 墓碑回收：保留足够久（默认 180 天）确保各设备都已读到删除；更早的直接从结果与本机发布视图移除。
-        let tombstoneCutoff = now.addingTimeInterval(-SyncMergeEngine.tombstoneRetention)
         winners = winners.filter { _, entry in
             guard entry.value == nil, let deletedAt = entry.deletedAt else { return true }
             return deletedAt >= tombstoneCutoff
@@ -775,15 +798,21 @@ enum SyncMergeEngine {
         var known = known
         var localEdits = false
         var winners: [String: SyncedEntry<JSONValue>] = [:]
+        let tombstoneCutoff = Date().addingTimeInterval(-Self.tombstoneRetention)
+
+        func mergeRemoteEntries(from record: SyncRecord<SyncedMap<JSONValue>>) {
+            guard let payload = record.payload else { return }
+            for (key, entry) in payload.entries {
+                if entry.value == nil, let deletedAt = entry.deletedAt, deletedAt < tombstoneCutoff { continue }
+                if let current = winners[key], !(current.revision < entry.revision) { continue }
+                winners[key] = entry
+            }
+        }
 
         if known.isEmpty {
-            // 首次连接：先取云端字段
+            // 首次连接：先取云端已发布的配置字段
             for record in records {
-                guard let payload = record.payload else { continue }
-                for (key, entry) in payload.entries {
-                    if let current = winners[key], !(current.revision < entry.revision) { continue }
-                    winners[key] = entry
-                }
+                mergeRemoteEntries(from: record)
             }
             // 云端没有的本机字段补上
             for (key, value) in localFields where winners[key] == nil {
@@ -805,22 +834,18 @@ enum SyncMergeEngine {
             }
             for (key, entry) in known {
                 if entry.digest == nil {
+                    if let deletedAt = entry.deletedAt, deletedAt < tombstoneCutoff { continue }
                     winners[key] = SyncedEntry(value: nil, revision: entry.revision, deletedAt: entry.deletedAt)
                 } else if let value = localFields[key] {
                     winners[key] = SyncedEntry(value: value, revision: entry.revision)
                 }
             }
             for record in records {
-                guard let payload = record.payload else { continue }
-                for (key, entry) in payload.entries {
-                    if let current = winners[key], !(current.revision < entry.revision) { continue }
-                    winners[key] = entry
-                }
+                mergeRemoteEntries(from: record)
             }
         }
 
         // 与集合域相同：按 deletedAt 回收过期墓碑。
-        let tombstoneCutoff = Date().addingTimeInterval(-Self.tombstoneRetention)
         winners = winners.filter { _, entry in
             guard entry.value == nil, let deletedAt = entry.deletedAt else { return true }
             return deletedAt >= tombstoneCutoff
