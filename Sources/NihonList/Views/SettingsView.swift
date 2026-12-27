@@ -91,7 +91,7 @@ struct SettingsView: View {
                 } header: {
                     Text("发音")
                 } footer: {
-                    Text("发音包含 NHK 真人发音（标准词库）、TTS 合成发音（扩展词库）与系统 TTS 发音；没有可用的离线音频时会自动使用系统 TTS。")
+                    Text("发音包含 NHK 真人发音、TTS 合成发音与系统 TTS 发音，TTS 合成发音可能不准。")
                 }
 
                 Section("数据") {
