@@ -2593,7 +2593,7 @@ private struct ExamCountdownView: View {
                         .background(Capsule(style: .continuous).fill(canSubmit ? Color.brandAccent.opacity(0.12) : Color.softFill))
                 }
                 .buttonStyle(.plain)
-                .accessibilityHint(Text(canSubmit ? "确认后进入评卷模式" : "还有 \(unanswered) 题未作答，请到答题卡查看"))
+                .accessibilityHint(Text(canSubmit ? "确认后进入评卷模式" : "剩余 \(unanswered) 题未作答，请到答题卡查看"))
                 Button {
                     isPaused.toggle()
                 } label: {
@@ -2621,10 +2621,10 @@ private struct ExamCountdownView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.card))
-        .alert("还有未作答题目", isPresented: $showUnansweredAlert) {
+        .alert("存在未作答题目", isPresented: $showUnansweredAlert) {
             Button("知道了", role: .cancel) {}
         } message: {
-            Text("还有 \(unanswered) 题未作答，请到答题卡查看。")
+            Text("剩余 \(unanswered) 题未作答，请到答题卡查看。")
         }
         .alert("交卷", isPresented: $showSubmitConfirm) {
             Button("交卷", role: .destructive) { onSubmit(remaining) }
