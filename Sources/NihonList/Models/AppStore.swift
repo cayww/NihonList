@@ -553,7 +553,7 @@ final class AppStore: ObservableObject {
         state.notes?[key]?.inkData ?? Data()
     }
 
-    /// 文字、手写或自定义标题任一非空都算有笔记。
+    /// 文字、手写或随记标题任一非空都算有笔记。
     func hasNote(for key: String) -> Bool {
         guard let note = state.notes?[key] else { return false }
         let title = note.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -640,7 +640,7 @@ final class AppStore: ObservableObject {
         scheduleSave()
     }
 
-    /// 保存自定义笔记：标题、标签与置顶状态随同一条 `UserNote` 进入现有 SQLite / 备份 / iCloud 同步。
+    /// 保存随记：标题、标签与置顶状态随同一条 `UserNote` 进入现有 SQLite / 备份 / iCloud 同步。
     /// 标题、正文与手写都为空时删除条目（仅剩标签或置顶不单独保留）。
     func setCustomNote(
         key: String,

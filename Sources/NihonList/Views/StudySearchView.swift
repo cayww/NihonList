@@ -977,7 +977,7 @@ enum StudySearchEngine {
         if NoteKey.isCustom(key) {
             let note = store.state.notes?[key]
             let tags = (note?.effectiveTags ?? []).map { "#\($0)" }.joined(separator: " ")
-            return ("自定义", note?.displayTitle ?? "未命名笔记", tags)
+            return ("随记", note?.displayTitle ?? "未命名笔记", tags)
         }
         let parts = key.split(separator: ":", maxSplits: 1).map(String.init)
         let kind = parts.first ?? ""

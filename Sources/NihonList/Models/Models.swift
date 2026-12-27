@@ -446,7 +446,7 @@ struct StudySession: Codable, Hashable, Identifiable {
     var kind: String
 }
 
-/// 手写纸张样式：空白、横线、方格、点阵；仅自定义笔记保存该选择，nil 表示空白。
+/// 手写纸张样式：空白、横线、方格、点阵；仅随记保存该选择，nil 表示空白。
 enum NotePaperStyle: String, Codable, CaseIterable, Identifiable, Hashable {
     case blank
     case ruled
@@ -546,18 +546,18 @@ struct HandwritingOCRResult: Codable, Hashable, Sendable {
 }
 
 /// 用户个人笔记（Markdown 文字 + 可选 Apple Pencil 手写墨迹）。
-/// 既挂在单词 / 语法 / 题目上，也支持 `custom:<UUID>` 的独立自定义笔记。
+/// 既挂在单词 / 语法 / 题目上，也支持 `custom:<UUID>` 的独立随记。
 struct UserNote: Codable, Hashable {
     var content: String
     var createdAt: Date
     var updatedAt: Date
     /// 手写墨迹（PencilKit `PKDrawing.dataRepresentation()`）；nil 表示没有手写内容。
     var inkData: Data? = nil
-    /// 自定义笔记标题；关联合并笔记为 nil。
+    /// 随记标题；关联合并笔记为 nil。
     var title: String? = nil
-    /// 自定义笔记标签（不带 #，可多个）；nil 表示没有标签。
+    /// 随记标签（不带 #，可多个）；nil 表示没有标签。
     var tags: [String]? = nil
-    /// 自定义笔记是否置顶；nil / false 表示未置顶。
+    /// 随记是否置顶；nil / false 表示未置顶。
     var isPinned: Bool? = nil
     /// 笔记手写纸张样式；nil 表示空白。
     var paperStyle: NotePaperStyle? = nil
@@ -819,7 +819,7 @@ struct UserNote: Codable, Hashable {
     }
 }
 
-/// 个人笔记键的统一约定：`word:` / `grammar:` / `exam:` 为关联笔记，`custom:` 为自定义笔记。
+/// 个人笔记键的统一约定：`word:` / `grammar:` / `exam:` 为关联笔记，`custom:` 为随记。
 enum NoteKey {
     static let customPrefix = "custom:"
 

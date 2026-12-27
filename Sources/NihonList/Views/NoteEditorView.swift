@@ -185,13 +185,13 @@ struct NoteEditorView: View {
         return title
     }
 
-    /// 非自定义的单词笔记：按 `word:<id>` 从任一内置词库取回完整词条。
+    /// 非随记的单词笔记：按 `word:<id>` 从任一内置词库取回完整词条。
     private var wordReference: VocabWord? {
         guard !isCustomNote, noteKey.hasPrefix("word:") else { return nil }
         return store.word(String(noteKey.dropFirst("word:".count)))
     }
 
-    /// 非自定义的语法笔记：按 `grammar:<id>` 从任一内置语法库取回完整语法点。
+    /// 非随记的语法笔记：按 `grammar:<id>` 从任一内置语法库取回完整语法点。
     private var grammarReference: GrammarPoint? {
         guard !isCustomNote, noteKey.hasPrefix("grammar:") else { return nil }
         return GrammarStore.shared.pointInAnyLibrary(String(noteKey.dropFirst("grammar:".count)))
@@ -352,7 +352,7 @@ struct NoteEditorView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AppBackground())
-        .navigationTitle(isCustomNote ? "自定义笔记" : "笔记本")
+        .navigationTitle(isCustomNote ? "随记" : "笔记本")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbar {
@@ -1294,7 +1294,7 @@ enum NotesSourceFilter: String, CaseIterable, Identifiable {
         case .word: return "单词"
         case .grammar: return "语法"
         case .exam: return "真题"
-        case .custom: return "自定义"
+        case .custom: return "随记"
         }
     }
 }
@@ -1445,7 +1445,7 @@ struct NotesListView: View {
                         } label: {
                             Image(systemName: "square.and.pencil")
                         }
-                        .accessibilityLabel("新建自定义笔记")
+                        .accessibilityLabel("新建随记")
                     }
                     Button("完成") { dismiss() }
                 }
@@ -1592,18 +1592,21 @@ struct NotesListView: View {
     }
 
     private var emptyTitle: String {
+        if scope == .all && sourceFilter == .custom {
+            return "还没有随记"
+        }
         let filteredSourceEmpty = scope == .all && sourceFilter != .all
         return filteredSourceEmpty ? "\(sourceFilter.title)笔记为空" : scope.emptyTitle
     }
 
     private var emptyMessage: String {
         if scope == .all && sourceFilter == .custom {
-            return "点右上角按钮，新建一条自定义笔记。"
+            return "点右上角按钮，新建一条随记。"
         }
         let filteredSourceEmpty = scope == .all && sourceFilter != .all
         return filteredSourceEmpty
             ? "在对应的单词、语法或真题里写下笔记后，会出现在这里。"
-            : "在单词、语法或真题里写下的笔记，或新建的自定义笔记，会汇总到这里。"
+            : "在单词、语法或真题里写下的笔记，或新建的随记，会汇总到这里。"
     }
 
     private var emptyRow: some View {
@@ -1867,7 +1870,7 @@ struct NotesListView: View {
     private func title(for key: String, note: UserNote) -> NoteTitleInfo {
         if NoteKey.isCustom(key) {
             return NoteTitleInfo(
-                kind: "自定义",
+                kind: "随记",
                 title: note.displayTitle,
                 subtitle: "",
                 examGroupID: nil,
