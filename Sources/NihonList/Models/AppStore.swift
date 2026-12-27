@@ -711,6 +711,7 @@ final class AppStore: ObservableObject {
         }
         let hasBaseline = note.handwritingOCRBaselineText != nil
             || note.handwritingOCRBaselineLines != nil
+            || note.handwritingOCRBaselineStrokeIDs != nil
             || note.handwritingOCRBaselineVersion != nil
         if note.handwritingOCRInkHash == result.inkHash,
            note.handwritingOCRVersion == result.version,
@@ -723,11 +724,13 @@ final class AppStore: ObservableObject {
         note.handwritingOCRText = result.text
         note.handwritingOCRIndexText = result.indexText
         note.handwritingOCRLines = result.lines
+        note.handwritingOCRStrokeIDs = result.strokeIDs
         note.handwritingOCRInkHash = result.inkHash
         note.handwritingOCRVersion = result.version
         note.handwritingOCRUpdatedAt = result.recognizedAt
         note.handwritingOCRBaselineText = nil
         note.handwritingOCRBaselineLines = nil
+        note.handwritingOCRBaselineStrokeIDs = nil
         note.handwritingOCRBaselineVersion = nil
         map[key] = note
         state.notes = map
@@ -765,6 +768,7 @@ final class AppStore: ObservableObject {
         note.handwritingOCRUpdatedAt = Date()
         note.handwritingOCRBaselineText = nil
         note.handwritingOCRBaselineLines = nil
+        note.handwritingOCRBaselineStrokeIDs = nil
         note.handwritingOCRBaselineVersion = nil
         map[key] = note
         state.notes = map

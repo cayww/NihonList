@@ -18,7 +18,7 @@ final class HandwritingOCRService {
     /// iOS 27 的笔画识别与旧版 Vision 结果不能混用，因此返回不同版本号。
     nonisolated static var recognitionVersion: Int {
         if #available(iOS 27.0, *) {
-            return 2000 + PKStrokeRecognizer.recognitionVersion
+            return 3000 + PKStrokeRecognizer.recognitionVersion
         }
         return 3
     }
@@ -146,15 +146,16 @@ final class HandwritingOCRService {
         activeKey = key
         let pageCount = max(note.handwritingPageCount ?? 1, 1)
         let contextWords = Self.contextWords(for: note, userWords: HandwritingUserLexicon.words())
-        let baselineLines = note.handwritingOCRBaselineVersion == Self.recognitionVersion
-            ? note.handwritingOCRBaselineLines
-            : nil
+        let baselineMatchesVersion = note.handwritingOCRBaselineVersion == Self.recognitionVersion
+        let baselineLines = baselineMatchesVersion ? note.handwritingOCRBaselineLines : nil
+        let baselineStrokeIDs = baselineMatchesVersion ? note.handwritingOCRBaselineStrokeIDs : nil
         Task.detached(priority: .utility) { [weak self, weak store] in
             let result = await Self.recognize(
                 inkData: ink,
                 pageCount: pageCount,
                 customWords: contextWords,
-                baselineLines: baselineLines
+                baselineLines: baselineLines,
+                baselineStrokeIDs: baselineStrokeIDs
             )
             await MainActor.run { [weak self, weak store] in
                 guard let self else { return }
@@ -240,14 +241,16 @@ final class HandwritingOCRService {
         inkData: Data,
         pageCount: Int,
         customWords: [String],
-        baselineLines: [NoteHandwritingLine]? = nil
+        baselineLines: [NoteHandwritingLine]? = nil,
+        baselineStrokeIDs: [String]? = nil
     ) async -> HandwritingOCRResult? {
         if #available(iOS 27.0, *) {
             if let result = await recognizeWithStrokeRecognizer(
                 inkData: inkData,
                 pageCount: pageCount,
                 customWords: customWords,
-                baselineLines: baselineLines
+                baselineLines: baselineLines,
+                baselineStrokeIDs: baselineStrokeIDs
             ) {
                 return result
             }
@@ -267,7 +270,8 @@ final class HandwritingOCRService {
         inkData: Data,
         pageCount: Int,
         customWords: [String],
-        baselineLines: [NoteHandwritingLine]?
+        baselineLines: [NoteHandwritingLine]?,
+        baselineStrokeIDs: [String]?
     ) async -> HandwritingOCRResult? {
         guard let layout = HandwritingImageRenderer.layout(data: inkData, width: renderWidth),
               let drawing = try? PKDrawing(data: inkData),
@@ -280,6 +284,19 @@ final class HandwritingOCRService {
         let filtered = preferred.filter { supported.contains($0) }
         let recognizer = PKStrokeRecognizer(preferredLanguages: filtered.isEmpty ? nil : filtered)
         await recognizer.updateDrawing(drawing)
+
+        if let baselineLines,
+           !baselineLines.isEmpty,
+           let incremental = await recognizeChangedStrokes(
+               recognizer: recognizer,
+               layout: layout,
+               pageCount: pageCount,
+               inkData: inkData,
+               baselineLines: baselineLines,
+               baselineStrokeIDs: baselineStrokeIDs
+           ) {
+            return incremental
+        }
 
         let rawText = await recognizer.recognizedText() ?? ""
         let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -303,6 +320,7 @@ final class HandwritingOCRService {
             text: text,
             lines: lines,
             indexText: indexable.isEmpty ? nil : indexable,
+            strokeIDs: drawing.strokes.map(\.id.uuidString).sorted(),
             inkHash: inkHash(for: inkData),
             version: recognitionVersion,
             recognizedAt: Date()
@@ -341,6 +359,10 @@ final class HandwritingOCRService {
             }
             guard let first = results.first else { continue }
             let bounds = results.dropFirst().reduce(first.bounds) { $0.union($1.bounds) }
+            let matchedStrokeIDs = results.reduce(into: Set<UUID>()) { partial, result in
+                partial.formUnion(result.strokes)
+            }
+            let sortedStrokeIDs = matchedStrokeIDs.map(\.uuidString).sorted()
             let normalizedRect = normalizedRect(forDrawingRect: bounds, layout: layout)
             guard normalizedRect.minX.isFinite, normalizedRect.minY.isFinite,
                   normalizedRect.width.isFinite, normalizedRect.height.isFinite else { continue }
@@ -355,7 +377,8 @@ final class HandwritingOCRService {
                 confidence: 1,
                 alternatives: nil,
                 drawingRect: HandwritingDrawingRect(rect: bounds),
-                strokeSignature: strokeSignature(in: bounds, drawing: layout.drawing)
+                strokeSignature: strokeSignature(in: bounds, drawing: layout.drawing),
+                strokeIDs: sortedStrokeIDs.isEmpty ? nil : sortedStrokeIDs
             ))
         }
 
@@ -377,8 +400,183 @@ final class HandwritingOCRService {
             confidence: 1,
             alternatives: nil,
             drawingRect: HandwritingDrawingRect(rect: pageRect),
-            strokeSignature: strokeSignature(in: pageRect, drawing: layout.drawing)
+            strokeSignature: strokeSignature(in: pageRect, drawing: layout.drawing),
+            strokeIDs: layout.drawing.strokes.map(\.id.uuidString).sorted()
         )]
+    }
+
+    /// iOS 27 增量识别：基线中笔画 ID 完整且几何未变的行直接复用旧结果，
+    /// 只把新增 / 修改 / 重新进入的笔画交给 `recognizedText(strokeIDs:)`。
+    @available(iOS 27.0, *)
+    nonisolated private static func recognizeChangedStrokes(
+        recognizer: PKStrokeRecognizer,
+        layout: HandwritingImageRenderer.Layout,
+        pageCount: Int,
+        inkData: Data,
+        baselineLines: [NoteHandwritingLine],
+        baselineStrokeIDs: [String]?
+    ) async -> HandwritingOCRResult? {
+        guard baselineLines.allSatisfy({ !($0.strokeIDs ?? []).isEmpty }),
+              let baselineStrokeIDs,
+              !baselineStrokeIDs.isEmpty else { return nil }
+        let baselineAllStrokeIDs = Set(baselineStrokeIDs.compactMap { UUID(uuidString: $0) })
+        guard baselineAllStrokeIDs.count == baselineStrokeIDs.count else { return nil }
+        let currentStrokeIDs = Set(layout.drawing.strokes.map(\.id))
+        var stableLines: [NoteHandwritingLine] = []
+        var coveredStrokeIDs: Set<UUID> = []
+        var changedStrokeIDs: Set<UUID> = []
+
+        for base in baselineLines {
+            guard let rawIDs = base.strokeIDs else { continue }
+            let ids = Set(rawIDs.compactMap { UUID(uuidString: $0) })
+            let canReuse = ids.count == rawIDs.count
+                && !ids.isEmpty
+                && ids.isSubset(of: currentStrokeIDs)
+                && base.drawingRect.map { rect in
+                    guard let signature = base.strokeSignature, !signature.isEmpty else { return false }
+                    return strokeSignature(in: rect.cgRect, drawing: layout.drawing) == signature
+                } == true
+            if canReuse, let rect = base.drawingRect?.cgRect {
+                var updated = base
+                applyLayout(
+                    to: &updated,
+                    drawingRect: rect,
+                    layout: layout,
+                    pageCount: pageCount
+                )
+                stableLines.append(updated)
+                coveredStrokeIDs.formUnion(ids)
+            } else {
+                // 被修改过的行：其仍然存在的旧笔画要与新增笔画一起重新识别。
+                changedStrokeIDs.formUnion(ids.intersection(currentStrokeIDs))
+            }
+        }
+
+        // 没有可直接复用的行时退回整篇识别，至少能利用候选索引和行定位。
+        guard !stableLines.isEmpty else { return nil }
+
+        let uncoveredStrokeIDs = Set(
+            currentStrokeIDs.filter { id in
+                guard !coveredStrokeIDs.contains(id) else { return false }
+                // 基线中未归入任何行的旧笔画保持不变时忽略，避免编辑别处时被当成新文字。
+                return !baselineAllStrokeIDs.contains(id) || changedStrokeIDs.contains(id)
+            }
+        )
+        var newLines: [NoteHandwritingLine] = []
+
+        if !uncoveredStrokeIDs.isEmpty {
+            let rawText = (await recognizer.recognizedText(strokeIDs: uncoveredStrokeIDs) ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let lineTexts = rawText
+                .components(separatedBy: .newlines)
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+
+            for lineText in lineTexts {
+                var results = await recognizer.search(
+                    lineText,
+                    fullWordsOnly: false,
+                    caseMatchingOnly: false
+                )
+                if results.isEmpty {
+                    let compact = lineText.replacingOccurrences(of: " ", with: "")
+                    if compact != lineText {
+                        results = await recognizer.search(
+                            compact,
+                            fullWordsOnly: false,
+                            caseMatchingOnly: false
+                        )
+                    }
+                }
+                // 只接受包含本次新识别笔画的命中，避免把未改动行的笔画算进新行。
+                results = results.filter { !$0.strokes.isDisjoint(with: uncoveredStrokeIDs) }
+                guard let first = results.first else {
+                    // 局部识别找不到行框时直接整篇识别，保证文字与位置完整。
+                    return nil
+                }
+                let bounds = results.dropFirst().reduce(first.bounds) { $0.union($1.bounds) }
+                let matched = results.reduce(into: Set<UUID>()) { partial, result in
+                    partial.formUnion(result.strokes)
+                }.intersection(uncoveredStrokeIDs)
+                let lineStrokeIDs = (matched.isEmpty ? uncoveredStrokeIDs : matched)
+                    .map(\.uuidString)
+                    .sorted()
+                let normalized = normalizedRect(forDrawingRect: bounds, layout: layout)
+                guard normalized.minX.isFinite, normalized.minY.isFinite,
+                      normalized.width.isFinite, normalized.height.isFinite else {
+                    return nil
+                }
+                newLines.append(NoteHandwritingLine(
+                    text: lineText,
+                    page: linePage(forDrawingRect: bounds, layout: layout, pageCount: max(pageCount, 1)),
+                    x: Double(normalized.minX),
+                    y: Double(normalized.minY),
+                    width: Double(max(normalized.width, 0.001)),
+                    height: Double(max(normalized.height, 0.001)),
+                    confidence: 1,
+                    alternatives: nil,
+                    drawingRect: HandwritingDrawingRect(rect: bounds),
+                    strokeSignature: strokeSignature(in: bounds, drawing: layout.drawing),
+                    strokeIDs: lineStrokeIDs.isEmpty ? nil : lineStrokeIDs
+                ))
+            }
+        }
+
+        let lines = sortedDrawingLines(stableLines + newLines)
+        let text = lines.map(\.text).joined(separator: "\n")
+        guard !text.isEmpty else { return nil }
+        let indexText = indexText(from: lines)
+        return HandwritingOCRResult(
+            text: text,
+            lines: lines,
+            indexText: indexText,
+            strokeIDs: currentStrokeIDs.map(\.uuidString).sorted(),
+            inkHash: inkHash(for: inkData),
+            version: recognitionVersion,
+            recognizedAt: Date()
+        )
+    }
+
+    nonisolated private static func applyLayout(
+        to line: inout NoteHandwritingLine,
+        drawingRect: CGRect,
+        layout: HandwritingImageRenderer.Layout,
+        pageCount: Int
+    ) {
+        let normalized = normalizedRect(forDrawingRect: drawingRect, layout: layout)
+        line.x = Double(normalized.minX)
+        line.y = Double(normalized.minY)
+        line.width = Double(max(normalized.width, 0.001))
+        line.height = Double(max(normalized.height, 0.001))
+        line.page = linePage(forDrawingRect: drawingRect, layout: layout, pageCount: max(pageCount, 1))
+    }
+
+    nonisolated private static func sortedDrawingLines(
+        _ lines: [NoteHandwritingLine]
+    ) -> [NoteHandwritingLine] {
+        lines.sorted { a, b in
+            if let ar = a.drawingRect?.cgRect, let br = b.drawingRect?.cgRect {
+                if abs(ar.midY - br.midY) > 6 { return ar.midY < br.midY }
+                return ar.midX < br.midX
+            }
+            if abs(a.y - b.y) > 0.005 { return a.y < b.y }
+            return a.x < b.x
+        }
+    }
+
+    nonisolated private static func indexText(from lines: [NoteHandwritingLine]) -> String? {
+        var uniqueIndexParts: [String] = []
+        var seen: Set<String> = []
+        for line in lines {
+            for part in [line.text] + (line.alternatives ?? []) {
+                let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty else { continue }
+                let key = normalizedForOverlap(trimmed)
+                guard seen.insert(key).inserted else { continue }
+                uniqueIndexParts.append(trimmed)
+            }
+        }
+        return uniqueIndexParts.isEmpty ? nil : uniqueIndexParts.joined(separator: "\n")
     }
 
     // MARK: - iOS 17–26 Vision multi-language recognition

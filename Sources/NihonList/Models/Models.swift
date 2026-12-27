@@ -528,6 +528,8 @@ struct NoteHandwritingLine: Codable, Hashable, Sendable {
     var drawingRect: HandwritingDrawingRect? = nil
     /// 该行范围内笔迹几何的指纹；指纹未变化时才保留旧识别文本，避免整篇重识别造成文字抖动。
     var strokeSignature: String? = nil
+    /// iOS 27 笔画识别返回的该行笔画 ID；用于编辑后只重新识别发生变化的笔画。
+    var strokeIDs: [String]? = nil
 }
 
 /// 一次手写识别任务的完整结果；`inkHash` 对应被识别墨迹的 SHA256，用于丢弃过期结果。
@@ -536,6 +538,8 @@ struct HandwritingOCRResult: Codable, Hashable, Sendable {
     var lines: [NoteHandwritingLine]
     /// 整篇文档可检索的候选文本（包含多语言候选 / PKStrokeRecognizer 的 indexableContent）。
     var indexText: String? = nil
+    /// iOS 27 识别时整篇绘图包含的全部笔画 ID；用于区分新增笔画与未被任何行收录的旧笔画。
+    var strokeIDs: [String]? = nil
     var inkHash: String
     var version: Int
     var recognizedAt: Date
@@ -569,6 +573,8 @@ struct UserNote: Codable, Hashable {
     var handwritingOCRLines: [NoteHandwritingLine]? = nil
     /// 上述识别结果对应的墨迹 SHA256。
     var handwritingOCRInkHash: String? = nil
+    /// iOS 27 识别时整篇绘图包含的全部笔画 ID。
+    var handwritingOCRStrokeIDs: [String]? = nil
     /// 识别模型 / 算法版本；升级后可据此重新识别。
     var handwritingOCRVersion: Int? = nil
     /// 最近一次手写识别完成时间。
@@ -576,6 +582,7 @@ struct UserNote: Codable, Hashable {
     /// 墨迹刚被编辑前留下的旧识别结果；后台重识别时用它稳定未改动区域，识别完成后清空。
     var handwritingOCRBaselineText: String? = nil
     var handwritingOCRBaselineLines: [NoteHandwritingLine]? = nil
+    var handwritingOCRBaselineStrokeIDs: [String]? = nil
     var handwritingOCRBaselineVersion: Int? = nil
 
     var hasInk: Bool { !(inkData ?? Data()).isEmpty }
@@ -586,10 +593,12 @@ struct UserNote: Codable, Hashable {
         handwritingOCRIndexText = nil
         handwritingOCRLines = nil
         handwritingOCRInkHash = nil
+        handwritingOCRStrokeIDs = nil
         handwritingOCRVersion = nil
         handwritingOCRUpdatedAt = nil
         handwritingOCRBaselineText = nil
         handwritingOCRBaselineLines = nil
+        handwritingOCRBaselineStrokeIDs = nil
         handwritingOCRBaselineVersion = nil
     }
 
@@ -598,10 +607,12 @@ struct UserNote: Codable, Hashable {
     mutating func captureHandwritingOCRBaselineForEdit() {
         let baselineText = handwritingOCRText ?? handwritingOCRBaselineText
         let baselineLines = handwritingOCRLines ?? handwritingOCRBaselineLines
+        let baselineStrokeIDs = handwritingOCRStrokeIDs ?? handwritingOCRBaselineStrokeIDs
         let baselineVersion = handwritingOCRVersion ?? handwritingOCRBaselineVersion
         clearHandwritingOCR()
         handwritingOCRBaselineText = baselineText
         handwritingOCRBaselineLines = baselineLines
+        handwritingOCRBaselineStrokeIDs = baselineStrokeIDs
         handwritingOCRBaselineVersion = baselineVersion
     }
 
