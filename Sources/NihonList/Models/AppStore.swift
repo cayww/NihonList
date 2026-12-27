@@ -178,7 +178,7 @@ final class AppStore: ObservableObject {
             appStoreLogger.warning("数据库尚未就绪，忽略本次保存请求")
             return
         }
-        let autoBackupEnabled = snapshot.settings.autoBackupEnabled
+        let autoBackupEnabled = settings.autoBackupEnabled
         let examAnswers = ExamProgressStore.shared.answers
         let examSessions = ExamSessionStore.shared.sessions
         // 自动备份关闭时保留该标记，否则本次真题作答 / 考试会话变化会被普通保存静默吞掉，
@@ -267,8 +267,8 @@ final class AppStore: ObservableObject {
         let key = aiCacheKey(kind, id: id)
         var map = state.aiExplanations ?? [:]
         let now = Date()
-        let provider = state.settings.aiProvider
-        let model = state.settings.aiModel
+        let provider = settings.aiProvider
+        let model = settings.aiModel
         map[key] = AIExplanation(
             content: content,
             provider: provider.rawValue,
@@ -668,8 +668,8 @@ final class AppStore: ObservableObject {
 
     static let extendedPrefix = "ext:"
 
-    var vocabLibrary: VocabLibrary { state.settings.vocabLibrary }
-    var grammarLibrary: GrammarLibrary { state.settings.grammarLibrary }
+    var vocabLibrary: VocabLibrary { settings.vocabLibrary }
+    var grammarLibrary: GrammarLibrary { settings.grammarLibrary }
 
     /// 计划键所属的内置库（扩展库计划键统一带 `ext:` 前缀）。
     static func library(forPlanKey key: String) -> VocabLibrary {
@@ -718,12 +718,12 @@ final class AppStore: ObservableObject {
 
     /// 依据设置同步两个内置库的当前版本，并清理与当前词库/语法库不匹配的当前计划指针。
     private func applySelectedVocabLibrary(_ library: VocabLibrary) {
-        state.settings.vocabLibraryRaw = library == .standard ? nil : library.rawValue
+        updateSettings { $0.vocabLibraryRaw = library == .standard ? nil : library.rawValue }
         VocabStore.shared.selectLibrary(library)
     }
 
     private func applySelectedGrammarLibrary(_ library: GrammarLibrary) {
-        state.settings.grammarLibraryRaw = library == .standard ? nil : library.rawValue
+        updateSettings { $0.grammarLibraryRaw = library == .standard ? nil : library.rawValue }
         GrammarStore.shared.selectLibrary(library)
     }
 
@@ -953,16 +953,14 @@ final class AppStore: ObservableObject {
         p.lists.count + (p.config.effectiveReviewOffsets.max() ?? 15)
     }
 
-    var settings: AppSettings {
-        get { state.settings }
-        set { state.settings = newValue; scheduleSave() }
-    }
+    var settings: AppSettings { AppSettings() }
 
     func updateSettings(_ body: (inout AppSettings) -> Void) {
-        var s = state.settings
+        var s = settings
         body(&s)
-        state.settings = s
-        scheduleSave()
+        _ = s
+        // 所有配置项由 AppSettings 的 UserDefaults 计算属性即时落盘，这里只通知界面刷新。
+        objectWillChange.send()
     }
 
     // MARK: Word lookup / states
@@ -1068,7 +1066,7 @@ final class AppStore: ObservableObject {
         let ok: Bool
         switch source.subject {
         case .words:
-            state.settings.studyModeRaw = StudyMode.words.rawValue
+            updateSettings { $0.studyModeRaw = StudyMode.words.rawValue }
             let lib = VocabLibrary(rawValue: source.libraryRaw) ?? .standard
             switch source.kind {
             case .level(let raw):
@@ -1078,7 +1076,7 @@ final class AppStore: ObservableObject {
                 ok = startCollectionPlan(collectionID: id, totalLists: totalLists, sequential: sequential, reviewOffsets: reviewOffsets, library: lib)
             }
         case .grammar:
-            state.settings.studyModeRaw = StudyMode.grammar.rawValue
+            updateSettings { $0.studyModeRaw = StudyMode.grammar.rawValue }
             let lib = GrammarLibrary(rawValue: source.libraryRaw) ?? .standard
             switch source.kind {
             case .level(let level):

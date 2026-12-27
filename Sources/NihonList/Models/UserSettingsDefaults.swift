@@ -17,12 +17,24 @@ enum UserSettingsKeys {
     static let aiEndpoint = "settings.aiEndpoint"
     static let aiModel = "settings.aiModel"
     static let autoBackupEnabled = "settings.autoBackupEnabled"
-    static let migratedFromSQLite = "settings.migratedFromSQLite"
+    static let playMeaningInDictation = "settings.playMeaningInDictation"
+    static let studyModeRaw = "settings.studyModeRaw"
+    static let vocabLibraryRaw = "settings.vocabLibraryRaw"
+    static let grammarLibraryRaw = "settings.grammarLibraryRaw"
+    static let grammarDefaultLevelRaw = "settings.grammarDefaultLevelRaw"
+    static let dictationRepeatCount = "settings.dictationRepeatCount"
+    static let dictationInterval = "settings.dictationInterval"
+    static let dictationAutoNext = "settings.dictationAutoNext"
+    static let dictationLoopPlaylist = "settings.dictationLoopPlaylist"
+    static let dictationContentModeRaw = "settings.dictationContentModeRaw"
+    static let migratedFromSQLiteV2 = "settings.migratedFromSQLite.v2"
 
     static let allPreferenceKeys: [String] = [
         displayMode, singleStyle, tapBehavior, grammarDisplayMode, grammarTapBehavior,
         speechRate, reminderEnabled, reminderHour, reminderMinute, appBadgeEnabled,
         dictionaries, aiEndpoint, aiModel, autoBackupEnabled,
+        playMeaningInDictation, studyModeRaw, vocabLibraryRaw, grammarLibraryRaw, grammarDefaultLevelRaw,
+        dictationRepeatCount, dictationInterval, dictationAutoNext, dictationLoopPlaylist, dictationContentModeRaw,
     ]
 }
 
@@ -168,6 +180,92 @@ extension AppSettings {
         get { userSettingsDefaults.object(forKey: UserSettingsKeys.autoBackupEnabled) as? Bool ?? true }
         set { userSettingsDefaults.set(newValue, forKey: UserSettingsKeys.autoBackupEnabled) }
     }
+
+    var playMeaningInDictation: Bool {
+        get { userSettingsDefaults.object(forKey: UserSettingsKeys.playMeaningInDictation) as? Bool ?? false }
+        set { userSettingsDefaults.set(newValue, forKey: UserSettingsKeys.playMeaningInDictation) }
+    }
+
+    private func optionalString(_ key: String) -> String? {
+        userSettingsDefaults.string(forKey: key)
+    }
+
+    private func setOptionalString(_ value: String?, forKey key: String) {
+        if let value {
+            userSettingsDefaults.set(value, forKey: key)
+        } else {
+            userSettingsDefaults.removeObject(forKey: key)
+        }
+    }
+
+    var studyModeRaw: String? {
+        get { optionalString(UserSettingsKeys.studyModeRaw) }
+        set { setOptionalString(newValue, forKey: UserSettingsKeys.studyModeRaw) }
+    }
+
+    var vocabLibraryRaw: String? {
+        get { optionalString(UserSettingsKeys.vocabLibraryRaw) }
+        set { setOptionalString(newValue, forKey: UserSettingsKeys.vocabLibraryRaw) }
+    }
+
+    var grammarLibraryRaw: String? {
+        get { optionalString(UserSettingsKeys.grammarLibraryRaw) }
+        set { setOptionalString(newValue, forKey: UserSettingsKeys.grammarLibraryRaw) }
+    }
+
+    var grammarDefaultLevelRaw: String? {
+        get { optionalString(UserSettingsKeys.grammarDefaultLevelRaw) }
+        set { setOptionalString(newValue, forKey: UserSettingsKeys.grammarDefaultLevelRaw) }
+    }
+
+    var dictationRepeatCount: Int? {
+        get { userSettingsDefaults.object(forKey: UserSettingsKeys.dictationRepeatCount) as? Int }
+        set {
+            if let newValue {
+                userSettingsDefaults.set(newValue, forKey: UserSettingsKeys.dictationRepeatCount)
+            } else {
+                userSettingsDefaults.removeObject(forKey: UserSettingsKeys.dictationRepeatCount)
+            }
+        }
+    }
+
+    var dictationInterval: Double? {
+        get { userSettingsDefaults.object(forKey: UserSettingsKeys.dictationInterval) as? Double }
+        set {
+            if let newValue {
+                userSettingsDefaults.set(newValue, forKey: UserSettingsKeys.dictationInterval)
+            } else {
+                userSettingsDefaults.removeObject(forKey: UserSettingsKeys.dictationInterval)
+            }
+        }
+    }
+
+    var dictationAutoNext: Bool? {
+        get { userSettingsDefaults.object(forKey: UserSettingsKeys.dictationAutoNext) as? Bool }
+        set {
+            if let newValue {
+                userSettingsDefaults.set(newValue, forKey: UserSettingsKeys.dictationAutoNext)
+            } else {
+                userSettingsDefaults.removeObject(forKey: UserSettingsKeys.dictationAutoNext)
+            }
+        }
+    }
+
+    var dictationLoopPlaylist: Bool? {
+        get { userSettingsDefaults.object(forKey: UserSettingsKeys.dictationLoopPlaylist) as? Bool }
+        set {
+            if let newValue {
+                userSettingsDefaults.set(newValue, forKey: UserSettingsKeys.dictationLoopPlaylist)
+            } else {
+                userSettingsDefaults.removeObject(forKey: UserSettingsKeys.dictationLoopPlaylist)
+            }
+        }
+    }
+
+    var dictationContentModeRaw: String? {
+        get { optionalString(UserSettingsKeys.dictationContentModeRaw) }
+        set { setOptionalString(newValue, forKey: UserSettingsKeys.dictationContentModeRaw) }
+    }
 }
 
 /// 清理「重置全部数据」时需要恢复默认值的 UserDefaults 偏好。
@@ -195,59 +293,60 @@ private struct LegacyAppSettings: Decodable {
     var aiEndpoint: String?
     var aiModel: String?
     var autoBackupEnabled: Bool?
+    var playMeaningInDictation: Bool?
+    var studyModeRaw: String?
+    var vocabLibraryRaw: String?
+    var grammarLibraryRaw: String?
+    var grammarDefaultLevelRaw: String?
+    var dictationRepeatCount: Int?
+    var dictationInterval: Double?
+    var dictationAutoNext: Bool?
+    var dictationLoopPlaylist: Bool?
+    var dictationContentModeRaw: String?
 }
 
 enum UserSettingsMigration {
-    /// 将旧版 SQLite settings JSON 中的界面偏好迁移到 UserDefaults，只执行一次。
+    /// 将旧版 SQLite settings JSON 中的所有配置迁移到 UserDefaults，只执行一次。
+    /// 已存在同名的 UserDefaults 键时保留当前值，避免覆盖用户在新版中已修改的偏好。
     static func migrateIfNeeded(fromLegacySettingsJSON json: String) {
         let defaults = UserDefaults.standard
-        guard !defaults.bool(forKey: UserSettingsKeys.migratedFromSQLite) else { return }
+        guard !defaults.bool(forKey: UserSettingsKeys.migratedFromSQLiteV2) else { return }
         guard let data = json.data(using: .utf8),
               let legacy = try? JSONDecoder().decode(LegacyAppSettings.self, from: data) else { return }
 
-        if let value = legacy.displayMode {
-            defaults.set(value.rawValue, forKey: UserSettingsKeys.displayMode)
+        func migrate(_ value: Any?, forKey key: String) {
+            guard defaults.object(forKey: key) == nil, let value else { return }
+            defaults.set(value, forKey: key)
         }
-        if let value = legacy.singleStyle {
-            defaults.set(value.rawValue, forKey: UserSettingsKeys.singleStyle)
-        }
-        if let value = legacy.tapBehavior {
-            defaults.set(value.rawValue, forKey: UserSettingsKeys.tapBehavior)
-        }
-        if let value = legacy.grammarDisplayModeRaw {
-            defaults.set(value, forKey: UserSettingsKeys.grammarDisplayMode)
-        }
-        if let value = legacy.grammarTapBehaviorRaw {
-            defaults.set(value, forKey: UserSettingsKeys.grammarTapBehavior)
-        }
-        if let value = legacy.speechRate {
-            defaults.set(value, forKey: UserSettingsKeys.speechRate)
-        }
-        if let value = legacy.reminderEnabled {
-            defaults.set(value, forKey: UserSettingsKeys.reminderEnabled)
-        }
-        if let value = legacy.reminderHour {
-            defaults.set(value, forKey: UserSettingsKeys.reminderHour)
-        }
-        if let value = legacy.reminderMinute {
-            defaults.set(value, forKey: UserSettingsKeys.reminderMinute)
-        }
-        if let value = legacy.appBadgeEnabled {
-            defaults.set(value, forKey: UserSettingsKeys.appBadgeEnabled)
-        }
-        if let value = legacy.dictionaries,
-           let data = try? JSONEncoder().encode(value) {
+
+        migrate(legacy.displayMode?.rawValue, forKey: UserSettingsKeys.displayMode)
+        migrate(legacy.singleStyle?.rawValue, forKey: UserSettingsKeys.singleStyle)
+        migrate(legacy.tapBehavior?.rawValue, forKey: UserSettingsKeys.tapBehavior)
+        migrate(legacy.grammarDisplayModeRaw, forKey: UserSettingsKeys.grammarDisplayMode)
+        migrate(legacy.grammarTapBehaviorRaw, forKey: UserSettingsKeys.grammarTapBehavior)
+        migrate(legacy.speechRate, forKey: UserSettingsKeys.speechRate)
+        migrate(legacy.reminderEnabled, forKey: UserSettingsKeys.reminderEnabled)
+        migrate(legacy.reminderHour, forKey: UserSettingsKeys.reminderHour)
+        migrate(legacy.reminderMinute, forKey: UserSettingsKeys.reminderMinute)
+        migrate(legacy.appBadgeEnabled, forKey: UserSettingsKeys.appBadgeEnabled)
+        if let dictionaries = legacy.dictionaries,
+           let data = try? JSONEncoder().encode(dictionaries),
+           defaults.object(forKey: UserSettingsKeys.dictionaries) == nil {
             defaults.set(data, forKey: UserSettingsKeys.dictionaries)
         }
-        if let value = legacy.aiEndpoint {
-            defaults.set(value, forKey: UserSettingsKeys.aiEndpoint)
-        }
-        if let value = legacy.aiModel {
-            defaults.set(value, forKey: UserSettingsKeys.aiModel)
-        }
-        if let value = legacy.autoBackupEnabled {
-            defaults.set(value, forKey: UserSettingsKeys.autoBackupEnabled)
-        }
-        defaults.set(true, forKey: UserSettingsKeys.migratedFromSQLite)
+        migrate(legacy.aiEndpoint, forKey: UserSettingsKeys.aiEndpoint)
+        migrate(legacy.aiModel, forKey: UserSettingsKeys.aiModel)
+        migrate(legacy.autoBackupEnabled, forKey: UserSettingsKeys.autoBackupEnabled)
+        migrate(legacy.playMeaningInDictation, forKey: UserSettingsKeys.playMeaningInDictation)
+        migrate(legacy.studyModeRaw, forKey: UserSettingsKeys.studyModeRaw)
+        migrate(legacy.vocabLibraryRaw, forKey: UserSettingsKeys.vocabLibraryRaw)
+        migrate(legacy.grammarLibraryRaw, forKey: UserSettingsKeys.grammarLibraryRaw)
+        migrate(legacy.grammarDefaultLevelRaw, forKey: UserSettingsKeys.grammarDefaultLevelRaw)
+        migrate(legacy.dictationRepeatCount, forKey: UserSettingsKeys.dictationRepeatCount)
+        migrate(legacy.dictationInterval, forKey: UserSettingsKeys.dictationInterval)
+        migrate(legacy.dictationAutoNext, forKey: UserSettingsKeys.dictationAutoNext)
+        migrate(legacy.dictationLoopPlaylist, forKey: UserSettingsKeys.dictationLoopPlaylist)
+        migrate(legacy.dictationContentModeRaw, forKey: UserSettingsKeys.dictationContentModeRaw)
+        defaults.set(true, forKey: UserSettingsKeys.migratedFromSQLiteV2)
     }
 }

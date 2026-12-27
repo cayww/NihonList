@@ -32,13 +32,13 @@ final class SyncCoreTests: XCTestCase {
     func testReadAllDomainFilesSingleDeviceReturnsLocalDataWithoutQuietRoundDelay() async throws {
         let ownID = UUID()
         let payload = Data("{\"ok\":true}".utf8)
-        try SyncFileStore.writeDomainData(payload, domain: .preferences, in: directory, deviceID: ownID)
+        try SyncFileStore.writeDomainData(payload, domain: .meta, in: directory, deviceID: ownID)
 
         let startedAt = Date()
         let result = try await SyncFileStore.readAllDomainFiles(in: directory, excludingDeviceID: ownID)
         let elapsed = Date().timeIntervalSince(startedAt)
 
-        XCTAssertEqual(result.files[.preferences], [payload])
+        XCTAssertEqual(result.files[.meta], [payload])
         XCTAssertFalse(result.hasPendingDownloads)
         // 旧实现即使只有本机设备目录也要走 3 轮 quiet-round（约 0.75s），这里守住单设备快速返回。
         XCTAssertLessThan(elapsed, 0.6, "单设备且无远端目录时不应等待多轮 quiet-round")

@@ -284,25 +284,8 @@ struct OnlineDictionary: Codable, Identifiable, Hashable {
 }
 
 /// 应用设置快照。
-/// 界面偏好（显示模式、发音、提醒、词典与 AI、自动备份）实际持久化在 `UserDefaults`，
-/// 由 `UserSettingsDefaults` 扩展提供计算属性；这里只保留仍需随 SQLite 状态保存的字段。
-struct AppSettings: Codable, Equatable {
-    var playMeaningInDictation: Bool = false
-    /// 主界面上次所在模式（记单词 / 记语法）。
-    var studyModeRaw: String? = nil
-    /// 内置词库版本（标准 / 扩展）；nil 表示标准。
-    var vocabLibraryRaw: String? = nil
-    /// 内置语法库版本（标准 / 扩展）；nil 表示标准。
-    var grammarLibraryRaw: String? = nil
-    /// 记语法：进入时默认选中的级别（全部 / N1…N5）。
-    var grammarDefaultLevelRaw: String? = nil
-    /// 听写设置（可选字段兼容旧 state.json）。
-    var dictationRepeatCount: Int? = nil
-    var dictationInterval: Double? = nil
-    var dictationAutoNext: Bool? = nil
-    var dictationLoopPlaylist: Bool? = nil
-    var dictationContentModeRaw: String? = nil
-
+/// 全部配置项实际持久化在 `UserDefaults`，由 `UserSettingsDefaults` 扩展提供计算属性。
+struct AppSettings {
     /// 当前生效的 AI 服务商（按接口域名自动识别）。
     var aiProvider: AIProvider {
         AIProvider.matching(endpoint: aiEndpoint) ?? .custom
@@ -489,7 +472,6 @@ struct QuizBucket: Codable, Hashable {
 }
 
 struct PersistedState: Codable, Equatable {
-    var settings: AppSettings = AppSettings()
     var wordStates: [String: WordState] = [:]
     var plans: [String: PlanProgress] = [:]
     var lastLevelRaw: String?

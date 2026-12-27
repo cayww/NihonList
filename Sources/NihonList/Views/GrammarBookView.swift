@@ -107,7 +107,7 @@ struct GrammarBookView: View {
             }
             .onAppear { rebuild() }
             .onChange(of: store.state.grammarStates) { _, _ in rebuild() }
-            .onChange(of: store.state.settings.grammarDisplayMode) { _, _ in rebuild() }
+            .onChange(of: store.settings.grammarDisplayMode) { _, _ in rebuild() }
             .onChange(of: settledQuery) { _, _ in rebuild() }
             .onChange(of: sort) { _, _ in rebuild() }
             .onDebouncedSearch(query) { value in settledQuery = value }

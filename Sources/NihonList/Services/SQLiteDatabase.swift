@@ -5,7 +5,7 @@ import os
 private let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 private let sqliteLogger = Logger(subsystem: Bundle.main.bundleIdentifier ?? "NihonList", category: "SQLite")
 
-/// 基于 SQLite 的持久化层：保存学习数据（settings / 单词状态 / 计划 / 打卡 / 语法状态 /
+/// 基于 SQLite 的持久化层：保存学习数据（单词状态 / 计划 / 打卡 / 语法状态 /
 /// 考试记录 / 学习时长 / 测试统计 / 练习作答等）与 AI 释义缓存。每个表的主键用业务 ID，所有写入在同一事务内完成；
 /// 各方法通过内部串行队列串行化，可从任意线程调用。
 /// 所有访问都在内部串行队列上执行，可安全跨线程传递引用。
@@ -38,10 +38,6 @@ final class SQLiteDatabase: @unchecked Sendable {
         CREATE TABLE IF NOT EXISTS meta (
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS settings (
-            id INTEGER PRIMARY KEY CHECK (id = 1),
-            json TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS word_states (
             word_id TEXT PRIMARY KEY,
@@ -123,15 +119,18 @@ final class SQLiteDatabase: @unchecked Sendable {
     func loadState() -> PersistedState? {
         queue.sync {
             guard db != nil else { return nil }
+
+            // 旧版本把配置项存在 settings 表：读取并迁移到 UserDefaults 后删除该表。
+            if tableExists("settings") {
+                if let json = singleText("SELECT json FROM settings WHERE id = 1") {
+                    UserSettingsMigration.migrateIfNeeded(fromLegacySettingsJSON: json)
+                }
+                exec("DROP TABLE IF EXISTS settings;")
+            }
+
             guard metaValue("schema_version") != nil else { return nil }
 
             var state = PersistedState()
-            if let json = singleText("SELECT json FROM settings WHERE id = 1") {
-                UserSettingsMigration.migrateIfNeeded(fromLegacySettingsJSON: json)
-                if let settings = decodeJSON(AppSettings.self, from: json) {
-                    state.settings = settings
-                }
-            }
             state.lastLevelRaw = metaValue("last_level_raw")
             state.grammarLastKeyRaw = metaValue("grammar_last_key_raw")
 
@@ -315,11 +314,6 @@ final class SQLiteDatabase: @unchecked Sendable {
 
     /// 在已开启的事务内写入全部表；任一步出错抛出，由调用方回滚。
     private func writeAll(_ state: PersistedState) throws {
-        try run("INSERT OR REPLACE INTO settings (id, json) VALUES (1, ?)") { stmt in
-            bindText(stmt, 1, try encodeJSONStrict(state.settings))
-            try step(stmt)
-        }
-
         try execChecked("DELETE FROM meta;")
         try setMetaChecked("schema_version", "1")
         if let raw = state.lastLevelRaw { try setMetaChecked("last_level_raw", raw) }
@@ -667,6 +661,13 @@ final class SQLiteDatabase: @unchecked Sendable {
             return nil
         }
         return stmt
+    }
+
+    private func tableExists(_ name: String) -> Bool {
+        guard let stmt = prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?") else { return false }
+        defer { sqlite3_finalize(stmt) }
+        bindText(stmt, 1, name)
+        return sqlite3_step(stmt) == SQLITE_ROW
     }
 
     private func singleText(_ sql: String) -> String? {

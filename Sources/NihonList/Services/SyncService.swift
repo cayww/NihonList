@@ -567,7 +567,6 @@ final class SyncService: ObservableObject {
         }
 
         let state = local
-        let prefRecords = try decodeMap(.preferences, JSONValue.self)
         let wordRecords = try decodeMap(.wordStates, WordState.self)
         let grammarRecords = try decodeMap(.grammarStates, GrammarState.self)
         let wordPlanRecords = try decodeMap(.wordPlans, PlanProgress.self)
@@ -588,14 +587,13 @@ final class SyncService: ObservableObject {
         func hasEntries<T: Codable & Equatable>(_ records: [SyncRecord<SyncedMap<T>>]) -> Bool {
             records.contains { !($0.payload?.entries.isEmpty ?? true) }
         }
-        let hadRemoteEntries = hasEntries(prefRecords) || hasEntries(wordRecords) || hasEntries(grammarRecords)
+        let hadRemoteEntries = hasEntries(wordRecords) || hasEntries(grammarRecords)
             || hasEntries(wordPlanRecords) || hasEntries(grammarPlanRecords) || hasEntries(studyRecords)
             || hasEntries(aiRecords) || hasEntries(wrongBookRecords) || hasEntries(notesRecords)
             || hasEntries(sentenceRecords) || hasEntries(examRecordRecords) || hasEntries(studySessionRecords)
             || hasEntries(quizBucketRecords) || hasEntries(examAnswerRecords)
             || hasEntries(examSessionRecords) || hasEntries(examSessionAnswerRecords) || hasEntries(metaRecords)
 
-        let pref = try SyncMergeEngine.mergePreferences(local: state.settings, known: knownMeta.preferences, records: prefRecords, clock: clock)
         let words = try SyncMergeEngine.mergeCollection(domain: .wordStates, localItems: state.wordStates, known: knownMeta.known(for: .wordStates), records: wordRecords, clock: clock)
         let grammar = try SyncMergeEngine.mergeCollection(domain: .grammarStates, localItems: state.grammarStates ?? [:], known: knownMeta.known(for: .grammarStates), records: grammarRecords, clock: clock)
         let wordPlans = try SyncMergeEngine.mergeCollection(domain: .wordPlans, localItems: state.plans, known: knownMeta.known(for: .wordPlans), records: wordPlanRecords, clock: clock)
@@ -669,7 +667,6 @@ final class SyncService: ObservableObject {
         let meta = try SyncMergeEngine.mergeCollection(domain: .meta, localItems: localMetaItems, known: knownMeta.known(for: .meta), records: metaRecords, clock: clock)
 
         var newState = state
-        newState.settings = pref.settings
         newState.wordStates = words.items
         newState.grammarStates = grammar.items
         newState.plans = wordPlans.items
@@ -697,7 +694,7 @@ final class SyncService: ObservableObject {
             newExamSessions[examID] = ExamSessionSnapshot(meta: sessionMeta, answers: sessionAnswersByExam[examID] ?? [:])
         }
 
-        let anyLocalEdits = pref.localEdits || words.localEdits || grammar.localEdits || wordPlans.localEdits
+        let anyLocalEdits = words.localEdits || grammar.localEdits || wordPlans.localEdits
             || grammarPlans.localEdits || study.localEdits
             || ai.localEdits || wrongBook.localEdits || notes.localEdits || sentences.localEdits
             || examRecords.localEdits || studySessions.localEdits || quizBuckets.localEdits
@@ -713,7 +710,6 @@ final class SyncService: ObservableObject {
             let record = try clock.makeRecord(payload)
             writes.append((domain, try JSONEncoder().encode(record)))
         }
-        try appendWrite(.preferences, pref.payload, pref.needsPublish)
         try appendWrite(.wordStates, words.payload, words.needsPublish)
         try appendWrite(.grammarStates, grammar.payload, grammar.needsPublish)
         try appendWrite(.wordPlans, wordPlans.payload, wordPlans.needsPublish)
@@ -732,7 +728,6 @@ final class SyncService: ObservableObject {
         try appendWrite(.meta, meta.payload, meta.needsPublish)
 
         var newKnown = knownMeta
-        newKnown.preferences = pref.known
         newKnown.setKnown(words.known, for: .wordStates)
         newKnown.setKnown(grammar.known, for: .grammarStates)
         newKnown.setKnown(wordPlans.known, for: .wordPlans)
