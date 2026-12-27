@@ -126,9 +126,11 @@ final class SQLiteDatabase: @unchecked Sendable {
             guard metaValue("schema_version") != nil else { return nil }
 
             var state = PersistedState()
-            if let json = singleText("SELECT json FROM settings WHERE id = 1"),
-               let settings = decodeJSON(AppSettings.self, from: json) {
-                state.settings = settings
+            if let json = singleText("SELECT json FROM settings WHERE id = 1") {
+                UserSettingsMigration.migrateIfNeeded(fromLegacySettingsJSON: json)
+                if let settings = decodeJSON(AppSettings.self, from: json) {
+                    state.settings = settings
+                }
             }
             state.lastLevelRaw = metaValue("last_level_raw")
             state.grammarLastKeyRaw = metaValue("grammar_last_key_raw")

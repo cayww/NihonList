@@ -1258,6 +1258,7 @@ final class AppStore: ObservableObject {
         ExamProgressStore.shared.resetAll()
         ExamSessionStore.shared.removeAll()
         UserDefaults.standard.removeObject(forKey: Self.setupSkippedKey)
+        UserSettingsDefaults.reset()
         saveNow()
     }
 

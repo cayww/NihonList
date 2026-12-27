@@ -283,19 +283,11 @@ struct OnlineDictionary: Codable, Identifiable, Hashable {
     var builtin: Bool
 }
 
+/// 应用设置快照。
+/// 界面偏好（显示模式、发音、提醒、词典与 AI、自动备份）实际持久化在 `UserDefaults`，
+/// 由 `UserSettingsDefaults` 扩展提供计算属性；这里只保留仍需随 SQLite 状态保存的字段。
 struct AppSettings: Codable, Equatable {
-    var tapBehavior: TapBehavior = .default
-    var singleStyle: SingleStyle = .slide
-    var displayMode: DisplayMode = .bilingual
-    var speechRate: Double = 0.45
     var playMeaningInDictation: Bool = false
-    var dictionaries: [OnlineDictionary] = AppSettings.defaultDictionaries
-    var reminderEnabled: Bool = false
-    var reminderHour: Int = 20
-    var reminderMinute: Int = 0
-    var autoBackupEnabled: Bool = true
-    var aiEndpoint: String = "https://api.deepseek.com/chat/completions"
-    var aiModel: String = "deepseek-chat"
     /// 主界面上次所在模式（记单词 / 记语法）。
     var studyModeRaw: String? = nil
     /// 内置词库版本（标准 / 扩展）；nil 表示标准。
@@ -304,18 +296,12 @@ struct AppSettings: Codable, Equatable {
     var grammarLibraryRaw: String? = nil
     /// 记语法：进入时默认选中的级别（全部 / N1…N5）。
     var grammarDefaultLevelRaw: String? = nil
-    /// 记语法：列表显示模式（双语 / 只显示日语 / 只显示中文），默认双语。
-    var grammarDisplayModeRaw: String? = nil
-    /// 记语法：单击语法行的行为，默认「不熟次数 +1」。
-    var grammarTapBehaviorRaw: String? = nil
     /// 听写设置（可选字段兼容旧 state.json）。
     var dictationRepeatCount: Int? = nil
     var dictationInterval: Double? = nil
     var dictationAutoNext: Bool? = nil
     var dictationLoopPlaylist: Bool? = nil
     var dictationContentModeRaw: String? = nil
-    /// 桌面图标角标（显示今日剩余学习任务组数）；nil 默认关闭。
-    var appBadgeEnabled: Bool? = nil
 
     /// 当前生效的 AI 服务商（按接口域名自动识别）。
     var aiProvider: AIProvider {
@@ -351,13 +337,6 @@ extension AppSettings {
         return GrammarStore.allLevelTag
     }
 
-    var grammarDisplayMode: DisplayMode {
-        if let raw = grammarDisplayModeRaw, let mode = DisplayMode(rawValue: raw) {
-            return mode
-        }
-        return .bilingual
-    }
-
     var dictationRepeatCountValue: Int { dictationRepeatCount ?? 2 }
 
     var dictationIntervalValue: Double { dictationInterval ?? 1.0 }
@@ -373,14 +352,6 @@ extension AppSettings {
         return .chineseOnly
     }
 
-    var appBadgeEnabledValue: Bool { appBadgeEnabled ?? false }
-
-    var grammarTapBehavior: GrammarTapBehavior {
-        if let raw = grammarTapBehaviorRaw, let behavior = GrammarTapBehavior(rawValue: raw) {
-            return behavior
-        }
-        return .default
-    }
 }
 
 struct WordState: Codable, Equatable {
