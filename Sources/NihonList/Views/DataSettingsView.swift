@@ -12,8 +12,7 @@ struct DataSettingsView: View {
     @State private var showExporter = false
     @State private var showImporter = false
     @State private var pendingImportData: Data?
-    @State private var confirmImport = false
-    @State private var confirmReset = false
+    @State private var pendingAction: DataSettingsAction?
     @State private var importMessage: String?
     @State private var showSyncFolderImporter = false
 
@@ -52,7 +51,7 @@ struct DataSettingsView: View {
 
             Section {
                 Button("重置全部数据", role: .destructive) {
-                    confirmReset = true
+                    pendingAction = .resetAll
                 }
             } header: {
                 Text("重置")
@@ -60,19 +59,6 @@ struct DataSettingsView: View {
         }
         .navigationTitle("备份与重置")
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog(
-            "重置全部数据？",
-            isPresented: $confirmReset,
-            titleVisibility: .visible
-        ) {
-            Button("重置全部数据", role: .destructive) {
-                store.resetAllData()
-                onClose()
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("所有词库的学习计划、打卡记录、考试记录、练习作答、学习统计、生词本、手动添加的单词与设置都会被清空，且无法恢复。")
-        }
         .fileExporter(
             isPresented: $showExporter,
             document: exportDocument,
@@ -98,7 +84,7 @@ struct DataSettingsView: View {
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
                 if let data = try? Data(contentsOf: url) {
                     pendingImportData = data
-                    confirmImport = true
+                    pendingAction = .importBackup
                 } else {
                     importMessage = "无法读取所选文件。"
                 }
@@ -106,12 +92,14 @@ struct DataSettingsView: View {
                 importMessage = "导入失败：\(error.localizedDescription)"
             }
         }
-        .confirmationDialog(
-            "导入备份并覆盖当前数据？",
-            isPresented: $confirmImport,
-            titleVisibility: .visible
-        ) {
-            Button("导入并覆盖", role: .destructive) {
+        .settingsConfirmDialog($pendingAction, onCancel: {
+            pendingImportData = nil
+        }) { action in
+            switch action {
+            case .resetAll:
+                store.resetAllData()
+                onClose()
+            case .importBackup:
                 if let data = pendingImportData, store.importBackup(from: data) {
                     importMessage = "导入成功，已恢复全部数据。"
                 } else {
@@ -119,9 +107,6 @@ struct DataSettingsView: View {
                 }
                 pendingImportData = nil
             }
-            Button("取消", role: .cancel) { pendingImportData = nil }
-        } message: {
-            Text("当前的全部学习数据、练习作答与设置将被备份文件中的内容替换。")
         }
         .alert("数据备份", isPresented: Binding(
             get: { importMessage != nil },
@@ -264,4 +249,42 @@ private struct FolderPicker: UIViewControllerRepresentable {
             parent.onCancel()
         }
     }
+}
+
+
+private enum DataSettingsAction: SettingsConfirmAction {
+    case resetAll
+    case importBackup
+
+    var id: String {
+        switch self {
+        case .resetAll: return "resetAll"
+        case .importBackup: return "importBackup"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .resetAll: return "重置全部数据？"
+        case .importBackup: return "导入备份并覆盖当前数据？"
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .resetAll:
+            return "所有词库的学习计划、打卡记录、考试记录、练习作答、学习统计、生词本、手动添加的单词与设置都会被清空，且无法恢复。"
+        case .importBackup:
+            return "当前的全部学习数据、练习作答与设置将被备份文件中的内容替换。"
+        }
+    }
+
+    var confirmLabel: String {
+        switch self {
+        case .resetAll: return "重置全部数据"
+        case .importBackup: return "导入并覆盖"
+        }
+    }
+
+    var confirmRole: ButtonRole? { .destructive }
 }
