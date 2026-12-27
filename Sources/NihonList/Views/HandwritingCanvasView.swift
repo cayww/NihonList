@@ -13,8 +13,19 @@ final class NoteInkStore: ObservableObject {
     weak var canvas: PKCanvasView?
 
     init(data: Data = Data()) {
-        self.data = data
-        self.isEmpty = data.isEmpty
+        let normalized = Self.normalizedInkData(data)
+        self.data = normalized
+        self.isEmpty = normalized.isEmpty
+    }
+
+    /// PencilKit 的空画布编码后仍带有容器字节，不能只靠 `Data.isEmpty` 判断。
+    /// 解码后没有任何笔画时统一归一化为空 Data，避免空手写被当成有效内容保存。
+    static func normalizedInkData(_ data: Data) -> Data {
+        guard !data.isEmpty else { return Data() }
+        guard let drawing = try? PKDrawing(data: data), !drawing.strokes.isEmpty else {
+            return Data()
+        }
+        return data
     }
 
     func update(_ newData: Data, deferPublish: Bool = false) {
@@ -35,7 +46,7 @@ final class NoteInkStore: ObservableObject {
     /// 保存前从画布读取一次最新墨迹，避免刚抬笔就点返回时丢最后一笔。
     func syncFromCanvas() {
         guard let canvas else { return }
-        let latest = canvas.drawing.dataRepresentation()
+        let latest = canvas.drawing.strokes.isEmpty ? Data() : canvas.drawing.dataRepresentation()
         if latest != data { update(latest) }
     }
 
@@ -318,7 +329,9 @@ struct HandwritingCanvasView: UIViewRepresentable {
             ink?.updatePageInfo(current: current, total: total)
         }
         container.paperStyle = paperStyle
-        if !ink.data.isEmpty, let drawing = try? PKDrawing(data: ink.data) {
+        if !ink.data.isEmpty,
+           let drawing = try? PKDrawing(data: ink.data),
+           !drawing.strokes.isEmpty {
             canvas.drawing = drawing
             let bottom = drawing.bounds.maxY
             if bottom.isFinite, bottom > 0 {
@@ -410,7 +423,7 @@ struct HandwritingCanvasView: UIViewRepresentable {
         func flush(from canvasView: PKCanvasView, deferPublish: Bool = false) {
             pendingFlush?.cancel()
             pendingFlush = nil
-            let data = canvasView.drawing.dataRepresentation()
+            let data = canvasView.drawing.strokes.isEmpty ? Data() : canvasView.drawing.dataRepresentation()
             guard data != lastSyncedData else { return }
             lastSyncedData = data
             ink.update(data, deferPublish: deferPublish)

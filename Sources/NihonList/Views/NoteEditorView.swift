@@ -69,7 +69,7 @@ struct NoteEditorView: View {
         _isPinned = State(initialValue: initialPinned)
         _ink = StateObject(wrappedValue: NoteInkStore(data: initialInkData))
         let hasText = !initialText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let hasInk = !initialInkData.isEmpty
+        let hasInk = !NoteInkStore.normalizedInkData(initialInkData).isEmpty
         // 只有「已有文字内容」时才默认进入只读排版预览；纯手写、仅标题与空笔记直接编辑。
         _isEditing = State(initialValue: !hasText)
         _editMode = State(initialValue: hasInk && !hasText ? .ink : .text)
@@ -338,12 +338,13 @@ struct NoteEditorView: View {
                 .textFieldStyle(.plain)
                 .submitLabel(.done)
                 .lineLimit(1)
+                // 固定输入框高度，避免结束编辑后系统重算 intrinsic 高度导致胶囊变矮。
+                .frame(height: 18)
                 .accessibilityLabel("笔记分组")
         }
         .padding(.horizontal, 9)
-        .padding(.vertical, 5)
+        .frame(minWidth: 92, maxWidth: 180, minHeight: 28, alignment: .leading)
         .background(Capsule().fill(Color.softFill))
-        .frame(minWidth: 92, maxWidth: 180, alignment: .leading)
     }
 
     private var editorHeader: some View {
@@ -707,7 +708,7 @@ struct NoteEditorView: View {
     private func save() {
         guard !isDeleted else { return }
         ink.syncFromCanvas()
-        let inkData: Data? = ink.data.isEmpty ? nil : ink.data
+        let inkData: Data? = ink.isEmpty ? nil : ink.data
         if isCustomNote {
             store.setCustomNote(
                 key: noteKey,
