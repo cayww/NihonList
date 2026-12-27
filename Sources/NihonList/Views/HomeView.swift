@@ -133,6 +133,56 @@ private struct HomeLayoutSpec {
     }
 }
 
+/// 宽屏左列：把「今日计划」和「本月打卡」按相同高度排布。
+/// 有富余高度时平分列高；测量或回退滚动时按两张卡中较高的自然高度对齐，避免内容被压缩裁切。
+private struct EqualHeightColumnLayout: Layout {
+    var spacing: CGFloat
+
+    func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        let naturalHeights = subviews.map {
+            $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        }
+        let tallest = naturalHeights.max() ?? 0
+        let totalSpacing = spacing * CGFloat(subviews.count - 1)
+        let naturalHeight = tallest * CGFloat(subviews.count) + totalSpacing
+
+        if let proposedHeight = proposal.height, proposedHeight.isFinite {
+            let equalHeight = (proposedHeight - totalSpacing) / CGFloat(subviews.count)
+            // 只有平分后的高度足以容纳最高卡片时才撑满；否则保留自然高度。
+            if equalHeight >= tallest {
+                return CGSize(width: width, height: proposedHeight)
+            }
+        }
+        return CGSize(width: width, height: naturalHeight)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        guard !subviews.isEmpty else { return }
+        let count = CGFloat(subviews.count)
+        let totalSpacing = spacing * (count - 1)
+        let cardHeight = max(0, (bounds.height - totalSpacing) / count)
+        for (index, subview) in subviews.enumerated() {
+            let y = bounds.minY + CGFloat(index) * (cardHeight + spacing)
+            subview.place(
+                at: CGPoint(x: bounds.minX, y: y),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: bounds.width, height: cardHeight)
+            )
+        }
+    }
+}
+
 /// 入口式首页：固定紧凑页头 + 今日计划主卡 + 打卡日历 + 学习本 / 工具箱两组入口。
 /// 内容区按可用宽高自适应：紧凑宽度单列并优先一屏填满；regular 宽度两栏、宽屏三栏；
 /// 只有最小内容高度超过可用高度（小屏 / 大字号）时才回退为内容区滚动，Header 始终固定。
@@ -334,9 +384,9 @@ struct HomeView: View {
 
     private func twoColumnDashboard(spec: HomeLayoutSpec, fillsHeight: Bool) -> some View {
         HStack(alignment: .top, spacing: spec.columnSpacing) {
-            VStack(spacing: spec.sectionSpacing) {
-                heroCard(expands: fillsHeight, density: .regular)
-                monthCard(expands: fillsHeight)
+            EqualHeightColumnLayout(spacing: spec.sectionSpacing) {
+                heroCard(expands: true, density: .regular)
+                monthCard(expands: true)
             }
             .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
 
@@ -351,9 +401,9 @@ struct HomeView: View {
 
     private func threeColumnDashboard(spec: HomeLayoutSpec, fillsHeight: Bool) -> some View {
         HStack(alignment: .top, spacing: spec.columnSpacing) {
-            VStack(spacing: spec.sectionSpacing) {
-                heroCard(expands: fillsHeight, density: .regular)
-                monthCard(expands: fillsHeight)
+            EqualHeightColumnLayout(spacing: spec.sectionSpacing) {
+                heroCard(expands: true, density: .regular)
+                monthCard(expands: true)
             }
             .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
 
@@ -825,7 +875,7 @@ struct HomeView: View {
                     .font(.footnote.weight(cell.isToday ? .bold : .medium))
                     .monospacedDigit()
                     .foregroundStyle(cell.isToday ? Color.brandAccent : (cell.isFuture ? Color.secondary.opacity(0.45) : Color.primary))
-                    .frame(minWidth: 25, minHeight: 25)
+                    .frame(minWidth: 22, minHeight: 22)
                     .background(
                         Circle()
                             .stroke(Color.brandAccent, lineWidth: 1.5)
@@ -836,10 +886,10 @@ struct HomeView: View {
                     .opacity(cell.isFuture ? 0 : 1)
             }
             .frame(maxWidth: .infinity)
-            .frame(minHeight: 39)
+            .frame(minHeight: 37)
         } else {
             Color.clear
-                .frame(minHeight: 39)
+                .frame(minHeight: 37)
         }
     }
 
@@ -850,7 +900,7 @@ struct HomeView: View {
             Text("済")
                 .font(.caption2.weight(.bold))
                 .foregroundStyle(Color.brandAccent)
-                .frame(minWidth: 16, minHeight: 16)
+                .frame(minWidth: 14, minHeight: 14)
                 .overlay(
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
                         .stroke(Color.brandAccent, lineWidth: 1)
