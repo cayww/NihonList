@@ -75,7 +75,7 @@ struct DictionarySheet: View {
             .sheet(isPresented: $showEditor) {
                 MeaningEditor(word: word)
             }
-            .sheet(isPresented: $showNote) {
+            .adaptiveFullScreen(isPresented: $showNote) {
                 NoteEditorView(
                     noteKey: "word:\(word.id)",
                     title: word.w,

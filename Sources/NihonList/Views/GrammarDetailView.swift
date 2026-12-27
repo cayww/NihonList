@@ -209,7 +209,7 @@ struct GrammarDetailView: View {
         .onDisappear {
             SpeechService.shared.stop()
         }
-        .sheet(isPresented: $showNote) {
+        .adaptiveFullScreen(isPresented: $showNote) {
             NoteEditorView(
                 noteKey: "grammar:\(point.id)",
                 title: point.pattern,
