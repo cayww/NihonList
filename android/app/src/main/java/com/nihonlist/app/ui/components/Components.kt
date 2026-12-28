@@ -43,6 +43,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -58,12 +59,11 @@ import ui.feice.mochi.effect.glass.MochiGlassCapsule
 import ui.feice.mochi.effect.glass.MochiGlassSurface
 
 // ---------------------------------------------------------------------------
-// 液态玻璃常驻控件（Mochi Compose）
+// 液态玻璃常驻控件（AndroidLiquidGlassView 折射玻璃；API 31–32 半透明降级）
 // ---------------------------------------------------------------------------
 
 /**
- * 玻璃圆形按钮（顶栏工具按钮等）：使用 MochiGlassCapsule。
- * 背景来源 [backdrop] 为 null 时自动降级为半透明纯色（Mochi 内部也会按材质 fallback 绘制）。
+ * 玻璃圆形按钮（顶栏工具按钮等）：38dp 圆形液态玻璃。
  */
 @Composable
 fun GlassIconButton(
@@ -75,35 +75,23 @@ fun GlassIconButton(
     tint: Color? = null,
     size: Dp = 38.dp,
 ) {
-    val palette = LocalPalette.current
-    val base = modifier.size(size).clip(CircleShape).clickable(onClick = onClick)
     val iconTint = tint ?: MaterialTheme.colorScheme.onSurface
-    if (backdrop != null) {
-        MochiGlassCapsule(backdrop = backdrop, modifier = base) {
-            Icon(icon, contentDescription, tint = iconTint, modifier = Modifier.size(size * 0.5f))
-        }
-    } else {
-        Box(base.background(palette.glassTint), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription, tint = iconTint, modifier = Modifier.size(size * 0.5f))
-        }
+    Box(modifier.size(size).shadow(6.dp, CircleShape, clip = false).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        GlassBackdrop(Modifier.matchParentSize(), cornerRadius = size / 2, refractionOffset = 12.dp)
+        Icon(icon, contentDescription, tint = iconTint, modifier = Modifier.size(size * 0.5f))
     }
 }
 
-/** 玻璃胶囊容器（日切换器、底部导航栏等常驻元素）。 */
+/** 玻璃胶囊容器（日切换器、底部导航栏、顶栏胶囊等常驻元素）。 */
 @Composable
 fun GlassCapsule(
     backdrop: MochiBackdrop?,
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val palette = LocalPalette.current
-    val shape = RoundedCornerShape(50)
-    if (backdrop != null) {
-        MochiGlassCapsule(backdrop = backdrop, modifier = modifier) {
-            Row(verticalAlignment = Alignment.CenterVertically, content = content)
-        }
-    } else {
-        Row(modifier.clip(shape).background(palette.glassTint).border(1.dp, palette.separator.copy(alpha = 0.3f), shape), verticalAlignment = Alignment.CenterVertically, content = content)
+    Box(modifier.shadow(10.dp, RoundedCornerShape(50), clip = false)) {
+        GlassBackdrop(Modifier.matchParentSize(), cornerRadius = null, refractionOffset = 10.dp)
+        Row(Modifier.matchParentSize(), verticalAlignment = Alignment.CenterVertically, content = content)
     }
 }
 
@@ -115,11 +103,9 @@ fun GlassCard(
     cornerRadius: Dp = 20.dp,
     content: @Composable () -> Unit,
 ) {
-    val palette = LocalPalette.current
-    if (backdrop != null) {
-        MochiGlassSurface(modifier = modifier, backdrop = backdrop, cornerRadius = cornerRadius) { content() }
-    } else {
-        Box(modifier.clip(RoundedCornerShape(cornerRadius)).background(palette.card).border(1.dp, palette.separator.copy(alpha = 0.25f), RoundedCornerShape(cornerRadius))) { content() }
+    Box(modifier) {
+        GlassBackdrop(Modifier.matchParentSize(), cornerRadius = cornerRadius)
+        content()
     }
 }
 
@@ -219,6 +205,12 @@ fun DividerLine(modifier: Modifier = Modifier) {
     Box(modifier.fillMaxWidth().height(0.5.dp).background(LocalPalette.current.separator.copy(alpha = 0.35f)))
 }
 
+/** 表单卡片内分割线（支持起始缩进）。 */
+@Composable
+fun HorizontalDividerLine(modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxWidth().height(0.5.dp).background(LocalPalette.current.separator.copy(alpha = 0.3f)))
+}
+
 @Composable
 fun ToggleRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, detail: String? = null) {
     val palette = LocalPalette.current
@@ -230,7 +222,14 @@ fun ToggleRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Uni
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(checkedTrackColor = palette.doneGreen, checkedThumbColor = Color.White),
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = palette.accentFill,
+                checkedBorderColor = Color.Transparent,
+                uncheckedThumbColor = Color.White,
+                uncheckedTrackColor = if (palette.isDark) Color(0xFF39393D) else Color(0xFFE9E9EA),
+                uncheckedBorderColor = Color.Transparent,
+            ),
         )
     }
 }

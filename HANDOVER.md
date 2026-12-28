@@ -26,8 +26,8 @@ NihonList/
 |---|---|
 | `compileDebugKotlin` | ✅ 通过（`./gradlew --no-daemon :app:compileDebugKotlin`） |
 | Release 签名 APK | ❌ 未产出（4GB 构建机 R8 过慢，用户决定自己本地 `assembleRelease`；签名 keystore 在本地 `android/keystore.properties` + `android/signing/`，**未入库**） |
-| 真机 / Android 12 模拟器实测 | ❌ 完全没有做，所有功能仅编译级验证 |
-| 液态玻璃效果 | ❌ **实际没有生效**：只引入了 Mochi Compose 依赖并套了 `MochiTheme / MochiGlassCapsule / MochiGlassSurface` 壳，用户验收确认视觉上没有液态玻璃效果。需按第 5 节改造 |
+| 真机实测 | ✅ Android 17 真机（vivo V2307A）已截图核对手机端：Setup、首页、单词/语法新建计划、计划设置、真题首页、设置首页；iPhone 真机截图作为权威对照（`compare/` 目录）。❌ Android 12 模拟器未测；平板与二级页面未逐页核对 |
+| 液态玻璃效果 | ✅ 已改为 AndroidLiquidGlassView 1.0.3 真实折射玻璃（`ui/components/LiquidGlass.kt` + `MainActivity` overlay 宿主），API 33+ 真机验证；API 31–32 半透明渐变降级。详见 MIGRATION_NOTES 第 4/5/11 节 |
 | 功能覆盖面 | ✅ 词表、语法、学习/复习（艾宾浩斯）、测验、听写、拼词、语法拼句、真题在线作答、五十音+笔顺、句子结构解析（AI）、笔记+手写+ML Kit OCR+PDF 导出、每日提醒+角标、本地备份（SAF+自动备份）、存储空间管理、发音（NHK 音频/TTS/例句缓存/Media3 后台播放）、平板适配 |
 | 文案对齐 | ⚠️ 重点页（首页、设置、关于、听写、拼词、拼句）已按 Swift 原文改；其余二级页面未逐字走查 |
 | MIGRATION_NOTES 文件对照 | ⚠️ `Views/` 59 个 Swift 文件只明确覆盖约 34 个，需补全 |
@@ -209,3 +209,11 @@ glass.setTouchEffectEnabled(true);     // 可选
 2. 按第 5 节接入 `AndroidLiquidGlassView` 并做 API 31–32 的 blur 降级；在 Android 12 与 13+ 各验证一次性能。
 3. 补 `rememberSaveable` 审查、逐屏视觉/文案核对、补全 `MIGRATION_NOTES.md` 文件对照表，同步更新玻璃章节。
 4. 真机回归第 7 节第 2 条列出的高风险路径，修复后出 release 签名包。
+
+---
+
+## 11. 2026-12-28 第二轮更新（真机截图核对 + 液态玻璃）
+
+- 液态玻璃已落地：`com.qmdeve.liquidglass:core:1.0.3`（1.1.0 需 compileSdk 37，本地只有 36，API 相同）；`GlassBackdrop` 通过 overlay 层 + `bind(ComposeView)` 实现，折射参数经反射调为 12dp/8dp 避免前景文字重影；`GlassIconButton`/`GlassCapsule`/底部标签栏/跳过/真题/完成 均已生效。
+- 手机端主流程按 iOS 对齐并通过真机截图核对：Setup、Home、单词/语法（新建计划选择页 + 计划设置）、真题首页、设置首页（详见 MIGRATION_NOTES 第 11 节）。
+- 待办：二级页面（单词/语法详情、听写/拼词/拼句、真题作答、笔记、统计、关于、发音设置等）逐页核对；Android 12 降级路径实测；平板布局核对；`compare/` 对比图与 `shots/` 截图在工作区（未入库）。

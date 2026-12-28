@@ -22,7 +22,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.layout.widthIn
+import com.nihonlist.app.ui.components.GlassBackdrop
+import com.nihonlist.app.ui.components.GlassIconButton
+import com.nihonlist.app.ui.components.HorizontalDividerLine
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.Timer
@@ -100,90 +112,126 @@ private fun formatBytes(bytes: Int?): String {
 
 private fun examDate(ms: Long): String = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
 
-/** 真题 Tab（对应 iOS Views/ExamStudyView.swift 的试卷列表；在线作答部分未迁移，见 MIGRATION_NOTES.md）。 */
+/** 真题 Tab（对应 iOS Views/ExamStudyView.swift 手机端：玻璃顶栏 + 级别 Chips + 试卷列表）。 */
 @Composable
 fun ExamScreen(vm: AppViewModel, nav: NavController) {
-    val state by vm.state.collectAsStateWithLifecycle()
     val palette = LocalPalette.current
     val index by produceState(initialValue = null as List<ExamIndexEntry>?) { value = runCatching { vm.content.examIndex() }.getOrDefault(emptyList()) }
-    var levelFilter by rememberSaveable { mutableStateOf("全部") }
+    var selectedLevel by rememberSaveable { mutableStateOf("N1") }
     var sortNewest by rememberSaveable { mutableStateOf(true) }
+    var sortMenu by remember { mutableStateOf(false) }
+    var moreMenu by remember { mutableStateOf(false) }
     val all = index
-    val levels = remember(all) { listOf("全部") + (all.orEmpty().mapNotNull { it.tag }.distinct().sorted()) }
-    val exams = remember(all, levelFilter, sortNewest) {
-        val list = all.orEmpty().filter { levelFilter == "全部" || it.tag == levelFilter }
+    val levels = listOf("N1", "N2", "N3", "N4", "N5")
+    val exams = remember(all, selectedLevel, sortNewest) {
+        val list = all.orEmpty().filter { it.tag == selectedLevel }
         if (sortNewest) list.sortedByDescending { it.title } else list.sortedBy { it.title }
     }
+    val fg = if (palette.isDark) Color.White else Color.Black
 
-    val isWide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
-    Row(Modifier.fillMaxSize().statusBarsPadding()) {
-      if (isWide) {
-        Column(Modifier.width(300.dp).fillMaxSize().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Spacer(Modifier.height(4.dp))
-            Text("真题", style = AppType.largeTitle)
-            levels.forEach { l ->
-                val selected = l == levelFilter
-                Text(l, style = AppType.subheadline, color = if (selected) Color.White else androidx.compose.material3.LocalContentColor.current,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (selected) palette.accent else palette.card).clickable { levelFilter = l }.padding(horizontal = 12.dp, vertical = 10.dp))
-            }
-            Spacer(Modifier.height(4.dp))
-            Text("真题记录", style = AppType.subheadline, color = palette.accent, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { nav.go(Routes.EXAM_RECORDS) }.padding(8.dp))
-        }
-        Box(Modifier.width(1.dp).fillMaxSize().background(palette.separator))
-      }
-      Column(Modifier.weight(1f).fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(levelFilter, style = AppType.largeTitle)
-                Text("${exams.size} 套真题", style = AppType.subheadline, color = palette.secondaryText)
-            }
-            Text("真题记录", style = AppType.subheadline, color = palette.accent, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { nav.go(Routes.EXAM_RECORDS) }.padding(horizontal = 8.dp, vertical = 6.dp))
-        }
-        if (!isWide) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            levels.forEach { l -> SelectChip(l, l == levelFilter) { levelFilter = l } }
-        }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SelectChip("最新优先", sortNewest) { sortNewest = true }
-            SelectChip("最早优先", !sortNewest) { sortNewest = false }
-            Spacer(Modifier.weight(1f))
-        }
-        if (all == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = palette.accent, modifier = Modifier.size(28.dp)) }
-        } else if (exams.isEmpty()) {
-            EmptyHint("暂无真题")
-        } else {
-            LazyColumn(Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 96.dp)) {
-                item(key = "banner") {
-                    SectionCard(Modifier.padding(bottom = 6.dp)) {
-                        Text("笔下见真章，分数不撒谎。", style = AppType.headline, color = palette.secondaryText)
+    Column(Modifier.fillMaxSize().background(palette.background).statusBarsPadding()) {
+        // 顶栏：搜索 / 排序 + 「真题」胶囊 + 真题成绩 / 更多（全部液态玻璃）
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 2.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GlassIconButton(backdrop = null, icon = Icons.Filled.Search, contentDescription = "搜索试卷", onClick = { nav.go(Routes.SEARCH) })
+            Spacer(Modifier.width(8.dp))
+            Box {
+                GlassIconButton(backdrop = null, icon = Icons.Filled.SwapVert, contentDescription = "试卷排序", onClick = { sortMenu = true })
+                DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                    listOf(true to "最新优先", false to "最早优先").forEach { (newest, label) ->
+                        DropdownMenuItem(
+                            text = { Text(label, style = AppType.body) },
+                            trailingIcon = { if (sortNewest == newest) Icon(Icons.Filled.Check, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp)) },
+                            onClick = { sortNewest = newest; sortMenu = false },
+                        )
                     }
                 }
-                items(exams, key = { it.key }) { exam ->
-                    val records = state.examRecords.filter { it.examKey == exam.key }
-                    SectionCard(Modifier.padding(vertical = 4.dp).clickable { nav.go(Routes.examOverview(exam.key)) }) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(42.dp).clip(RoundedCornerShape(12.dp)).background(palette.accent.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Filled.School, contentDescription = null, tint = palette.accent, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.weight(1f))
+            Box(Modifier.height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp)), contentAlignment = Alignment.Center) {
+                GlassBackdrop(Modifier.matchParentSize(), cornerRadius = 19.dp)
+                Text("真题", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = fg, modifier = Modifier.padding(horizontal = 18.dp))
+            }
+            Spacer(Modifier.weight(1f))
+            GlassIconButton(backdrop = null, icon = Icons.Filled.Verified, contentDescription = "真题成绩", onClick = { nav.go(Routes.EXAM_RECORDS) })
+            Spacer(Modifier.width(8.dp))
+            Box {
+                GlassIconButton(backdrop = null, icon = Icons.Filled.MoreHoriz, contentDescription = "更多", onClick = { moreMenu = true })
+                DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
+                    DropdownMenuItem(text = { Text("学习统计", style = AppType.body) }, onClick = { moreMenu = false; nav.go(Routes.STATS) })
+                    DropdownMenuItem(text = { Text("错题本", style = AppType.body) }, onClick = { moreMenu = false; nav.go(Routes.WRONGBOOK) })
+                    DropdownMenuItem(text = { Text("收藏本", style = AppType.body) }, onClick = { moreMenu = false; nav.go(Routes.FAVORITES) })
+                    DropdownMenuItem(text = { Text("笔记本", style = AppType.body) }, onClick = { moreMenu = false; nav.go(Routes.NOTES) })
+                }
+            }
+        }
+
+        // 级别 Chips
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            levels.forEach { level ->
+                val selected = level == selectedLevel
+                Box(Modifier.height(44.dp).clip(RoundedCornerShape(50)).clickable { selectedLevel = level }, contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier.height(34.dp).clip(RoundedCornerShape(50))
+                            .background(if (selected) palette.accent.copy(alpha = 0.14f) else palette.card)
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(level, fontSize = 14.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = if (selected) palette.accent else fg)
+                    }
+                }
+            }
+        }
+
+        if (all == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = palette.accent, modifier = Modifier.size(28.dp)) }
+        } else {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 100.dp)) {
+                item(key = "caption") {
+                    Text("$selectedLevel · ${exams.size} 套真题", fontSize = 13.sp, color = palette.secondaryText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+                }
+                if (exams.isEmpty()) {
+                    item(key = "empty") { EmptyHint("该级别暂无试卷") }
+                } else {
+                    item(key = "list") {
+                        Column(Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(12.dp)).background(palette.card)) {
+                            exams.forEachIndexed { i, exam ->
+                                ExamListRow(exam) { nav.go(Routes.examOverview(exam.key)) }
+                                if (i < exams.lastIndex) HorizontalDividerLine(Modifier.padding(start = 76.dp))
                             }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text("JLPT ${exam.tag.orEmpty()}", style = AppType.footnote, color = palette.accent)
-                                Text(exam.title, style = AppType.headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    (if (exam.type == "normal") "常规卷" else "其他") + " · 音频 ${formatBytes(exam.bytes)}" + if (records.isNotEmpty()) " · 已考 ${records.size} 次" else "",
-                                    style = AppType.footnote, color = palette.secondaryText,
-                                )
-                            }
-                            if (exam.isFree == true) BadgeTag("免费", palette.doneGreen)
-                            Text("›", fontSize = 20.sp, color = palette.tertiaryText, modifier = Modifier.padding(start = 6.dp))
                         }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun ExamListRow(exam: ExamIndexEntry, onClick: () -> Unit) {
+    val palette = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(48.dp).border(1.2.dp, palette.accent.copy(alpha = 0.55f), RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(exam.tag ?: "JLPT", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = palette.accent)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(exam.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = if (palette.isDark) Color.White else Color.Black, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("JLPT ${exam.tag.orEmpty()}", fontSize = 15.sp, color = palette.secondaryText, maxLines = 1, modifier = Modifier.padding(top = 3.dp))
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.secondaryText.copy(alpha = 0.5f), modifier = Modifier.size(18.dp))
     }
 }
 

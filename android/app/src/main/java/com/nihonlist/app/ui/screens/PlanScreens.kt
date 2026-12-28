@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
@@ -29,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -40,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.nihonlist.app.AppViewModel
@@ -211,89 +214,140 @@ private fun PlanCard(
 
 /** 新建计划（对应 iOS Views/PlanSetupViews.swift 的单科目计划配置页）。 */
 @Composable
-fun NewPlanScreen(vm: AppViewModel, nav: NavController, subjectRaw: String) {
-    val subject = runCatching { PlanSubject.valueOf(subjectRaw) }.getOrDefault(PlanSubject.WORDS)
-    val state by vm.state.collectAsStateWithLifecycle()
+fun NewPlanScreen(vm: AppViewModel, nav: NavController, subjectRaw: String?, sourceId: String? = null) {
     val contentVersion by vm.contentVersion.collectAsStateWithLifecycle()
     val palette = LocalPalette.current
     val store = vm.store
-    val sources by produceState(initialValue = emptyList<PlanSourceOption>(), contentVersion) {
-        value = runCatching { PlanSources.all(vm.content) }.getOrDefault(emptyList())
+    var sources by remember { mutableStateOf<List<PlanSourceOption>>(emptyList()) }
+    androidx.compose.runtime.LaunchedEffect(contentVersion) {
+        sources = loadPlanSources(vm)
     }
+    val initial = remember(sources, sourceId) { sources.firstOrNull { it.id == sourceId } }
+    val subject = initial?.subject ?: runCatching { PlanSubject.valueOf(subjectRaw ?: "WORDS") }.getOrDefault(PlanSubject.WORDS)
     val subjectSources = remember(sources, subject) { sources.filter { it.subject == subject } }
-    var chosenId by rememberSaveable { mutableStateOf<String?>(null) }
-    var listCount by rememberSaveable { mutableStateOf(15) }
+    var chosenId by rememberSaveable { mutableStateOf<String?>(sourceId) }
+    var listCount by rememberSaveable { mutableIntStateOf(15) }
     var sequential by rememberSaveable { mutableStateOf(false) }
     var presetName by rememberSaveable { mutableStateOf(ReviewPreset.STANDARD.name) }
-    var deferToTomorrow by rememberSaveable { mutableStateOf(false) }
     var showPicker by rememberSaveable { mutableStateOf(false) }
+    var showCheckedInDialog by rememberSaveable { mutableStateOf(false) }
     val preset = ReviewPreset.entries.firstOrNull { it.name == presetName } ?: ReviewPreset.STANDARD
-    val source: PlanSourceOption? = remember(subjectSources, chosenId) {
-        subjectSources.firstOrNull { it.id == chosenId } ?: subjectSources.firstOrNull { !it.extended } ?: subjectSources.firstOrNull()
+    val source: PlanSourceOption? = remember(subjectSources, chosenId, initial) {
+        subjectSources.firstOrNull { it.id == chosenId } ?: initial ?: subjectSources.firstOrNull { !it.extended } ?: subjectSources.firstOrNull()
     }
     val checkedToday = store.hasCheckedInToday(subject)
+    val summary = remember(source) {
+        when {
+            source == null -> ""
+            source.levelRaw != null -> com.nihonlist.app.data.JLPTLevel.fromRaw(source.levelRaw)?.subtitle ?: if (subject == PlanSubject.GRAMMAR) "按 JLPT 级别划分的语法条目" else ""
+            else -> ""
+        }
+    }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        SubPageBar(subject.newPlanTitle, onBack = { nav.back() })
+    Column(Modifier.fillMaxSize().background(palette.background).statusBarsPadding()) {
+        Box(Modifier.fillMaxWidth().height(48.dp)) {
+            com.nihonlist.app.ui.components.GlassIconButton(
+                backdrop = null,
+                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = "返回",
+                onClick = { nav.back() },
+                modifier = Modifier.align(Alignment.CenterStart).padding(start = 12.dp),
+            )
+            Text("计划设置", style = AppType.headline, color = if (palette.isDark) Color.White else Color.Black, modifier = Modifier.align(Alignment.Center))
+        }
         if (source == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (sources.isEmpty()) CircularProgressIndicator(color = palette.accent, modifier = Modifier.size(28.dp))
                 else EmptyHint("没有可用的学习来源")
             }
             return@Column
         }
-        LazyColumn(Modifier.weight(1f).fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
+        LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item {
-                PlanConfigCard(
+                FormSectionHeader("学习内容")
+                IosFormCard {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        Text(source.title, style = AppType.titleBold, color = if (palette.isDark) Color.White else Color.Black)
+                        Text("${source.note} · ${source.countText}", style = AppType.subheadline, color = palette.secondaryText, modifier = Modifier.padding(top = 5.dp))
+                        if (summary.isNotEmpty()) {
+                            Text(summary, fontSize = 14.sp, color = palette.secondaryText, maxLines = 2, modifier = Modifier.padding(top = 2.dp))
+                        }
+                    }
+                }
+            }
+            item {
+                PlanConfigSections(
                     subject = subject,
-                    source = source,
+                    total = source.total,
                     listCount = listCount,
-                    onListCount = { listCount = it.coerceIn(1, 60) },
+                    onListCount = { listCount = it },
                     sequential = sequential,
                     onSequential = { sequential = it },
                     preset = preset,
                     onPreset = { presetName = it.name },
-                    onPickSource = { showPicker = true },
-                    extraBottom = {
-                        if (checkedToday) {
-                            com.nihonlist.app.ui.components.DividerLine(Modifier.padding(vertical = 10.dp))
-                            ToggleRow("明天开始", deferToTomorrow, { deferToTomorrow = it }, detail = "今天已经打过卡，创建的计划从明天开始显示")
-                        }
-                    },
-                )
-                Text(
-                    "复习间隔按艾宾浩斯遗忘曲线安排：词单在记忆后的第 1/2/4/7/15 天（或所选预设）再次进入复习任务；每天完成当日全部任务后自动进入下一天。",
-                    style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp),
                 )
             }
         }
-        Box(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp).height(50.dp).clip(RoundedCornerShape(12.dp)).background(palette.accentFill)
-                .clickable {
-                    val src = source
-                    vm.launch {
-                        val ok = store.startPlanFromSource(src, listCount, sequential, preset.offsets, deferToTomorrow && checkedToday)
-                        if (ok) {
-                            store.showToast(if (deferToTomorrow && checkedToday) "计划将从明天开始" else "已开始学习")
-                            nav.resetTo(if (subject == PlanSubject.WORDS) Routes.WORDS else Routes.GRAMMAR)
-                        } else {
-                            store.showToast("无法创建计划，请检查词库是否已加载")
-                        }
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) { Text("开始学习", color = Color.White, style = AppType.calloutBold) }
+        Column(Modifier.fillMaxWidth().background(palette.background)) {
+            com.nihonlist.app.ui.components.HorizontalDividerLine()
+            Box(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).height(50.dp).clip(RoundedCornerShape(14.dp))
+                    .background(if (source.total > 0) palette.accentFill else Color(0xFF8E8E93).copy(alpha = 0.45f))
+                    .clickable(enabled = source.total > 0) {
+                        if (checkedToday) showCheckedInDialog = true else startPlan(vm, store, nav, subject, source, listCount, sequential, preset, deferToTomorrow = false)
+                    },
+                contentAlignment = Alignment.Center,
+            ) { Text("开始学习", color = Color.White, fontSize = 17.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold) }
+        }
+        Spacer(Modifier.navigationBarsPadding())
     }
 
     if (showPicker) {
-        SourcePickerDialog(
+        PlanSourcePickerSheet(
             subject = subject,
             sources = subjectSources,
-            selectedId = source?.id,
+            initialExtended = source?.extended ?: false,
             onDismiss = { showPicker = false },
-            onSelect = { opt -> chosenId = opt.id; listCount = listCount.coerceAtMost(maxOf(1, opt.total)); showPicker = false },
-            allowExtended = true,
+            onSelect = { opt -> chosenId = opt.id; showPicker = false },
         )
+    }
+    if (showCheckedInDialog && source != null) {
+        AlertDialog(
+            onDismissRequest = { showCheckedInDialog = false },
+            containerColor = palette.card,
+            title = { Text("今天已完成打卡", style = AppType.headline) },
+            text = { Text("今天的打卡记录会保留。新计划要从明天开始，还是今天就开始学？", style = AppType.subheadline, color = palette.secondaryText) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showCheckedInDialog = false
+                    startPlan(vm, store, nav, subject, source, listCount, sequential, preset, deferToTomorrow = true)
+                }) { Text("明天开始（推荐）", color = palette.accent) }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        showCheckedInDialog = false
+                        startPlan(vm, store, nav, subject, source, listCount, sequential, preset, deferToTomorrow = false)
+                    }) { Text("今天先学新计划", color = palette.accent) }
+                    TextButton(onClick = { showCheckedInDialog = false }) { Text("取消", color = palette.secondaryText) }
+                }
+            },
+        )
+    }
+}
+
+private fun startPlan(
+    vm: AppViewModel, store: com.nihonlist.app.AppStore, nav: NavController, subject: PlanSubject,
+    source: PlanSourceOption, listCount: Int, sequential: Boolean, preset: ReviewPreset, deferToTomorrow: Boolean,
+) {
+    vm.launch {
+        val ok = store.startPlanFromSource(source, listCount, sequential, preset.offsets, deferToTomorrow)
+        if (ok) {
+            store.showToast(if (deferToTomorrow) "计划将从明天开始" else "已开始学习")
+            nav.resetTo(if (subject == PlanSubject.WORDS) Routes.WORDS else Routes.GRAMMAR)
+        } else {
+            store.showToast("无法创建计划，请检查词库是否已加载")
+        }
     }
 }
 

@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.FormatListBulleted
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.School
@@ -128,6 +130,8 @@ object Routes {
     const val SEARCH = "search"
     const val PLAN_CENTER = "planCenter"
     const val NEW_PLAN = "newPlan/{subject}"
+    const val PLAN_CONFIG = "planConfig/{sourceId}"
+    fun planConfig(sourceId: String): String = "planConfig/${android.net.Uri.encode(sourceId)}"
     const val EXAM_OVERVIEW = "examOverview/{examKey}"
     const val EXAM_DETAIL = "examDetail/{examKey}/{mode}"
     fun examDetail(examKey: String, mode: String): String = "examDetail/${android.net.Uri.encode(examKey)}/$mode"
@@ -152,8 +156,8 @@ private data class Tab(val route: String, val title: String, val icon: ImageVect
 private val TABS = listOf(
     Tab(Routes.HOME, "首页", Icons.Filled.Home),
     Tab(Routes.WORDS, "单词", Icons.Filled.MenuBook),
-    Tab(Routes.GRAMMAR, "语法", Icons.Filled.AutoStories),
-    Tab(Routes.EXAM, "真题", Icons.Filled.School),
+    Tab(Routes.GRAMMAR, "语法", Icons.Filled.FormatListBulleted),
+    Tab(Routes.EXAM, "真题", Icons.Filled.Description),
 )
 
 @Composable
@@ -237,7 +241,10 @@ fun NihonListApp() {
                     composable(Routes.SEARCH) { SearchScreen(vm, navController) }
                     composable(Routes.PLAN_CENTER) { PlanCenterScreen(vm, navController) }
                     composable(Routes.NEW_PLAN, arguments = listOf(navArgument("subject") { type = NavType.StringType })) { entry ->
-                        NewPlanScreen(vm, navController, entry.arg("subject"))
+                        NewPlanScreen(vm, navController, entry.arg("subject"), null)
+                    }
+                    composable(Routes.PLAN_CONFIG, arguments = listOf(navArgument("sourceId") { type = NavType.StringType })) { entry ->
+                        NewPlanScreen(vm, navController, null, Uri.decode(entry.arg("sourceId")))
                     }
                     composable(Routes.EXAM_OVERVIEW, arguments = listOf(navArgument("examKey") { type = NavType.StringType })) { entry ->
                         ExamOverviewScreen(vm, navController, Uri.decode(entry.arg("examKey")))
@@ -297,23 +304,27 @@ private fun LeftGlassRail(currentRoute: String?, onSelect: (String) -> Unit, bac
 @Composable
 private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit, backdrop: MochiBackdrop?) {
     val palette = LocalPalette.current
+    val unselected = if (palette.isDark) Color.White else Color.Black
     GlassCapsule(
         backdrop = backdrop,
-        modifier = Modifier.fillMaxWidth().height(60.dp).widthIn(max = 520.dp),
+        modifier = Modifier.fillMaxWidth().height(62.dp).widthIn(max = 520.dp),
     ) {
         TABS.forEach { tab ->
             val selected = tab.route == currentRoute
             Column(
-                modifier = Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(30.dp)).clickable { onSelect(tab.route) },
+                modifier = Modifier.padding(4.dp).weight(1f).fillMaxHeight().clip(RoundedCornerShape(27.dp))
+                    .background(if (selected) palette.softFill else Color.Transparent)
+                    .clickable { onSelect(tab.route) },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                Icon(tab.icon, contentDescription = tab.title, tint = if (selected) palette.accent else palette.secondaryText, modifier = Modifier.size(22.dp))
+                Icon(tab.icon, contentDescription = tab.title, tint = if (selected) palette.accent else unselected, modifier = Modifier.size(22.dp))
                 Text(
                     tab.title,
                     fontSize = 11.sp,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (selected) palette.accent else palette.secondaryText,
+                    color = if (selected) palette.accent else unselected,
+                    modifier = Modifier.padding(top = 2.dp),
                 )
             }
         }

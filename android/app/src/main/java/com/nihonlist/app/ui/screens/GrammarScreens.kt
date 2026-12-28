@@ -121,13 +121,7 @@ fun GrammarScreen(vm: AppViewModel, nav: NavController) {
     var revealed by remember { mutableStateOf(setOf<String>()) }
 
     if (plan == null) {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("语法", style = AppType.largeTitle, modifier = Modifier.weight(1f))
-                GlassIconButton(backdrop, Icons.Filled.Search, "搜索", { nav.go(Routes.SEARCH) })
-            }
-            NoPlanView(title = "还没有语法学习计划", onCreate = { nav.go(Routes.newPlan(PlanSubject.GRAMMAR.name)) }, onSetup = { nav.go(Routes.PLAN_CENTER) })
-        }
+        NewPlanPickerScreen(vm = vm, nav = nav, subject = PlanSubject.GRAMMAR) { option -> nav.go(Routes.planConfig(option.id)) }
         return
     }
 

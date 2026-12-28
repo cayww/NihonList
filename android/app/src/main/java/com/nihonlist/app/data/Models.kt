@@ -586,7 +586,7 @@ data class PlanSourceOption(
     val unit: String,
 ) {
     val id: String get() = "${subject.name}:$libraryRaw:" + (collectionId?.let { "collection:$it" } ?: "level:${levelRaw ?: ""}")
-    val extended: Boolean get() = libraryRaw == "extended"
+    val extended: Boolean get() = libraryRaw.equals("extended", ignoreCase = true)
     val countText: String get() = "$total $unit"
 }
 

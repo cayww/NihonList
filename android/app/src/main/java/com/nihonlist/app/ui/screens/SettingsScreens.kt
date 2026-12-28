@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -121,7 +122,17 @@ fun SettingsScreen(vm: AppViewModel, nav: NavController) {
 
     ScreenBackground {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            SubPageBar("设置", onBack = { nav.back() })
+            // 顶栏：居中标题 + 右上角液态玻璃「完成」（对应 iOS NavigationStack inline 标题 + 完成按钮）
+            Box(Modifier.fillMaxWidth().height(48.dp)) {
+                Text("设置", style = AppType.headline, color = if (palette.isDark) Color.White else Color.Black, modifier = Modifier.align(Alignment.Center))
+                Box(
+                    Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp)).clickable { nav.back() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    com.nihonlist.app.ui.components.GlassBackdrop(Modifier.matchParentSize(), cornerRadius = 19.dp)
+                    Text("完成", style = AppType.calloutBold, color = if (palette.isDark) Color.White else Color.Black, modifier = Modifier.padding(horizontal = 14.dp))
+                }
+            }
             LazyColumn(Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 // 学习
                 item {

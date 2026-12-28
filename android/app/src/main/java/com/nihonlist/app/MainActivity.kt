@@ -1,12 +1,18 @@
 package com.nihonlist.app
 
 import android.os.Bundle
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeView
+import com.nihonlist.app.ui.components.GlassHost
+import com.nihonlist.app.ui.components.LocalGlassHost
 import com.nihonlist.app.ui.nav.NihonListApp
 import com.nihonlist.app.ui.theme.LocalPalette
 import com.nihonlist.app.ui.theme.NihonListTheme
@@ -15,10 +21,23 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent {
-            NihonListTheme {
-                Surface(modifier = Modifier.fillMaxSize(), color = LocalPalette.current.background) {
-                    NihonListApp()
+
+        // 内容 ComposeView 作为液态玻璃的采样源；玻璃 View 叠放在同级 overlay 层，
+        // 这样采样源不包含玻璃自身（避免 RenderNode 自引用），玻璃也能盖在滚动内容之上。
+        val root = FrameLayout(this)
+        val composeView = ComposeView(this)
+        val overlay = FrameLayout(this)
+        root.addView(composeView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        setContentView(root)
+        val glassHost = GlassHost(composeView, overlay)
+
+        composeView.setContent {
+            CompositionLocalProvider(LocalGlassHost provides glassHost) {
+                NihonListTheme {
+                    Surface(modifier = Modifier.fillMaxSize(), color = LocalPalette.current.background) {
+                        NihonListApp()
+                    }
                 }
             }
         }

@@ -1,0 +1,133 @@
+package com.nihonlist.app.ui.components
+
+import android.os.Build
+import android.widget.FrameLayout
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.nihonlist.app.ui.theme.LocalPalette
+import com.qmdeve.liquidglass.widget.LiquidGlassView
+import kotlin.math.roundToInt
+
+/**
+ * 液态玻璃宿主：内容 ComposeView 作为采样源（source），玻璃 View 统一叠放在 overlay 层。
+ * 对应 iOS 26 的 `.glassEffect(.regular)`：Android 13+ 由 AndroidLiquidGlassView 做真实折射/色散，
+ * Android 12/12L 退化为半透明渐变 + 高光描边。
+ */
+class GlassHost(val source: android.view.ViewGroup, val overlay: FrameLayout)
+
+val LocalGlassHost = staticCompositionLocalOf<GlassHost?> { null }
+
+/** 玻璃背景层：铺在内容下方（通过 overlay 渲染），[cornerRadius] 为 null 表示胶囊/圆形（高度一半）。 */
+@Composable
+fun GlassBackdrop(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp? = null,
+    tintAlpha: Float? = null,
+    refractionHeight: Dp = 12.dp,
+    refractionOffset: Dp = 8.dp,
+    dispersion: Float = 0.22f,
+) {
+    val palette = LocalPalette.current
+    val shape = RoundedCornerShape(cornerRadius ?: 50.dp)
+    val host = LocalGlassHost.current
+
+    if (Build.VERSION.SDK_INT < 33 || host == null) {
+        // Android 12 / 12L 降级：无折射，使用半透明渐变 + 高光描边近似系统超薄材质。
+        val top = if (palette.isDark) Color.White.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.66f)
+        val bottom = if (palette.isDark) Color(0xFF1C1C1E).copy(alpha = 0.58f) else Color.White.copy(alpha = 0.46f)
+        val stroke = if (palette.isDark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.7f)
+        Box(
+            modifier.clip(shape)
+                .background(Brush.verticalGradient(listOf(top, bottom)), shape)
+                .border(0.5.dp, stroke, shape),
+        )
+        return
+    }
+
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val view = remember { LiquidGlassView(context) }
+    var appliedRadius by remember { mutableFloatStateOf(-1f) }
+
+    DisposableEffect(host) {
+        view.bind(host.source)
+        host.overlay.addView(view, FrameLayout.LayoutParams(0, 0))
+        onDispose {
+            (view.parent as? android.view.ViewGroup)?.removeView(view)
+        }
+    }
+
+    val tint = if (palette.isDark) Color(0xFF161618) else Color.White
+    val alpha = tintAlpha ?: if (palette.isDark) 0.42f else 0.30f
+    SideEffect {
+        view.setTintColorRed(tint.red)
+        view.setTintColorGreen(tint.green)
+        view.setTintColorBlue(tint.blue)
+        view.setTintAlpha(alpha)
+        view.setBlurRadius(0.01f)
+        view.setDispersion(dispersion)
+        // 库的 setter 会把折射偏移钳制到 20dp 以上，小尺寸胶囊/圆按钮会在边缘把自身前景文字折射出重影；
+        // 这里通过字段直接设定更克制的折射范围（12dp 高度 / 8dp 偏移），再触发一次 updateConfig 写回。
+        tuneRefraction(view, with(density) { refractionHeight.toPx() }, with(density) { refractionOffset.toPx() })
+    }
+
+    Box(
+        modifier.onGloballyPositioned { coords ->
+            val w = coords.size.width
+            val h = coords.size.height
+            if (w <= 0 || h <= 0) return@onGloballyPositioned
+            val pos = coords.positionInRoot()
+            val left = pos.x.roundToInt()
+            val top = pos.y.roundToInt()
+            val lp = (view.layoutParams as? FrameLayout.LayoutParams) ?: FrameLayout.LayoutParams(w, h)
+            if (lp.width != w || lp.height != h || lp.leftMargin != left || lp.topMargin != top) {
+                lp.width = w
+                lp.height = h
+                lp.leftMargin = left
+                lp.topMargin = top
+                view.layoutParams = lp
+            }
+            val radius = cornerRadius?.let { with(density) { it.toPx() } } ?: (h / 2f)
+            if (appliedRadius != radius) {
+                appliedRadius = radius
+                view.setCornerRadius(radius)
+            }
+        },
+    )
+}
+
+private fun tuneRefraction(view: LiquidGlassView, heightPx: Float, offsetPx: Float) {
+    try {
+        val cls = LiquidGlassView::class.java
+        val fh = cls.getDeclaredField("refractionHeight").apply { isAccessible = true }
+        val fo = cls.getDeclaredField("refractionOffset").apply { isAccessible = true }
+        val fd = cls.getDeclaredField("dispersion").apply { isAccessible = true }
+        fh.setFloat(view, heightPx)
+        fo.setFloat(view, -offsetPx)
+        view.setDispersion(fd.getFloat(view))
+    } catch (_: Throwable) {
+        // 反射失败时退回库默认折射参数（20dp / 12dp），不影响玻璃基本效果
+        view.setRefractionHeight(heightPx)
+        view.setRefractionOffset(offsetPx)
+    }
+}

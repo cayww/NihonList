@@ -11,7 +11,7 @@
 | 状态管理 | `AppViewModel`（AndroidViewModel）+ `StateFlow`；跨配置变更的瞬时状态用 `rememberSaveable`，持久偏好用 DataStore，结构化数据用 Room |
 | 本地持久化 | Room（词状态、语法状态、计划、打卡、测验桶、错题/收藏本、笔记、AI 缓存、句子解析、真题记录）；DataStore（`AppSettings`）；文件名/JSON 文件用于试卷、会话、笔迹、音频缓存 |
 | 导航 | Navigation Compose（`ui/nav/AppNav.kt`，底部 5 个 Tab + 全部二级路由） |
-| 液态玻璃 | Mochi Compose `io.github.feice11:mochi-compose:0.3.0`（`MochiGlassCapsule` + `rememberMochiBackdrop`/`mochiBackdropSource`） |
+| 液态玻璃 | `com.qmdeve.liquidglass:core:1.0.3`（AndroidLiquidGlassView，真实折射 + 色散；API 33+ 生效，API 31–32 退化为半透明渐变 + 高光描边）。Mochi 仅保留主题壳，不再承担玻璃渲染。采样源为 `MainActivity` 中的内容 `ComposeView`，玻璃 View 统一挂在同级 overlay 层（`ui/components/LiquidGlass.kt`） |
 
 ## 2. 核心映射规则（SwiftUI → Compose）
 
@@ -69,24 +69,22 @@
 | `Services/HandwritingOCRService.swift` | `ui/screens/NoteScreens.kt` 内 ML Kit `digital-ink-recognition`（日语模型）+ 可选 AI 校正 |
 | `Services/SearchIndex/SearchFuzzyMatcher/SearchTextNormalizer` | `data/ContentRepository.kt`、`ui/screens/WordScreens.kt`（`SearchScreen`） |
 
-## 4. 液态玻璃（Mochi Compose）实际使用位置
+## 4. 液态玻璃（AndroidLiquidGlassView）实际使用位置
 
-> ⚠️ 验收说明（2026-12-28）：下列位置目前只是 Mochi 的 API 壳，**实际未呈现液态玻璃折射/模糊效果**。后续改用 AndroidLiquidGlassView（见 `HANDOVER.md` 第 5 节）重做，并同步更新本节与第 5 节降级差异。
+统一封装在 `ui/components/LiquidGlass.kt`：`GlassBackdrop`（AndroidView 互操作，把 `LiquidGlassView` 加入 overlay 层并 `bind` 内容 ComposeView 作为采样源；`onGloballyPositioned` 同步位置/尺寸/圆角）。折射参数通过字段设为 12dp 高度 / 8dp 偏移（库 setter 下限 20dp 会让小胶囊把前景文字折射出重影），色散 0.22，无模糊（保持前景文字清晰），浅色白色 tint / 深色深灰 tint。
 
-统一封装在 `ui/components/Components.kt`，底层均调用 `MochiGlassCapsule(backdrop = ...)`：
+1. `GlassIconButton`（`Components.kt`）：38dp 圆形玻璃按钮（顶栏搜索/排序/日历/更多/返回、首页 44dp 设置按钮等），带 6dp 投影。
+2. `GlassCapsule`（`Components.kt`）：底部悬浮标签栏（`AppNav.kt` `BottomGlassBar`，62dp 胶囊 + 选中胶囊底 + 10dp 投影）、平板左侧导航栏 `LeftGlassRail`。
+3. 页面内直接使用 `GlassBackdrop` 的胶囊：Setup「跳过」、真题顶栏「真题」、设置页「完成」、计划设置返回按钮（`GlassIconButton`）。
+4. `GlassCard`：保留给模态卡片/悬浮面板（当前未在列表项使用）。
 
-1. `GlassCapsule` / `GlassCard`：所有页面的常驻顶栏胶囊、首页/详情头部卡片（`HomeScreen`、`StudyScreen`、`GrammarScreens`、`WordScreens`、`PracticeScreens`、`ExamScreens`）。
-2. `GlassIconButton`：顶栏工具按钮（返回/搜索/朗读/更多等）。
-3. `BottomGlassBar`（`ui/nav/AppNav.kt`）：手机底部悬浮标签栏；平板宽屏（≥600dp）切换为 `LeftGlassRail` 左侧玻璃导航栏。
-4. 根容器 `rememberMochiBackdrop` + `mochiBackdropSource`：整个界面作为毛玻璃来源，玻璃组件作为兄弟节点读取同一 backdrop。
-
-**不使用玻璃的区域**：`LazyColumn` 列表滚动项、正文卡片、对话框/输入框（避免 Android 12 上 RenderEffect 过度绘制）。
+**不使用玻璃的区域**：`LazyColumn` 列表项、正文卡片、对话框/输入框。
 
 ## 5. Android 12（API 31–32）降级差异与平台差异
 
 | 项目 | iOS 行为 | Android 实现 / 降级 |
 | --- | --- | --- |
-| 液态玻璃 | UIKit / SwiftUI 系统材质 | Mochi 0.3.0：API 31–32 为 `RenderEffect` 模糊 + 面色矩阵；API 33+ 自动升级为 AGSL 折射。若设备关闭硬件加速或低端机掉帧，`GlassCapsule` 退化为 `Modifier.blur` + 半透明底色（`Components.kt` 内 fallback 分支），不引入第二套玻璃库。 |
+| 液态玻璃 | UIKit / SwiftUI 系统材质（iOS 26 `.glassEffect(.regular)`） | API 33+：`AndroidLiquidGlassView` AGSL 真实折射 + 色散 + 色调（Android 17 真机验证）；API 31–32：`GlassBackdrop` 内降级为半透明白色/深灰竖向渐变 + 0.5dp 高光描边（无折射/模糊）。不引入第二套玻璃库。 |
 | 桌面角标 | `UIApplication.shared.applicationIconBadgeNumber` | Android 无统一角标计数 API：用 `NotificationChannel.setShowBadge(true)` + 常驻通知 `setNumber(count)`；是否显示数字由厂商桌面决定（部分厂商不显示数字，仅显示圆点）。 |
 | 通知权限 | 系统弹窗 | Android 13+ 需 `POST_NOTIFICATIONS` 运行时权限；拒绝时弹「无法开启提醒 / 请在系统设置中允许 NihonList 发送通知…」并跳转应用通知设置；Android 12 自动允许。 |
 | 每日提醒定时 | `UNCalendarNotificationTrigger` | `AlarmManager.setExactAndAllowWhileIdle`（`SCHEDULE_EXACT_ALARM`；无精确闹钟权限时退化为 `setAndAllowWhileIdle`，可能延迟数分钟）；开机后 `BootReceiver` 恢复。 |
@@ -130,3 +128,14 @@
 
 - 语法拼句页顶栏/标题改为 Swift 原文「拼句模式」。
 - 听写页播放设置新增「显示内容 / 单语显示」：双语 / 只显示日语 / 只显示中文（复用 `AppSettings.dictationContentMode`）；按 iOS 逻辑，只显示日语时隐藏释义、只显示中文时隐藏单词，点按后可临时显示。
+
+## 11. 本轮补充（真机截图核对 + 液态玻璃落地）
+
+- 液态玻璃：由 Mochi 壳改为 AndroidLiquidGlassView 1.0.3 真实折射玻璃（依赖 1.1.0 需要 compileSdk 37，本地 SDK 最高 36，故用 API 相同的 1.0.3）；采样源为内容 ComposeView，玻璃 View 挂在 overlay 层。
+- 首次引导 `SetupScreen` 按 iOS `SetupView` 重写：右上角玻璃「跳过」、引导说明卡、学习内容开关、单词/语法内容来源行（更改）、滚轮数量 + 划分摘要 + 乱序/正序分段、复习间隔菜单、底部固定「开始学习」；来源选择改为全屏弹层（`PlanSourcePickerSheet`，对应 `PlanSourcePickerSheet`）。
+- 首页 `HomeScreen` 按 iOS `HomeView` 重写：固定页头（标题 + JLPT 倒计时 + 玻璃设置按钮）、今日计划主卡（空计划/任务进度/骨架占位/CTA）、本周打卡、学习本（5 入口 + 数量）、工具箱（5 入口）、悬浮玻璃标签栏。
+- 单词 / 语法 Tab 无计划时直接显示「新建单词计划 / 新建语法计划」来源选择页（对应 iOS `NewPlanFlowView`）；`NewPlanScreen` 改为「计划设置」页（来源信息 + 分组配置 + 底部开始学习 + 今日已打卡确认弹窗）。
+- 真题 Tab 按 iOS `ExamStudyView` 手机端重写：玻璃顶栏（搜索/排序/「真题」胶囊/真题成绩/更多）+ N1–N5 级别 Chips + 「N1 · N 套真题」小标题 + 分组卡片列表（红色级别方框）。
+- 设置首页：顶栏改为居中标题 + 玻璃「完成」胶囊；开关配色改为朱红（与 iOS tint 一致）。
+- 修复：`PlanSourceOption.extended` 大小写比较导致标准库列表混入扩展库条目；`PlanSources` 语法级别标题「语法 N5」改为 iOS 原文「JLPT N5」；计划来源加载在词库未就绪时重试，避免首次引导空白。
+- 真机核对范围：仅手机端（vivo V2307A，Android 17）；iPhone（iOS 27.3）NihonList 为权威对照。平板布局、二级页面（单词详情、语法详情、听写、拼词、真题作答、笔记、统计等）尚未逐页核对。

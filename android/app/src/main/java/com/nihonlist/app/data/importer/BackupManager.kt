@@ -253,7 +253,7 @@ object PlanSources {
             for (level in lib.levels) {
                 val count = content.pointCount(level, lib)
                 if (count <= 0) continue
-                val title = if (level == com.nihonlist.app.data.GrammarStore.UNLEVELED_TAG) "其他语法" else "语法 $level"
+                val title = if (level == com.nihonlist.app.data.GrammarStore.UNLEVELED_TAG) "其他语法" else "JLPT $level"
                 list.add(PlanSourceOption(PlanSubject.GRAMMAR, lib.name, levelRaw = level, collectionId = null, title = title, note = "${lib.title} · JLPT 分级", total = count, unit = "条"))
             }
             for (c in content.grammarCollections(lib)) {

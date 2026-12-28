@@ -133,7 +133,7 @@ fun WordsScreen(vm: AppViewModel, nav: NavController) {
     }
 
     if (plan == null) {
-        NoPlanView(onCreate = { nav.go(Routes.newPlan(PlanSubject.WORDS.name)) }, onSetup = { nav.go(Routes.SETUP) })
+        NewPlanPickerScreen(vm = vm, nav = nav, subject = PlanSubject.WORDS) { option -> nav.go(Routes.planConfig(option.id)) }
         return
     }
 
