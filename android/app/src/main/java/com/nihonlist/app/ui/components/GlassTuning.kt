@@ -40,28 +40,28 @@ import java.util.Locale
  */
 object GlassTuning {
     // ===== 气泡着色器（BubbleLensView）=====
-    // 默认值来源（iOS 27.0，默认 Tint 50）：
-    //  - shayxo《iOS 27 calibration study / measured model》：rest 位移峰值 ≈0.343R、恒等半径 ≈0.46R、
-    //    宽核 sigma 15.5dp、色散 ≈0.006·W；R=透镜圆角半径 26dp（按 52dp 高的胶囊）。
-    //  - 按压态采样的 held-lens 只给出"外带 0.3R 向内收"，位移按同比例 0.343R（按压 R≈32.8dp）推导。
+    // 静止态取 shayxo《iOS 27 calibration study / measured model》实测值（Tint 50）：
+    //   rest 位移峰值 ≈0.343R、恒等半径 ≈0.46R、宽核 sigma 15.5dp、色散 ≈0.006·W；R=透镜圆角半径 26dp。
+    // 按压/飞行清透态保留手调强档：气泡要把整条导航栏折进来（胶囊上下边缘被吸进气泡内收并带色散），
+    // 实测 held-lens 模型（外带 0.3R）不适用于本着色器，调小后气泡看起来像忽略了导航栏。
     /** 折射偏移：静止态（≈0.343×R26 = 8.9dp；与静止透镜一致） */
     var strengthRest by mutableFloatStateOf(8.9f)
-    /** 折射偏移：按压/飞行清透态（≈0.343×R32.8 = 11.3dp） */
-    var strengthPress by mutableFloatStateOf(11.3f)
+    /** 折射偏移：按压/飞行清透态（强折射，弯曲底栏胶囊及图标） */
+    var strengthPress by mutableFloatStateOf(32f)
     /** 折射带高度（横向/两端）：静止（≈0.46R = 12dp，到此处回归恒等） */
     var bandRest by mutableFloatStateOf(12f)
-    /** 折射带高度（横向/两端）：按压/飞行（held lens 外带 0.3R ≈ 9.8dp） */
-    var bandPress by mutableFloatStateOf(9.8f)
-    /** 折射带高度（上下边缘，清透态；直边与两端同带 0.46R） */
-    var verticalBand by mutableFloatStateOf(12f)
-    /** 上下内收折射偏移倍率（实测直边位移与两端一致，不再额外放大） */
-    var verticalStrengthScale by mutableFloatStateOf(1.0f)
-    /** 上下边缘色散倍率（色散只在边缘窄带且均匀） */
-    var verticalChromaScale by mutableFloatStateOf(1.0f)
+    /** 折射带高度（横向/两端）：按压/飞行 */
+    var bandPress by mutableFloatStateOf(14f)
+    /** 折射带高度（上下边缘，清透态） */
+    var verticalBand by mutableFloatStateOf(14f)
+    /** 上下内收折射偏移倍率（基于当前 strength） */
+    var verticalStrengthScale by mutableFloatStateOf(1.8f)
+    /** 上下边缘色散倍率（基于当前 chroma） */
+    var verticalChromaScale by mutableFloatStateOf(3.0f)
     /** 色散（dp）：静止（0.006×W15.6dp ≈ 0.1dp） */
     var chromaRest by mutableFloatStateOf(0.1f)
-    /** 色散（dp）：按压/飞行（0.006×W ≈ 0.1dp） */
-    var chromaPress by mutableFloatStateOf(0.1f)
+    /** 色散（dp）：按压/飞行（强色散，胶囊边缘进入气泡出现彩边） */
+    var chromaPress by mutableFloatStateOf(5.0f)
     /** 静止态模糊半径（dp）：宽核 sigma 15.5dp */
     var blurRest by mutableFloatStateOf(15.5f)
     /** 形状：按压横向膨胀率 */
@@ -101,14 +101,14 @@ object GlassTuning {
 
     fun reset() {
         strengthRest = 8.9f
-        strengthPress = 11.3f
+        strengthPress = 32f
         bandRest = 12f
-        bandPress = 9.8f
-        verticalBand = 12f
-        verticalStrengthScale = 1.0f
-        verticalChromaScale = 1.0f
+        bandPress = 14f
+        verticalBand = 14f
+        verticalStrengthScale = 1.8f
+        verticalChromaScale = 3.0f
         chromaRest = 0.1f
-        chromaPress = 0.1f
+        chromaPress = 5.0f
         blurRest = 15.5f
         expandX = 0.37f
         expandY = 0.26f
