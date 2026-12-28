@@ -8,7 +8,11 @@ import com.nihonlist.app.data.ContentRepository
 import com.nihonlist.app.data.SearchTextNormalizer
 import com.nihonlist.app.data.db.AppDatabase
 import com.nihonlist.app.data.prefs.SettingsStore
+import com.nihonlist.app.util.ExampleAudioCache
 import com.nihonlist.app.util.SpeechController
+import com.nihonlist.app.util.WordAudioCache
+import com.nihonlist.app.util.ReminderService
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 class AppContainer(context: Context) {
@@ -16,7 +20,9 @@ class AppContainer(context: Context) {
     val prefs: SettingsStore = SettingsStore(context)
     val content: ContentRepository = ContentRepository(context, db)
     val store: AppStore = AppStore(context, db, prefs, content)
-    val speech: SpeechController = SpeechController(context)
+    val wordAudio: WordAudioCache = WordAudioCache(context)
+    val exampleAudio: ExampleAudioCache = ExampleAudioCache(context)
+    val speech: SpeechController = SpeechController(context, wordAudio, exampleAudio)
 }
 
 class NihonListApplication : Application() {
@@ -27,6 +33,8 @@ class NihonListApplication : Application() {
         super.onCreate()
         SearchTextNormalizer.init(this)
         container = AppContainer(this)
+        ReminderService.createChannels(this)
+        ReminderService.restoreAfterBoot(this)
     }
 }
 
@@ -35,6 +43,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val container: AppContainer = (application as NihonListApplication).container
     val store: AppStore = container.store
     val speech: SpeechController = container.speech
+    val wordAudio: WordAudioCache = container.wordAudio
+    val exampleAudio: ExampleAudioCache = container.exampleAudio
     val content: ContentRepository = container.content
     val prefs: SettingsStore = container.prefs
 
@@ -45,6 +55,19 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch { store.initialize() }
+        val app = getApplication<NihonListApplication>()
+        viewModelScope.launch {
+            prefs.settings.collect { s ->
+                ReminderService.syncReminder(app, s.reminderEnabled, s.reminderHour, s.reminderMinute)
+            }
+        }
+        viewModelScope.launch {
+            combine(prefs.settings, store.state) { s, _ -> s }.collect { s ->
+                val summary = store.todayPlanSummary()
+                val remaining = if (summary.hasTasks) maxOf(0, summary.totalTasks - summary.completedTasks) else 0
+                ReminderService.updateBadge(app, remaining, s.appBadgeEnabled)
+            }
+        }
     }
 
     fun launch(block: suspend AppStore.() -> Unit) {

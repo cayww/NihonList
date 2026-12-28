@@ -99,5 +99,11 @@ dependencies {
 
     implementation(libs.mochi.compose)
 
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.session)
+    implementation(libs.mlkit.digital.ink)
+    implementation(libs.mlkit.text.ja)
+    implementation(libs.mlkit.text.zh)
+
     testImplementation(libs.junit)
 }
