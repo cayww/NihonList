@@ -11,6 +11,13 @@ import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Timelapse
+import androidx.compose.material.icons.filled.FormatListBulleted
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -310,10 +317,6 @@ fun GrammarSettingsScreen(vm: AppViewModel, nav: NavController) {
             IosFormCard {
                 Column {
                     MenuPickerRow("显示模式", settings.grammarDisplayMode, DisplayMode.entries, { it.title }, { m -> update { it.copy(grammarDisplayMode = m) } })
-                    if (settings.grammarDisplayMode != DisplayMode.BILINGUAL) {
-                        HorizontalDividerLine(Modifier.padding(start = 16.dp))
-                        MenuPickerRow("单语样式", settings.grammarSingleStyle, SingleStyle.entries, { it.title }, { st -> update { it.copy(grammarSingleStyle = st) } })
-                    }
                 }
             }
             FormSectionHeader("语法行点击")
@@ -566,43 +569,101 @@ fun DictionarySettingsScreen(vm: AppViewModel, nav: NavController) {
 fun AboutScreen(vm: AppViewModel, nav: NavController) {
     val palette = LocalPalette.current
     val context = LocalContext.current
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    var showLicenses by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().background(palette.background).statusBarsPadding()) {
         SubPageBar("关于", onBack = { nav.back() })
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            item {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)).background(palette.accent.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                        Text("日", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = palette.accent)
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+            // 头部：图标 + 版本胶囊 + 名称 + 标语（对应 iOS AboutView 头部）
+            Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.size(74.dp).clip(RoundedCornerShape(17.dp)).background(palette.softFill), contentAlignment = Alignment.Center) {
+                    Text("日", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = if (palette.isDark) Color.White else Color.Black)
+                }
+                Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("NihonList", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = if (palette.isDark) Color.White else Color.Black)
+                    Spacer(Modifier.width(8.dp))
+                    Text("1.1.0", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.accent, modifier = Modifier.clip(RoundedCornerShape(50)).background(palette.accent.copy(alpha = 0.11f)).padding(horizontal = 9.dp, vertical = 5.dp))
+                }
+                Text("把 JLPT 备考，变成每天可完成的一小步。", fontSize = 15.sp, color = palette.secondaryText, modifier = Modifier.padding(top = 8.dp))
+            }
+            // 项目介绍卡
+            Box(Modifier.fillMaxWidth().padding(top = 20.dp).clip(RoundedCornerShape(20.dp)).background(palette.card).padding(22.dp)) {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(4.dp).height(13.dp).clip(RoundedCornerShape(2.dp)).background(palette.accent))
+                        Spacer(Modifier.width(8.dp))
+                        Text("项目介绍", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.accent)
                     }
-                    Text("NihonList", style = AppType.title, modifier = Modifier.padding(top = 8.dp))
-                    Text("版本 1.1.0", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(top = 2.dp))
-                    Text("把 JLPT 备考，变成每天可完成的一小步。", style = AppType.subheadline, color = palette.secondaryText, modifier = Modifier.padding(top = 6.dp))
-                }
-            }
-            item {
-                SectionCard {
-                    Text("项目介绍", style = AppType.headline)
-                    Text("专注 JLPT N5–N1，免费且开源", style = AppType.subheadline, modifier = Modifier.padding(top = 8.dp))
+                    Text("专注 JLPT N5–N1，免费且开源", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = if (palette.isDark) Color.White else Color.Black, modifier = Modifier.padding(top = 10.dp))
                     Text("NihonList 是一款免费、开源的 Android 手机与平板日语学习 App，专注 JLPT N5–N1。按天安排新学与复习，用艾宾浩斯遗忘曲线巩固记忆；无需账号，核心流程离线可用。",
-                        style = AppType.subheadline, color = palette.secondaryText, modifier = Modifier.padding(top = 8.dp))
-                    Text("学习数据默认保存在本机，可自行导出备份。", style = AppType.subheadline, color = palette.secondaryText, modifier = Modifier.padding(top = 8.dp))
+                        fontSize = 15.sp, lineHeight = 22.sp, color = if (palette.isDark) Color.White else Color.Black, modifier = Modifier.padding(top = 8.dp))
+                    Text("学习数据默认保存在本机，可自行导出备份。", fontSize = 13.sp, color = palette.secondaryText, modifier = Modifier.padding(top = 16.dp))
                 }
             }
-            item {
-                SectionCard {
-                    Text("查看源代码", style = AppType.headline)
-                    Text("github.com/cayww/NihonList", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(top = 2.dp))
+            // 核心体验
+            FormSectionHeader("核心体验")
+            IosFormCard {
+                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AboutFeatureTile(Icons.Filled.FormatListBulleted, "列表式学习", Modifier.weight(1f))
+                        AboutFeatureTile(Icons.Filled.Timelapse, "遗忘曲线复习", Modifier.weight(1f))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AboutFeatureTile(Icons.Filled.Edit, "多样化练习", Modifier.weight(1f))
+                        AboutFeatureTile(Icons.Filled.Lock, "数据留在本机", Modifier.weight(1f))
+                    }
                 }
             }
-            item {
-                SectionCard {
-                    Text("开源许可与词库来源", style = AppType.headline)
-                    Text("代码 MIT · 第三方内容另附许可", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(top = 2.dp))
-                    Text("KanjiVG（CC BY-SA 3.0）\nFUN Japanese Learning（CC BY 4.0）\nKotoba（MIT License）\nOpenCC（Apache-2.0）\nDuctus（GPL-3.0-or-later）\nMIT License",
-                        style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(top = 8.dp))
+            // 开源与许可
+            FormSectionHeader("开源与许可")
+            IosFormCard {
+                Column {
+                    Row(Modifier.fillMaxWidth().clickable {
+                        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/cayww/NihonList"))) }
+                    }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SettingsIconTile(Icons.Filled.Code, palette.secondaryText.copy(alpha = 0.25f), size = 30.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("查看源代码", fontSize = 17.sp, color = if (palette.isDark) Color.White else Color.Black)
+                            Text("github.com/cayww/NihonList", fontSize = 13.sp, color = palette.secondaryText, modifier = Modifier.padding(top = 2.dp))
+                        }
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.secondaryText.copy(alpha = 0.5f), modifier = Modifier.size(18.dp))
+                    }
+                    HorizontalDividerLine(Modifier.padding(start = 56.dp))
+                    Row(Modifier.fillMaxWidth().clickable { showLicenses = true }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SettingsIconTile(Icons.Filled.Description, palette.accent.copy(alpha = 0.14f), size = 30.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("开源许可与词库来源", fontSize = 17.sp, color = if (palette.isDark) Color.White else Color.Black)
+                            Text("代码 MIT · 第三方内容另附许可", fontSize = 13.sp, color = palette.secondaryText, modifier = Modifier.padding(top = 2.dp))
+                        }
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.secondaryText.copy(alpha = 0.5f), modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }
+    }
+    if (showLicenses) {
+        AlertDialog(
+            onDismissRequest = { showLicenses = false },
+            containerColor = palette.card,
+            title = { Text("开源许可与词库来源", style = AppType.headline) },
+            text = {
+                Text("代码 MIT · 第三方内容另附许可\n\nKanjiVG（CC BY-SA 3.0）\nFUN Japanese Learning（CC BY 4.0）\nKotoba（MIT License）\nOpenCC（Apache-2.0）\nDuctus（GPL-3.0-or-later）\nMIT License", style = AppType.footnote, color = palette.secondaryText)
+            },
+            confirmButton = { TextButton(onClick = { showLicenses = false }) { Text("完成", color = palette.accent) } },
+        )
+    }
+}
+
+@Composable
+private fun AboutFeatureTile(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, modifier: Modifier = Modifier) {
+    val palette = LocalPalette.current
+    Row(modifier.clip(RoundedCornerShape(12.dp)).background(palette.softFill.copy(alpha = 0.6f)).padding(horizontal = 8.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)).background(palette.accent.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = palette.accent, modifier = Modifier.size(14.dp))
+        }
+        Spacer(Modifier.width(6.dp))
+        Text(title, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = if (palette.isDark) Color.White else Color.Black, maxLines = 2, lineHeight = 17.sp)
     }
 }
 
