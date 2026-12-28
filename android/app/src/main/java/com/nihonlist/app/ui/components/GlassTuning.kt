@@ -46,22 +46,22 @@ object GlassTuning {
     // 实测 held-lens 模型（外带 0.3R）不适用于本着色器，调小后气泡看起来像忽略了导航栏。
     /** 折射偏移：静止态（≈0.343×R26 = 8.9dp；与静止透镜一致） */
     var strengthRest by mutableFloatStateOf(8.9f)
-    /** 折射偏移：按压/飞行清透态（强折射，弯曲底栏胶囊及图标） */
-    var strengthPress by mutableFloatStateOf(32f)
+    /** 折射偏移：按压/飞行清透态（32 太陡会让两端图标文字左右滑移，降为 22 仍能明显弯折胶囊边缘） */
+    var strengthPress by mutableFloatStateOf(22f)
     /** 折射带高度（横向/两端）：静止（≈0.46R = 12dp，到此处回归恒等） */
     var bandRest by mutableFloatStateOf(12f)
-    /** 折射带高度（横向/两端）：按压/飞行 */
-    var bandPress by mutableFloatStateOf(14f)
+    /** 折射带高度（横向/两端）：按压/飞行（14→22 把位移摊到更宽的带，位移场斜率更缓、不再拖影滑移） */
+    var bandPress by mutableFloatStateOf(22f)
     /** 折射带高度（上下边缘，清透态） */
     var verticalBand by mutableFloatStateOf(14f)
-    /** 上下内收折射偏移倍率（基于当前 strength） */
-    var verticalStrengthScale by mutableFloatStateOf(1.8f)
-    /** 上下边缘色散倍率（基于当前 chroma） */
-    var verticalChromaScale by mutableFloatStateOf(3.0f)
+    /** 上下内收折射偏移倍率（基于当前 strength；1.8→1.3 减轻圆角处的斜向拉扯） */
+    var verticalStrengthScale by mutableFloatStateOf(1.3f)
+    /** 上下边缘色散倍率（基于当前 chroma；3.0→2.0 减轻竖向彩色拖影） */
+    var verticalChromaScale by mutableFloatStateOf(2.0f)
     /** 色散（dp）：静止（0.006×W15.6dp ≈ 0.1dp） */
     var chromaRest by mutableFloatStateOf(0.1f)
-    /** 色散（dp）：按压/飞行（强色散，胶囊边缘进入气泡出现彩边） */
-    var chromaPress by mutableFloatStateOf(5.0f)
+    /** 色散（dp）：按压/飞行（5→2.5，削弱文字边缘的彩色重影与抖动感） */
+    var chromaPress by mutableFloatStateOf(2.5f)
     /** 静止态模糊半径（dp）：宽核 sigma 15.5dp */
     var blurRest by mutableFloatStateOf(15.5f)
     /** 形状：按压横向膨胀率 */
@@ -101,14 +101,14 @@ object GlassTuning {
 
     fun reset() {
         strengthRest = 8.9f
-        strengthPress = 32f
+        strengthPress = 22f
         bandRest = 12f
-        bandPress = 14f
+        bandPress = 22f
         verticalBand = 14f
-        verticalStrengthScale = 1.8f
-        verticalChromaScale = 3.0f
+        verticalStrengthScale = 1.3f
+        verticalChromaScale = 2.0f
         chromaRest = 0.1f
-        chromaPress = 5.0f
+        chromaPress = 2.5f
         blurRest = 15.5f
         expandX = 0.37f
         expandY = 0.26f
