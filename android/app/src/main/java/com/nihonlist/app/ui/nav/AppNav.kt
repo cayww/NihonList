@@ -211,6 +211,8 @@ object TabBarChrome {
     var pressedIndex by mutableStateOf(-1)
     /** 导航栏胶囊玻璃 View（按压/切换时整条胶囊轻微放大，对齐 iOS 实测 +1.7% 宽 / +1% 高）。 */
     var barGlass: com.qmdeve.liquidglass.widget.LiquidGlassView? = null
+    /** 按压会话是否激活（DOWN 时同步置 true，淡入静止透镜结束后置 false），避免快速点击时动画还没 tick 导致切换误判为非按压。 */
+    var pressActive = false
 }
 
 /** iOS 实测：按压/切换时整条导航栏胶囊放大约 +1.7% 宽、+1% 高，随后弹簧回落。 */
@@ -251,7 +253,7 @@ private fun fadeBubbleToRest() {
     val bubble = TabBarChrome.bubbleLens ?: return
     lensFadeAnim?.cancel()
     val fade = android.animation.ValueAnimator.ofFloat(1f, 0f)
-    fade.duration = 120L
+    fade.duration = 100L
     fade.addUpdateListener { a ->
         val v = a.animatedValue as Float
         bubble.alpha = v
@@ -265,6 +267,7 @@ private fun fadeBubbleToRest() {
             bubble.alpha = 0f
             TabBarChrome.lensGlass?.alpha = 1f
             TabBarChrome.sampleChrome?.alpha = 0f
+            TabBarChrome.pressActive = false
         }
     })
     fade.start()
@@ -277,6 +280,7 @@ private fun fadeBubbleToRest() {
  * 气泡内整体光学放大（zoom）+ 边缘折射色散，图标/文字/页面内容一起被折射；松手从当前位置回弹收拢后切回静止透镜。
  */
 private fun animateLensPress(pressed: Boolean) {
+    if (pressed) TabBarChrome.pressActive = true
     val bubble = TabBarChrome.bubbleLens ?: return
     lensPressAnim?.cancel()
     val from = lensPressAmount
@@ -303,10 +307,9 @@ private fun animateLensPress(pressed: Boolean) {
         }
     })
     if (pressed) {
-        lensFadeAnim?.cancel()
-        TabBarChrome.lensGlass?.alpha = 0f
+        // 静止透镜 → 气泡：短交叉淡入（气泡全程清晰，无模糊）
         TabBarChrome.sampleChrome?.alpha = 1f
-        bubble.alpha = 1f
+        fadeBubbleIn(80L)
     }
     anim.start()
     lensPressAnim = anim
@@ -539,7 +542,7 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
         LaunchedEffect(targetPillX, tabWidth, dragX == null) {
             if (dragX == null && pillAnim.value != targetPillX) {
                 val bubble = TabBarChrome.bubbleLens
-                val bubbleActive = lensPressAmount > 0.001f || (bubble?.alpha ?: 0f) > 0.01f
+                val bubbleActive = TabBarChrome.pressActive || lensPressAmount > 0.001f || (bubble?.alpha ?: 0f) > 0.01f
                 if (bubbleActive && bubble != null) {
                     // 对齐 iOS 26 切换动画（录屏 2.13s-2.35s）：
                     // 1) 选中态 → 长按同款玻璃气泡（旧标签处交叉进入并拉伸）

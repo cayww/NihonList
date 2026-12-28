@@ -5,7 +5,6 @@ import android.graphics.Canvas
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.RuntimeShader
-import android.graphics.Shader
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
@@ -114,8 +113,6 @@ class BubbleLensView(context: Context, private val source: ViewGroup) : View(con
 
     private val node = RenderNode("BubbleLens")
     private val shader = RuntimeShader(SHADER)
-    private var cachedBlurSigma = -1f
-    private var cachedBlur: RenderEffect? = null
     private val locH = IntArray(2)
     private val locT = IntArray(2)
 
@@ -193,18 +190,8 @@ class BubbleLensView(context: Context, private val source: ViewGroup) : View(con
         shader.setFloatUniform("chromaticAberration", 0.05f + 0.75f * pc1)
         shader.setFloatUniform("tintColor", floatArrayOf(tintR, tintG, tintB))
         shader.setFloatUniform("tintAlpha", tintAlphaBase + (tintAlphaPressed - tintAlphaBase) * pc1)
-        val shaderEffect = RenderEffect.createRuntimeShaderEffect(shader, "content")
-        // 模糊只在收拢后半段（press < 0.55）逐渐出现：滑动中的气泡（press≈0.68）保持清晰，收拢时平滑升到静止透镜的 9px
-        val blur = 9f * ((0.55f - p) / 0.55f).coerceIn(0f, 1f)
-        val effect = if (blur > 0.4f) {
-            val q = kotlin.math.round(blur * 2f) / 2f
-            if (q != cachedBlurSigma) {
-                cachedBlurSigma = q
-                cachedBlur = RenderEffect.createBlurEffect(q, q, Shader.TileMode.CLAMP)
-            }
-            RenderEffect.createChainEffect(shaderEffect, cachedBlur ?: shaderEffect)
-        } else shaderEffect
-        node.setRenderEffect(effect)
+        // iOS 实测：气泡从膨胀到收拢全程清晰（无模糊），只在最终与静止透镜交叉淡入时才过渡到模糊灰透镜
+        node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"))
     }
 
     override fun onDraw(canvas: Canvas) {
