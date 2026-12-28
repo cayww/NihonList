@@ -225,8 +225,9 @@ private const val BAR_PRESS_SCALE_X = 0.017f
 private const val BAR_PRESS_SCALE_Y = 0.010f
 // 点按其他 tab 切换时气泡形状放大进度：52dp*(1+0.26*0.44)≈58dp = 与导航栏等高，
 // 不再额外放大；配合飞行横向拉伸（峰值 1.56x）≈ 1.7 个标签宽，对齐 iOS 点按切换中间的扁长玻璃气泡
-// 按压 press 在 0~该区间内气泡与静止透镜交叉交接：气泡 press≈0 的灰药丸只是页面模糊近似（比真透镜偏白），
-// 直接显示会闪一层淡淡的白透明蒙版；这段区间交给同尺寸缩放的静止透镜（真玻璃）接管，气泡只在清透态出现。
+// 按压 press 在 0~该区间内做气泡/透镜交接：气泡 press≈0 的灰药丸只是页面模糊近似（比真透镜偏白），
+// 这段区间由同尺寸缩放的静止透镜（真玻璃）在下方兜底、气泡叠在其上淡入淡出，透镜全程不透明，
+// 避免"两层同时半透明"把下方清晰页面透出来；气泡完全不透明后再隐藏透镜。
 private const val PRESS_HANDOFF = 0.28f
 
 private var lensPressAnim: android.animation.ValueAnimator? = null
@@ -263,8 +264,7 @@ private fun finishBubbleToRest() {
 private fun animateLensPress(pressed: Boolean) {
     if (pressed) TabBarChrome.pressActive = true
     val bubble = TabBarChrome.bubbleLens ?: return
-    // 按压清透态采样整条底栏；松手回缩时退回纯页面采样（页面磨砂+清晰前景），不会把底栏胶囊也糊进蒙版里
-    bubble.sampleBar = pressed
+    // sampleBar 不在这里一次性设置：由下面 updateListener 按 press 阶段切换（见注释）
     // 按压/长按气泡：形状放大跟随 press
     bubble.expand = -1f
     lensPressAnim?.cancel()
@@ -279,8 +279,17 @@ private fun animateLensPress(pressed: Boolean) {
         bubble.press = v
         TabBarChrome.pressAmount = v.coerceIn(0f, 1.3f)
         val handoff = (v / PRESS_HANDOFF).coerceIn(0f, 1f)
+        // 交接期间始终保留一层不透明玻璃：透镜不做 alpha 淡出（否则气泡与透镜同时半透明时，两层叠加的透射率
+        // = a·(1-a) > 0，下方未模糊的清晰页面会透出来）。改为：气泡叠在不透明透镜上方淡入/淡出，
+        // 气泡完全不透明后再隐藏透镜。
+        val clearPhase = handoff >= 1f
         bubble.alpha = handoff
-        TabBarChrome.lensGlass?.alpha = 1f - handoff
+        TabBarChrome.lensGlass?.alpha = if (clearPhase) 0f else 1f
+        // 清透阶段（press≥PRESS_HANDOFF）始终采样整条底栏（页面+胶囊玻璃+前景），按压与松手都一样：
+        // 此前松手瞬间就把 sampleBar 关掉，而这时 press 仍很高（几乎无模糊、低 tint），气泡里会突然变成
+        // 未模糊的原始页面——连续快点当前 tab 时就会闪出下方的清晰文字。
+        // 只有进入交接尾部（气泡在透镜上方淡出、由不透明透镜接管）才退回纯页面采样。
+        bubble.sampleBar = clearPhase
     }
     anim.addListener(object : android.animation.AnimatorListenerAdapter() {
         private var cancelled = false
