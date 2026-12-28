@@ -71,6 +71,8 @@
 
 ## 4. 液态玻璃（Mochi Compose）实际使用位置
 
+> ⚠️ 验收说明（2026-12-28）：下列位置目前只是 Mochi 的 API 壳，**实际未呈现液态玻璃折射/模糊效果**。后续改用 AndroidLiquidGlassView（见 `HANDOVER.md` 第 5 节）重做，并同步更新本节与第 5 节降级差异。
+
 统一封装在 `ui/components/Components.kt`，底层均调用 `MochiGlassCapsule(backdrop = ...)`：
 
 1. `GlassCapsule` / `GlassCard`：所有页面的常驻顶栏胶囊、首页/详情头部卡片（`HomeScreen`、`StudyScreen`、`GrammarScreens`、`WordScreens`、`PracticeScreens`、`ExamScreens`）。
