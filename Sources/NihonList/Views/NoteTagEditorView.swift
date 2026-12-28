@@ -129,31 +129,32 @@ struct NoteTagEditorView: View {
         .onDisappear { commitDraft() }
     }
 
+    @ViewBuilder
     private var selectedSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Text("已选标签")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.secondary)
-                Spacer(minLength: 8)
-                Text("\(tags.count)/\(AppStore.noteTagLimit)")
-                    .font(.system(size: 12, weight: .medium).monospacedDigit())
-                    .foregroundColor(isFull ? Color.brandAccent : Color.secondary)
-            }
-            if !tags.isEmpty {
+        if !tags.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Text("已选标签")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.secondary)
+                    Spacer(minLength: 8)
+                    Text("\(tags.count)/\(AppStore.noteTagLimit)")
+                        .font(.system(size: 12, weight: .medium).monospacedDigit())
+                        .foregroundColor(isFull ? Color.brandAccent : Color.secondary)
+                }
                 NoteTagFlowLayout(spacing: 8) {
                     ForEach(tags, id: \.self) { tag in
                         selectedChip(tag)
                     }
                 }
             }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(Color.card)
+            )
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color.card)
-        )
     }
 
     private func selectedChip(_ tag: String) -> some View {
@@ -362,7 +363,7 @@ struct NoteTagEditorView: View {
     }
 
     private var rulesFooter: some View {
-        Text("空格、逗号或顿号分隔多个；最多 \(AppStore.noteTagLimit) 个，每个最多 \(AppStore.noteTagLengthLimit) 字。")
+        Text("回车添加；空格、逗号、顿号可分隔多个，最多 \(AppStore.noteTagLimit) 个，每个最多 \(AppStore.noteTagLengthLimit) 字。")
             .font(.system(size: 12))
             .foregroundColor(.secondary)
             .fixedSize(horizontal: false, vertical: true)

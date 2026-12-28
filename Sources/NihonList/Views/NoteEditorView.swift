@@ -7,6 +7,8 @@ import Combine
 struct NoteEditorView: View {
     /// 手写工具栏第二行统一控件高度：搜索图标与标签、纸张、页数胶囊同高，避免首次落笔时标题栏增高导致画布抖动。
     private static let headerControlHeight: CGFloat = 28
+    /// 标签胶囊最大宽度：展示尽可能多的标签，同时避免大屏被无限拉长。
+    private static let tagFieldMaxWidth: CGFloat = 420
 
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
@@ -602,7 +604,7 @@ struct NoteEditorView: View {
                     .truncationMode(.tail)
             }
             .padding(.horizontal, 9)
-            .frame(minWidth: 92, maxWidth: 420, minHeight: Self.headerControlHeight, maxHeight: Self.headerControlHeight, alignment: .leading)
+            .frame(minWidth: 92, maxWidth: Self.tagFieldMaxWidth, minHeight: Self.headerControlHeight, maxHeight: Self.headerControlHeight, alignment: .leading)
             .background(Capsule().fill(Color.softFill))
             .contentShape(Capsule())
         }
@@ -621,6 +623,8 @@ struct NoteEditorView: View {
             if isEditing && isCustomNote {
                 HStack(spacing: 8) {
                     tagField
+                        // 先按内容（上限 tagFieldMaxWidth）给标签胶囊分配宽度，Spacer 只吃剩余空间。
+                        .layoutPriority(1)
                     Spacer(minLength: 8)
                     editModePicker
                 }
