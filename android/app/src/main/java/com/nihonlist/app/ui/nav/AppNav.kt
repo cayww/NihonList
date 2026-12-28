@@ -202,7 +202,6 @@ object TabBarChrome {
     var lensX: Dp = 4.dp
     var lensGlass: com.qmdeve.liquidglass.widget.LiquidGlassView? = null
     /** 只在按压时显示的前景副本 ComposeView（供气泡采样图标/文字）。 */
-    var sampleChrome: android.view.View? = null
     /** 按压气泡玻璃（自研着色器 View，位于顶层 bubbleOverlay）。 */
     var bubbleLens: com.nihonlist.app.ui.components.BubbleLensView? = null
     /** 按压动画进度（带过冲），前景层据此放大选中/按住标签的图标与文字（对应 iOS 按压时图标放大）。 */
@@ -228,7 +227,6 @@ private fun finishBubbleToRest() {
     lensFadeAnim?.cancel()
     TabBarChrome.bubbleLens?.alpha = 0f
     TabBarChrome.lensGlass?.alpha = 1f
-    TabBarChrome.sampleChrome?.alpha = 0f
     TabBarChrome.pressAmount = 0f
     TabBarChrome.pressActive = false
 }
@@ -269,7 +267,6 @@ private fun animateLensPress(pressed: Boolean) {
         // 静止透镜 → 气泡：press=0 时气泡外观与静止透镜一致，直接切换后由 press 动画拉伸成气泡（单一形状 morph，不叠加两枚透镜）
         lensFadeAnim?.cancel()
         TabBarChrome.lensGlass?.alpha = 0f
-        TabBarChrome.sampleChrome?.alpha = 1f
         bubble.alpha = 1f
     }
     anim.start()
@@ -476,11 +473,12 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
         TabBarChrome.route = currentRoute
         TabBarChrome.onSelect = onSelect
         TabBarChrome.bubbleLens?.let { b ->
-            val t = if (palette.isDark) Color.White else Color.Black
+            // iOS 实测：静止透镜 = 约 46% 灰底(#D2D2D6) + 大模糊；按压时灰底退到 2% 变清透气泡
+            val t = if (palette.isDark) Color.White else Color(0xFFD2D2D6)
             b.tintR = t.red
             b.tintG = t.green
             b.tintB = t.blue
-            b.tintAlphaBase = if (palette.isDark) 0.10f else 0.09f
+            b.tintAlphaBase = if (palette.isDark) 0.08f else 0.38f
             b.tintAlphaPressed = if (palette.isDark) 0.04f else 0.02f
         }
     }
@@ -511,7 +509,6 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                     lensFadeAnim?.cancel()
                     // 静止透镜 → 气泡：press=0 时外观一致，直接接管，单一形状拉伸成气泡（不与静止透镜叠加）
                     TabBarChrome.lensGlass?.alpha = 0f
-                    TabBarChrome.sampleChrome?.alpha = 1f
                     bubble.alpha = 1f
                     animatePressTo(bubble, lensPressAmount, 0.68f, 70L, android.view.animation.DecelerateInterpolator())
                     // 2) 气泡带着边缘折射/色散滑到新标签（定长缓动，到位即停，不残留弹簧振荡）
@@ -538,43 +535,42 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
             TabBarChrome.bubbleLens?.shiftX = with(density) { shiftDp.toPx() }
         }
         val lensScale by androidx.compose.animation.core.animateFloatAsState(if (dragX != null) 1.04f else 1f, label = "lensScale")
-        // 按压时胶囊玻璃同步“退霜”：染色与模糊随 press 降低（配合气泡自身的退霜），
-        // 对齐 iOS 按压时整条栏更清透、气泡内能看到虚化文字与边缘色散；松手/结束按压后回到静止的磨砂白玻璃。
-        val pressP = pressAmount.coerceIn(0f, 1f)
-        // 整条胶囊玻璃：对齐 iOS —— 近乎全透明白玻璃 + 轻模糊 + 底部柔和投影，几乎看不到色散彩边
+        // 整条胶囊玻璃（iOS 真机实测取样）：浅色下 ≈ 78% 浅灰白 #F6F6F8 + 10px 模糊（白底 254→248、淡紫底 241→245），
+        // 背后文字只剩很淡的虚影；深色下白 8%。底部柔和投影 + 细描边
         GlassBackdrop(
             Modifier.matchParentSize(),
             cornerRadius = null,
-            tintColor = Color.White,
-            tintAlpha = if (palette.isDark) 0.10f - 0.05f * pressP else 0.42f - 0.28f * pressP,
+            tintColor = if (palette.isDark) Color.White else Color(0xFFF6F6F8),
+            tintAlpha = if (palette.isDark) 0.08f else 0.78f,
             refractionHeight = 12.dp,
             refractionOffset = 10.dp,
             dispersion = 0.05f,
-            blurRadius = 16f - 8f * pressP,
+            blurRadius = 16f,
             shadowElevation = 6.dp,
             shadowAlpha = 0.45f,
             borderColor = if (palette.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f),
             interactive = false,
             onView = { TabBarChrome.barGlass = it },
         )
-        // 选中玻璃透镜：对齐 iOS —— 浅色下是中性灰（黑底低透明 9%）+ 14px 模糊，深色下是浅灰白（白底 10%）
+        // 选中玻璃透镜（iOS 真机实测取样）：静止时是均匀浅灰药丸——约 38% 灰底 #D2D2D6（白底 254→234、淡紫底 241→227）
+        // 叠加 24px 模糊把背后文字完全溶解（看不到飘字）；边缘几乎无描边（0.45 白 1dp）。按压时由气泡接管变清透玻璃。
         Box(Modifier.offset(x = pillX, y = TAB_LENS_TOP).width(lensWidth).height(TAB_LENS_HEIGHT)
             .graphicsLayer { scaleX = lensScale; scaleY = lensScale }) {
             // 静止透镜：采样页面（不含标签前景），图标/文字在它上层保持清晰
             GlassBackdrop(
                 Modifier.matchParentSize(),
                 cornerRadius = TAB_LENS_HEIGHT / 2,
-                tintColor = if (palette.isDark) Color.White else Color.Black,
-                tintAlpha = if (palette.isDark) 0.10f else 0.09f,
+                tintColor = if (palette.isDark) Color.White else Color(0xFFD2D2D6),
+                tintAlpha = if (palette.isDark) 0.08f else 0.38f,
                 refractionHeight = 12.dp,
                 refractionOffset = 10.dp,
                 dispersion = 0.05f,
-                blurRadius = 14f,
+                blurRadius = 24f,
                 // 保留 7dp elevation 仅用于 Z 序（高于胶囊 6dp），shadowAlpha=0 使其不投影（pack：不加阴影）
                 shadowElevation = 7.dp,
                 shadowAlpha = 0f,
-                borderColor = Color.White.copy(alpha = 0.85f),
-                borderWidth = 1.5.dp,
+                borderColor = Color.White.copy(alpha = 0.45f),
+                borderWidth = 1.dp,
                 interactive = false,
                 onView = { TabBarChrome.lensGlass = it },
             )
@@ -676,10 +672,11 @@ fun TabBarChromeLayer() {
                     TABS.forEach { tab ->
                         val tabIndex = TABS.indexOf(tab)
                         // iOS 按压时选中/按住标签的图标与文字会放大（这是图标自身缩放，不是光学折射放大）
+                        // iOS 实测（1320px 录屏）：选中标签图标 69x50→83x60、文字 56x27→66x32，约 1.20x；按住标签约 1.10x
                         val contentScale = when {
                             pressAmount == 0f -> 1f
-                            tabIndex == selectedIndex -> 1f + 0.28f * pressAmount
-                            tabIndex == pressedIndex -> 1f + 0.18f * pressAmount
+                            tabIndex == selectedIndex -> 1f + 0.20f * pressAmount
+                            tabIndex == pressedIndex -> 1f + 0.10f * pressAmount
                             else -> 1f
                         }
                         Column(

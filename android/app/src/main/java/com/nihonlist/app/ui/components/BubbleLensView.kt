@@ -16,36 +16,39 @@ import androidx.annotation.RequiresApi
  * 着色器公式参考《LiquidGlass-Pack v2.0》的 WebGL 片元着色器并移植为 AGSL：
  *  - SDF 圆角矩形 + 中心差分梯度；折射带 t=clamp(-d/band,0,1)，k=(1-t^0.30)^2（位移高度集中在边缘，中心不变）
  *  - 折射采样偏移 -g*k*strength；色散 R/G/B 三通道分别沿 ±g*k*chroma 偏移
- *  - 内部 5 点十字平均模糊（按 press 在 14px→5px 之间插值，静止态与静止透镜一致、按压时清透）
- *  - 外圈 1.5dp 细白边（0.85）+ 方向性边缘光；不加阴影；冷白提亮与顶部内阴影随 press 渐入
+ *  - 内部九点平均模糊（按 press 在 24px→6px 之间插值：静止态大模糊溶解文字、按压时清透）
+ *  - 外圈 1.5dp 白边（静止 0.30 → 按压 0.85）+ 方向性边缘光；不加阴影；冷白提亮与顶部内阴影随 press 渐入
  *
  * 视图布局矩形固定为最大气泡尺寸（居中于透镜），不缩放视图本身，采样对齐始终正确；
- * `press` 动画值驱动：气泡形状横向 1.52x / 纵向 1.26x 膨胀（可过冲），折射/色散/白边光效随之增强。
- * 采样源为“页面 ComposeView + 标签前景副本”（不含磨砂胶囊玻璃）：气泡自己按 press 插值染色/模糊/折射，
- * 静止态（press=0：黑 9% 染色 + 14px 模糊）与静止透镜一致便于即时交接，按压时退霜变清透，边缘把图标/文字弯折出色散。
+ * `press` 动画值驱动（iOS 实测）：气泡形状横向 1.37x / 纵向 1.26x 膨胀（可过冲），折射/色散/白边光效随之增强。
+ * 采样源为“页面 ComposeView”（不含标签前景与磨砂胶囊）：图标/文字在顶层前景层保持清晰不参与模糊/色散（与 iOS 一致），
+ * 气泡自己按 press 插值染色/模糊/折射：
+ * 静止态（press=0：24px 模糊 + 灰 46% 染色 + 淡白边）与静止透镜一致便于即时交接；按压时退霜清透、边缘弯折出色散。
  */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 class BubbleLensView(context: Context, private val sources: List<View>) : View(context) {
 
     companion object {
         /** 视图布局相对静止透镜的最大倍率（需覆盖弹簧过冲峰值）。 */
-        const val MAX_SCALE_X = 1.72f
+        // iOS 真机实测（1320x2868 录屏测量）：静止透镜 284x156px，按压气泡 390x198px → 横向 1.37x、纵向 1.25x
+        const val MAX_SCALE_X = 1.60f
         const val MAX_SCALE_Y = 1.42f
-        private const val EXPAND_X = 0.52f
+        private const val EXPAND_X = 0.37f
         private const val EXPAND_Y = 0.26f
 
         // 参考 LiquidGlass-Pack v2.0 参数表（dp ≈ CSS px）；因气泡采样包含图标/文字（pack 里图标在 canvas 之上不参与折射），
         // 按压时的 strength/chroma 相对 pack 默认（40/12）按比例收敛，避免图标被撕裂
         private const val STRENGTH_REST_DP = 10f   // 静止：与静止透镜 10dp 偏移一致
-        private const val STRENGTH_PRESS_DP = 28f
+        private const val STRENGTH_PRESS_DP = 24f
         private const val BAND_REST_DP = 12f
-        private const val BAND_PRESS_DP = 20f
+        private const val BAND_PRESS_DP = 12f    // iOS 实测：彩色边缘只出现在紧贴玻璃边缘的窄带内，图标主体保持清晰
         private const val CHROMA_REST_DP = 1.5f
-        private const val CHROMA_PRESS_DP = 6f
-        private const val BLUR_REST_PX = 14f         // 静止：与静止透镜一致（模糊 14px + 黑 9% 染色）
-        private const val BLUR_PRESS_PX = 5f        // 按压：气泡退霜变清透，背景文字呈柔和虚影
+        private const val CHROMA_PRESS_DP = 3.5f
+        private const val BLUR_REST_PX = 24f         // 静止：与静止透镜一致（大模糊 + 灰色底 38% → 背后文字完全溶解成均匀灰药丸）
+        private const val BLUR_PRESS_PX = 8f        // 按压：气泡清透，背景文字呈柔和虚影
         private const val EDGE_WIDTH_DP = 1.5f
-        private const val EDGE_OPACITY = 0.85f
+        private const val EDGE_OPACITY_REST = 0.30f  // 静止：极淡白边（iOS 静止透镜几乎看不到描边）
+        private const val EDGE_OPACITY_PRESS = 0.85f // 按压：清透边缘的亮白细边
         private const val LIGHT_ANGLE = -2.2f
         private const val LIGHT_STRENGTH = 0.35f
 
@@ -97,12 +100,16 @@ class BubbleLensView(context: Context, private val sources: List<View>) : View(c
                 float k = pow(1.0 - pow(t, 0.30), 2.0);
                 float2 refr = -g * k * strength;
                 float2 ca = -g * k * chroma;
+                // 3x3 九点模糊（平滑虚化：十字 ±bs 与对角 ±0.707bs，避免五点在大半径下出现重影）
                 float2 bp = coord + refr;
                 float bs = blurPx;
-                half3 s = tapAt(bp, ca)
+                float dg = bs * 0.7071;
+                half3 s = tapAt(bp, ca) * 2.0
                     + tapAt(bp + float2(bs, 0.0), ca) + tapAt(bp - float2(bs, 0.0), ca)
-                    + tapAt(bp + float2(0.0, bs), ca) + tapAt(bp - float2(0.0, bs), ca);
-                s /= 5.0;
+                    + tapAt(bp + float2(0.0, bs), ca) + tapAt(bp - float2(0.0, bs), ca)
+                    + tapAt(bp + float2(dg, dg), ca) + tapAt(bp - float2(dg, dg), ca)
+                    + tapAt(bp + float2(dg, -dg), ca) + tapAt(bp - float2(dg, -dg), ca);
+                s /= 10.0;
 
                 // 冷白提亮 + 顶部内阴影（随 press 渐入，静止时与静止透镜一致）
                 half3 col = mix(s, s * 1.06 + half3(0.015, 0.025, 0.048), grade);
@@ -148,7 +155,7 @@ class BubbleLensView(context: Context, private val sources: List<View>) : View(c
     var tintR = 0f
     var tintG = 0f
     var tintB = 0f
-    var tintAlphaBase = 0.075f
+    var tintAlphaBase = 0f
     var tintAlphaPressed = 0.02f
 
     private val preDraw = ViewTreeObserver.OnPreDrawListener {
@@ -209,7 +216,7 @@ class BubbleLensView(context: Context, private val sources: List<View>) : View(c
         shader.setFloatUniform("chroma", (CHROMA_REST_DP + (CHROMA_PRESS_DP - CHROMA_REST_DP) * pc) * density)
         shader.setFloatUniform("blurPx", BLUR_REST_PX + (BLUR_PRESS_PX - BLUR_REST_PX) * pc)
         shader.setFloatUniform("edgeW", EDGE_WIDTH_DP * density)
-        shader.setFloatUniform("edgeOp", EDGE_OPACITY)
+        shader.setFloatUniform("edgeOp", EDGE_OPACITY_REST + (EDGE_OPACITY_PRESS - EDGE_OPACITY_REST) * pc)
         shader.setFloatUniform("lightAng", LIGHT_ANGLE)
         shader.setFloatUniform("light", LIGHT_STRENGTH * pc)
         shader.setFloatUniform("grade", pc)

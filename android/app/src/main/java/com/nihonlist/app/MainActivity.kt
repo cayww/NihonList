@@ -27,9 +27,8 @@ class MainActivity : ComponentActivity() {
 
         // 层级（自下而上）：
         //   stage（采样舞台）：页面 ComposeView → overlay（常驻玻璃：胶囊 / 静止透镜 / 顶栏按钮，采样页面）
-        //                      → sampleChrome（标签前景副本，仅按压瞬间显示）
-        //   chromeView（真实标签图标/文字/手势，画在常驻玻璃之上保持清晰）
-        //   bubbleOverlay（按压气泡玻璃，采样 页面 + 前景副本；不采样胶囊，气泡自己插值染色/模糊，避免被胶囊的磨砂白染成不透明白块）
+        //   bubbleOverlay（按压气泡玻璃，只采样页面 ComposeView；放在前景层之下，图标/文字始终由真实前景层在上方绘制保持清晰）
+        //   chromeView（真实标签图标/文字/手势，画在玻璃之上保持清晰）
         val root = FrameLayout(this)
         val stage = FrameLayout(this)
         val composeView = ComposeView(this)
@@ -40,26 +39,20 @@ class MainActivity : ComponentActivity() {
             override fun onInterceptTouchEvent(ev: android.view.MotionEvent?): Boolean = false
         }
         stage.addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        // 前景副本：只在按压瞬间显示，供按压气泡采样（让图标/文字进入折射）；静止时透明不绘制
-        val sampleChrome = ComposeView(this).apply {
-            setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            alpha = 0f
-        }
-        stage.addView(sampleChrome, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val chromeView = ComposeView(this).apply { setBackgroundColor(android.graphics.Color.TRANSPARENT) }
         val bubbleOverlay = object : FrameLayout(this) {
             override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean = false
             override fun onInterceptTouchEvent(ev: android.view.MotionEvent?): Boolean = false
         }
         root.addView(stage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        root.addView(chromeView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // 气泡玻璃在前景层之下：图标/文字始终由最上方真实前景层绘制（清晰、不被气泡模糊/遮挡），与 iOS 一致
         root.addView(bubbleOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(chromeView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
         val glassHost = GlassHost(composeView, overlay)
-        TabBarChrome.sampleChrome = sampleChrome
-        // 按压气泡：自研着色器玻璃（采样 页面 + 标签前景副本，不含磨砂胶囊，气泡自己插值染色/模糊）
+        // 按压气泡：自研着色器玻璃（只采样页面；图标在顶层前景层保持清晰，不参与模糊/色散，与 iOS 一致）
         if (android.os.Build.VERSION.SDK_INT >= 33) {
-            val bubbleLens = BubbleLensView(this, listOf(composeView, sampleChrome)).apply { alpha = 0f }
+            val bubbleLens = BubbleLensView(this, listOf(composeView)).apply { alpha = 0f }
             bubbleOverlay.addView(bubbleLens, FrameLayout.LayoutParams(0, 0))
             TabBarChrome.bubbleLens = bubbleLens
         }
@@ -74,11 +67,6 @@ class MainActivity : ComponentActivity() {
             }
         }
         chromeView.setContent {
-            NihonListTheme {
-                TabBarChromeLayer()
-            }
-        }
-        sampleChrome.setContent {
             NihonListTheme {
                 TabBarChromeLayer()
             }
