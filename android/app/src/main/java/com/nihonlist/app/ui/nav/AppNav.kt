@@ -473,8 +473,12 @@ private val TAB_BAR_HPADDING = 18.dp
 private val TAB_BAR_VPADDING = 10.dp
 private val TAB_ROW_PADDING = 4.dp
 
-private fun tabLensWidth(tabWidth: Dp): Dp = tabWidth * TAB_LENS_WIDTH_RATIO
-private fun tabLensX(index: Int, tabWidth: Dp): Dp = tabWidth * index + (tabWidth - tabLensWidth(tabWidth)) / 2
+// 标签格宽必须扣除前景 Row 的左右 padding（TAB_ROW_PADDING），否则两端标签的透镜/气泡中心会比
+// 图标文字实际所在列中心偏外（首页偏左、真题偏右，最多 ~3dp）。tabLensX 返回相对底栏左边缘的透镜左缘。
+private fun tabCellWidth(barWidth: Dp): Dp = (barWidth - TAB_ROW_PADDING * 2) / TABS.size
+private fun tabLensWidth(cellWidth: Dp): Dp = cellWidth * TAB_LENS_WIDTH_RATIO
+private fun tabLensX(index: Int, cellWidth: Dp): Dp =
+    TAB_ROW_PADDING + cellWidth * index + (cellWidth - tabLensWidth(cellWidth)) / 2
 
 /** 玻璃层（内容 ComposeView 内）：只负责整条胶囊玻璃与选中透镜的渲染。 */
 @Composable
@@ -498,10 +502,11 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
     BoxWithConstraints(
         Modifier.fillMaxWidth().height(TAB_BAR_HEIGHT).widthIn(max = 520.dp),
     ) {
-        val tabWidth = maxWidth / TABS.size
+        val tabWidth = tabCellWidth(maxWidth)
         val barWidth = maxWidth
         val lensWidth = tabLensWidth(tabWidth)
-        val maxLensX = tabWidth * TABS.size - lensWidth
+        val minLensX = tabLensX(0, tabWidth)
+        val maxLensX = tabLensX(TABS.lastIndex, tabWidth)
         val selectedIndex = TABS.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
         // 选中标签的液态玻璃透镜：点击切换时弹簧滑动；按住拖动时透镜跟随手指（对应 iOS 26 标签栏交互玻璃）
         val dragX = TabBarChrome.dragX
@@ -527,8 +532,8 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                 val bubble = TabBarChrome.bubbleLens
                 val bubbleActive = TabBarChrome.pressActive || lensPressAmount > 0.001f || (bubble?.alpha ?: 0f) > 0.01f
                 if (bubbleActive && bubble != null) {
-                    // 对齐 iOS 27 真机 60fps 实测的切换动画（总时长约 0.7s）：
-                    // 1) 气泡进入清透放大态（press≈0.62：清透玻璃 + 光学放大 1.19x + 贴边色散）
+                    // 切换动画（比首版提速约 40%，总时长约 0.47s，对齐 iOS 的更利落手感）：
+                    // 1) 气泡进入清透放大态（press≈0.62：清透玻璃 + 两端色散）
                     lensPressAnim?.cancel()
                     lensFadeAnim?.cancel()
                     TabBarChrome.lensGlass?.alpha = 0f
@@ -538,20 +543,20 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                     bubble.stretchY = 1f
                     // 复位上一次可能被中途打断的急刹进度，避免残留的鼓出/收窄叠加到新的飞行上
                     sloshT.snapTo(0f)
-                    animatePressTo(bubble, lensPressAmount, 0.62f, 60L, android.view.animation.DecelerateInterpolator())
-                    // 2) 沿移动方向拉长并滑向新标签（约 260ms，途中水平拉伸峰值 ~1.34，图标随气泡经过依次变强调色并放大）
+                    animatePressTo(bubble, lensPressAmount, 0.62f, 45L, android.view.animation.DecelerateInterpolator())
+                    // 2) 沿移动方向拉长并滑向新标签（约 170ms，途中水平拉伸峰值 ~1.34，图标随气泡经过依次变强调色）
                     moveT.snapTo(0f)
                     val moveJob = launch {
-                        moveT.animateTo(1f, androidx.compose.animation.core.tween(durationMillis = 260, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                        moveT.animateTo(1f, androidx.compose.animation.core.tween(durationMillis = 170, easing = androidx.compose.animation.core.FastOutSlowInEasing))
                     }
-                    pillAnim.animateTo(targetPillX, androidx.compose.animation.core.tween(durationMillis = 260, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                    pillAnim.animateTo(targetPillX, androidx.compose.animation.core.tween(durationMillis = 170, easing = androidx.compose.animation.core.FastOutSlowInEasing))
                     moveJob.join()
-                    // 3) 到位急刹（像车厢里的水）：宽度收窄 + 高度鼓出再阻尼回落（430ms），同时退霜成灰药丸
+                    // 3) 到位急刹（像车厢里的水）：宽度收窄 + 高度鼓出再阻尼回落（约 250ms），同时退霜成灰药丸
                     sloshT.snapTo(0f)
                     val sloshJob = launch {
-                        sloshT.animateTo(1f, androidx.compose.animation.core.tween(durationMillis = 430, easing = androidx.compose.animation.core.LinearEasing))
+                        sloshT.animateTo(1f, androidx.compose.animation.core.tween(durationMillis = 250, easing = androidx.compose.animation.core.LinearEasing))
                     }
-                    animatePressTo(bubble, lensPressAmount, 0f, 120L, android.view.animation.DecelerateInterpolator())
+                    animatePressTo(bubble, lensPressAmount, 0f, 80L, android.view.animation.DecelerateInterpolator())
                     sloshJob.join()
                     // 4) 形状已还原为静止尺寸 → 切回静止透镜（单一透镜即时交接）
                     finishBubbleToRest()
@@ -560,7 +565,7 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                 }
             }
         }
-        val pillX = (dragX ?: pillAnim.value).coerceIn(0.dp, maxLensX)
+        val pillX = (dragX ?: pillAnim.value).coerceIn(minLensX, maxLensX)
         val moveTv = moveT.value
         val sloshTv = sloshT.value
         SideEffect {
@@ -582,14 +587,14 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                 b.stretchX = 1f + 0.34f * flight - 0.08f * slosh
                 b.stretchY = 1f + 0.17f * slosh
             }
-            // 图标高亮跟随气泡覆盖（iOS 实测）：被气泡盖住的标签变强调色并在气泡内放大；旧标签离开气泡后立即变黑
+            // 图标高亮跟随气泡覆盖（iOS 实测）：被气泡盖住的标签变强调色；旧标签离开气泡后立即变黑（图标/文字本身不再放大）
             TabBarChrome.coverMask = if (!TabBarChrome.coverActive) FloatArray(TABS.size) else {
                 val pClamped = p.coerceIn(0f, 1f)
                 val stretchNow = 1f + 0.34f * kotlin.math.sin(Math.PI * moveTv).toFloat()
                 val half = lensWidth * (1f + 0.37f * pClamped) * stretchNow / 2f
                 val cDp = pillX + lensWidth / 2f
                 FloatArray(TABS.size) { i ->
-                    val tabC = tabWidth * i + tabWidth / 2f
+                    val tabC = TAB_ROW_PADDING + tabWidth * i + tabWidth / 2f
                     val d = kotlin.math.abs((tabC - cDp).value) / tabWidth.value
                     val hs = (half / tabWidth).toFloat()
                     ((hs - 0.02f - d) / 0.22f).coerceIn(0f, 1f)
@@ -677,12 +682,13 @@ fun TabBarChromeLayer(sample: Boolean = false) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Box(Modifier.navigationBarsPadding().padding(horizontal = TAB_BAR_HPADDING, vertical = TAB_BAR_VPADDING)) {
             BoxWithConstraints(Modifier.fillMaxWidth().height(TAB_BAR_HEIGHT).widthIn(max = 520.dp)) {
-                val tabWidth = maxWidth / TABS.size
+                val tabWidth = tabCellWidth(maxWidth)
                 val lensWidth = tabLensWidth(tabWidth)
-                val maxLensX = tabWidth * TABS.size - lensWidth
+                val minLensX = tabLensX(0, tabWidth)
+                val maxLensX = tabLensX(TABS.lastIndex, tabWidth)
                 val selectedIndex = TABS.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
-                // 拖动过程中透镜中心经过的标签高亮
-                val activeIndex = dragX?.let { x -> ((x + lensWidth / 2) / tabWidth).toInt().coerceIn(0, TABS.lastIndex) } ?: selectedIndex
+                // 拖动过程中透镜中心经过的标签高亮（dragX 为底栏坐标，需先减去 Row padding 再看落在哪一格）
+                val activeIndex = dragX?.let { x -> ((x + lensWidth / 2 - TAB_ROW_PADDING) / tabWidth).toInt().coerceIn(0, TABS.lastIndex) } ?: selectedIndex
                 Row(
                     Modifier.matchParentSize().padding(horizontal = TAB_ROW_PADDING)
                         // 整条导航栏按压放大时图标/文字一起轻微放大（对齐 iOS）
@@ -693,7 +699,8 @@ fun TabBarChromeLayer(sample: Boolean = false) {
                         .pointerInput(tabWidth) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
-                                TabBarChrome.pressedIndex = ((down.position.x.toDp() + TAB_ROW_PADDING) / tabWidth).toInt().coerceIn(0, TABS.lastIndex)
+                                // 手势坐标在扣除 padding 的 Row 内容区里，直接按格宽取下标
+                                TabBarChrome.pressedIndex = (down.position.x.toDp() / tabWidth).toInt().coerceIn(0, TABS.lastIndex)
                                 animateLensPress(true)
                                 var dragging = false
                                 try {
@@ -709,17 +716,17 @@ fun TabBarChromeLayer(sample: Boolean = false) {
                                         if (!dragging && kotlin.math.abs(acc) > slop) {
                                             dragging = true
                                             startX = change.position.x - acc
-                                            // 手指相对标签栏左边缘的位置 - 透镜半宽 = 透镜左边缘
-                                            TabBarChrome.dragX = (startX.toDp() + TAB_ROW_PADDING - lensWidth / 2).coerceIn(0.dp, maxLensX)
+                                            // 手指相对底栏左边缘的位置 - 透镜半宽 = 透镜左边缘（限制在各标签列中心，避免透镜滑到胶囊端点）
+                                            TabBarChrome.dragX = (startX.toDp() + TAB_ROW_PADDING - lensWidth / 2).coerceIn(minLensX, maxLensX)
                                         }
                                         if (dragging) {
-                                            TabBarChrome.dragX = ((TabBarChrome.dragX ?: 0.dp) + dx.toDp()).coerceIn(0.dp, maxLensX)
+                                            TabBarChrome.dragX = ((TabBarChrome.dragX ?: 0.dp) + dx.toDp()).coerceIn(minLensX, maxLensX)
                                             change.consume()
                                         }
                                     }
                                     if (dragging) {
                                         val center = (TabBarChrome.dragX ?: 0.dp) + lensWidth / 2
-                                        val idx = (center / tabWidth).toInt().coerceIn(0, TABS.lastIndex)
+                                        val idx = ((center - TAB_ROW_PADDING) / tabWidth).toInt().coerceIn(0, TABS.lastIndex)
                                         // 先清空拖动位置（玻璃层从松手点平滑收拢），再切换标签
                                         TabBarChrome.dragX = null
                                         TabBarChrome.onSelect(TABS[idx].route)
@@ -735,8 +742,9 @@ fun TabBarChromeLayer(sample: Boolean = false) {
                     val pressedIndex = TabBarChrome.pressedIndex
                     TABS.forEach { tab ->
                         val tabIndex = TABS.indexOf(tab)
-                        // 气泡激活时：图标高亮/放大跟随气泡覆盖（iOS 实测：气泡盖住的图标变强调色，并在气泡内经光学放大 ~1.3x）；
-                        // 气泡未激活时：选中标签图标随按压放大（实测 1.20x：69x50→83x60、文字 56x27→66x32）
+                        // 气泡激活时：只做覆盖高亮（变强调色），图标/文字本身不二次放大；
+                        // 放大感来自整条底栏的轻微缩放（Row graphicsLayer）以及气泡两端的边缘折射
+                        // 气泡未激活时（降级路径）：选中标签图标随按压放大
                         val covered = if (coverActive) coverMask.getOrElse(tabIndex) { 0f } else 0f
                         val highlighted = if (coverActive) covered > 0.4f else tabIndex == activeIndex
                         val contentScale = when {
