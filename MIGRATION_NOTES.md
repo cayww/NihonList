@@ -115,3 +115,7 @@
 - 宽屏适配：全站左侧玻璃导航栏 + 响应式内容；记单词页（WordsScreen）与记语法页（GrammarScreen）已实现 300dp 侧栏（日切换/进度/任务列表）+ 右侧主屏双栏；真题首页也已实现 300dp 侧栏（级别分类 + 真题记录入口）+ 右侧当前级别试卷列表双栏。
 - 手写笔记已支持分享 Markdown；PDF 导出、手写校正弹窗、多页画布与缩放还原未实现（当前为单页画布）。
 - 部分第一版遗留的个别二级页面（听写/拼词/AI 设置等）的副标题文案已清理 Android 自造说明，但与 iOS 逐字对齐仍需再走查一遍。
+
+## 8. 本轮补充（About 页文案对齐）
+
+- `AboutScreen` 按 iOS `AboutView.swift` 重写：图标「日」+ NihonList + 版本 1.1.0 + 标语「把 JLPT 备考，变成每天可完成的一小步。」；「项目介绍」使用 iOS 原文（仅将 iPhone 与 iPad 改为 Android 手机与平板、去除 iCloud Drive 同步表述，属平台差异）；「查看源代码」github.com/cayww/NihonList；「开源许可与词库来源」及许可清单。

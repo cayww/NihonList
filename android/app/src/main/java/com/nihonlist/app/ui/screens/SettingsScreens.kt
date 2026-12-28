@@ -510,96 +510,52 @@ fun DictionarySettingsScreen(vm: AppViewModel, nav: NavController) {
         }
     }
 }
-
-/** 备份与重置（对应 iOS Views/DataSettingsView.swift）。 */
-/** 关于（对应 iOS Views/AboutView.swift）。 */
 @Composable
 fun AboutScreen(vm: AppViewModel, nav: NavController) {
     val palette = LocalPalette.current
     val context = LocalContext.current
-    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(16.dp)) {
-        item {
-            SubPageBar("关于", onBack = { nav.back() })
-            Column(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)).background(palette.accent.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
-                    Text("日", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = palette.accent)
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        SubPageBar("关于", onBack = { nav.back() })
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(72.dp).clip(RoundedCornerShape(18.dp)).background(palette.accent.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                        Text("日", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = palette.accent)
+                    }
+                    Text("NihonList", style = AppType.title, modifier = Modifier.padding(top = 8.dp))
+                    Text("版本 1.1.0", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(top = 2.dp))
+                    Text("把 JLPT 备考，变成每天可完成的一小步。", style = AppType.subheadline, color = palette.secondaryText, modifier = Modifier.padding(top = 6.dp))
                 }
-                Text("NihonList", style = AppType.title, modifier = Modifier.padding(top = 8.dp))
-                Text("日本語を、毎日の習慣に。", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(top = 2.dp))
-                Text("版本 1.0.0（Android · Kotlin + Jetpack Compose 原生迁移）", style = AppType.caption, color = palette.tertiaryText, modifier = Modifier.padding(top = 4.dp))
             }
-        }
-        item {
-            SectionCard(Modifier.padding(top = 14.dp)) {
-                Text("NihonList", style = AppType.headline)
-                Text("一款 JLPT 单词、语法与真题学习应用：按艾宾浩斯间隔安排复习词单，支持记单词 / 记语法 / 检索、生词本、语法本、错题本、笔记、听写模式、拼词模式、测验、学习统计与备份。", style = AppType.subheadline, modifier = Modifier.padding(top = 6.dp))
-                Text("本 Android 版由 iOS 版 NihonList（SwiftUI）1:1 迁移而来，界面与交互沿用 iOS 设计；液态玻璃效果使用 Mochi Compose 实现。", style = AppType.subheadline, modifier = Modifier.padding(top = 6.dp))
+            item {
+                SectionCard {
+                    Text("项目介绍", style = AppType.headline)
+                    Text("专注 JLPT N5–N1，免费且开源", style = AppType.subheadline, modifier = Modifier.padding(top = 8.dp))
+                    Text("NihonList 是一款免费、开源的 Android 手机与平板日语学习 App，专注 JLPT N5–N1。按天安排新学与复习，用艾宾浩斯遗忘曲线巩固记忆；无需账号，核心流程离线可用。",
+                        style = AppType.subheadline, color = palette.secondaryText, modifier = Modifier.padding(top = 8.dp))
+                    Text("学习数据默认保存在本机，可自行导出备份。", style = AppType.subheadline, color = palette.secondaryText, modifier = Modifier.padding(top = 8.dp))
+                }
             }
-        }
-        item {
-            SectionCard(Modifier.padding(top = 12.dp)) {
-                Text("开源许可与数据声明", style = AppType.headline)
-                Text("词库数据来自公开的 JLPT 学习资料（日本語能力試験出題基準・公开词书整理），仅供学习交流使用。界面中使用的开源组件：Jetpack Compose、Room、DataStore、Navigation Compose（Apache-2.0）、Mochi Compose（MIT）、OpenCC 词表（Apache-2.0）。", style = AppType.subheadline, modifier = Modifier.padding(top = 6.dp))
-                Text("原文 THIRD_PARTY_NOTICES 见：", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(top = 6.dp))
-                Text("github.com/cayww/NihonList · THIRD_PARTY_NOTICES", style = AppType.footnote, color = palette.accent, modifier = Modifier.padding(top = 2.dp).clickable {
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/cayww/NihonList"))) }
-                })
+            item {
+                SectionCard {
+                    Text("查看源代码", style = AppType.headline)
+                    Text("github.com/cayww/NihonList", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(top = 2.dp))
+                }
             }
-        }
-        item {
-            SectionCard(Modifier.padding(top = 12.dp, bottom = 24.dp)) {
-                Text("联系与反馈", style = AppType.headline)
-                Text("如有问题或建议，欢迎在 GitHub 仓库提交 Issue。", style = AppType.subheadline, modifier = Modifier.padding(top = 6.dp))
+            item {
+                SectionCard {
+                    Text("开源许可与词库来源", style = AppType.headline)
+                    Text("代码 MIT · 第三方内容另附许可", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(top = 2.dp))
+                    Text("KanjiVG（CC BY-SA 3.0）\nFUN Japanese Learning（CC BY 4.0）\nKotoba（MIT License）\nOpenCC（Apache-2.0）\nDuctus（GPL-3.0-or-later）\nMIT License",
+                        style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(top = 8.dp))
+                }
             }
         }
     }
 }
 
-// ---------------------------------------------------------------------------
-// 五十音图（对应 iOS Views/KanaTableView.swift）
-// ---------------------------------------------------------------------------
-
-private data class KanaCell(val char: String, val romaji: String, val asset: String)
-
-private val KANA_SEION: List<List<Pair<String, String>?>> = listOf(
-    listOf("あ" to "a", "い" to "i", "う" to "u", "え" to "e", "お" to "o"),
-    listOf("か" to "ka", "き" to "ki", "く" to "ku", "け" to "ke", "こ" to "ko"),
-    listOf("さ" to "sa", "し" to "shi", "す" to "su", "せ" to "se", "そ" to "so"),
-    listOf("た" to "ta", "ち" to "chi", "つ" to "tsu", "て" to "te", "と" to "to"),
-    listOf("な" to "na", "に" to "ni", "ぬ" to "nu", "ね" to "ne", "の" to "no"),
-    listOf("は" to "ha", "ひ" to "hi", "ふ" to "fu", "へ" to "he", "ほ" to "ho"),
-    listOf("ま" to "ma", "み" to "mi", "む" to "mu", "め" to "me", "も" to "mo"),
-    listOf("や" to "ya", null, "ゆ" to "yu", null, "よ" to "yo"),
-    listOf("ら" to "ra", "り" to "ri", "る" to "ru", "れ" to "re", "ろ" to "ro"),
-    listOf("わ" to "wa", null, null, null, "を" to "wo"),
-    listOf("ん" to "n", null, null, null, null),
-)
-
-private val KANA_DAKUON: List<List<Pair<String, String>>> = listOf(
-    listOf("が" to "ga", "ぎ" to "gi", "ぐ" to "gu", "げ" to "ge", "ご" to "go"),
-    listOf("ざ" to "za", "じ" to "ji", "ず" to "zu", "ぜ" to "ze", "ぞ" to "zo"),
-    listOf("だ" to "da", "ぢ" to "di", "づ" to "du", "で" to "de", "ど" to "do"),
-    listOf("ば" to "ba", "び" to "bi", "ぶ" to "bu", "べ" to "be", "ぼ" to "bo"),
-    listOf("ぱ" to "pa", "ぴ" to "pi", "ぷ" to "pu", "ぺ" to "pe", "ぽ" to "po"),
-)
-
-private val KANA_YOON: List<List<KanaCell?>> = listOf(
-    listOf(KanaCell("きゃ", "kya", "kya"), KanaCell("きゅ", "kyu", "kyu"), KanaCell("きょ", "kyo", "kyo"), null),
-    listOf(KanaCell("しゃ", "sha", "sya"), KanaCell("しゅ", "shu", "syu"), KanaCell("しょ", "sho", "syo"), null),
-    listOf(KanaCell("ちゃ", "cha", "cya"), KanaCell("ちゅ", "chu", "cyu"), KanaCell("ちょ", "cho", "cyo"), null),
-    listOf(KanaCell("にゃ", "nya", "nya"), KanaCell("にゅ", "nyu", "nyu"), KanaCell("にょ", "nyo", "nyo"), null),
-    listOf(KanaCell("ひゃ", "hya", "hya"), KanaCell("ひゅ", "hyu", "hyu"), KanaCell("ひょ", "hyo", "hyo"), null),
-    listOf(KanaCell("みゃ", "mya", "mya"), KanaCell("みゅ", "myu", "myu"), KanaCell("みょ", "myo", "myo"), null),
-    listOf(KanaCell("りゃ", "rya", "rya"), KanaCell("りゅ", "ryu", "ryu"), KanaCell("りょ", "ryo", "ryo"), null),
-    listOf(KanaCell("ぎゃ", "gya", "gya"), KanaCell("ぎゅ", "gyu", "gyu"), KanaCell("ぎょ", "gyo", "gyo"), null),
-    listOf(KanaCell("じゃ", "ja", "zya"), KanaCell("じゅ", "ju", "zyu"), KanaCell("じょ", "jo", "zyo"), null),
-    listOf(KanaCell("びゃ", "bya", "bya"), KanaCell("びゅ", "byu", "byu"), KanaCell("びょ", "byo", "byo"), null),
-    listOf(KanaCell("ぴゃ", "pya", "pya"), KanaCell("ぴゅ", "pyu", "pyu"), KanaCell("ぴょ", "pyo", "pyo"), null),
-)
-
-
 @Composable
 private fun SettingsSectionLabel(text: String) {
     val palette = LocalPalette.current
-    Text(text, style = AppType.footnote.copy(fontWeight = FontWeight.Medium), color = palette.secondaryText, modifier = Modifier.padding(horizontal = 4.dp))
+    Text(text, style = AppType.footnote.copy(fontWeight = FontWeight.Medium), color = palette.secondaryText, modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
 }
