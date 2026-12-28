@@ -9,6 +9,9 @@ struct PlanSourcePickerView: View {
     @State private var extended: Bool
     @State private var query = ""
     @State private var settledQuery = ""
+    /// 内容库列表默认收起，点分组标题展开；搜索时自动展开以显示匹配结果。
+    @State private var levelsExpanded = false
+    @State private var collectionsExpanded = false
 
     init(subject: PlanSubject, initialExtended: Bool, onSelect: @escaping (PlanSourceOption) -> Void) {
         self.subject = subject
@@ -74,17 +77,21 @@ struct PlanSourcePickerView: View {
                 }
             } else {
                 if !levelSources.isEmpty {
-                    Section("JLPT 级别") {
+                    DisclosureGroup(isExpanded: levelsExpandedBinding) {
                         ForEach(levelSources) { option in
                             row(option)
                         }
+                    } label: {
+                        disclosureLabel("JLPT 级别", count: levelSources.count)
                     }
                 }
                 if !collectionSources.isEmpty {
-                    Section("\(subject.collectionSectionTitle) · \(collectionSources.count)") {
+                    DisclosureGroup(isExpanded: collectionsExpandedBinding) {
                         ForEach(collectionSources) { option in
                             row(option)
                         }
+                    } label: {
+                        disclosureLabel(subject.collectionSectionTitle, count: collectionSources.count)
                     }
                 }
             }
@@ -96,6 +103,41 @@ struct PlanSourcePickerView: View {
             prompt: subject == .words ? "搜索级别或词书合集" : "搜索级别或语法合集"
         )
         .onDebouncedSearch(query) { value in settledQuery = value }
+        .onChange(of: extended) { _, _ in
+            levelsExpanded = false
+            collectionsExpanded = false
+        }
+    }
+
+    /// 搜索中强制展开，清空搜索后恢复用户手动展开/收起状态。
+    private var isSearching: Bool {
+        !settledQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var levelsExpandedBinding: Binding<Bool> {
+        Binding(
+            get: { levelsExpanded || isSearching },
+            set: { levelsExpanded = $0 }
+        )
+    }
+
+    private var collectionsExpandedBinding: Binding<Bool> {
+        Binding(
+            get: { collectionsExpanded || isSearching },
+            set: { collectionsExpanded = $0 }
+        )
+    }
+
+    private func disclosureLabel(_ title: String, count: Int) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundColor(.primary)
+            Spacer(minLength: 8)
+            Text("\(count) 项")
+                .font(.system(size: 13).monospacedDigit())
+                .foregroundColor(.secondary)
+        }
     }
 
     private func row(_ option: PlanSourceOption) -> some View {
