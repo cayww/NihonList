@@ -439,6 +439,8 @@ private struct OpenSourceLicensesView: View {
     private let kotobaURLString = "https://github.com/mistval/kotoba"
     private let kanaAudioURLString = "https://funjapaneselearning.com"
     private let kanjiVGURLString = "https://kanjivg.tagaini.net"
+    private let ductusURLString = "https://github.com/wieluk/ductus"
+    private let openCCURLString = "https://github.com/BYVoid/OpenCC"
 
     var body: some View {
         List {
@@ -458,6 +460,10 @@ private struct OpenSourceLicensesView: View {
                 externalLink("FUN Japanese Learning", urlString: kanaAudioURLString)
                 Text("假名笔顺：KanjiVG（CC BY-SA 3.0）")
                 externalLink("KanjiVG", urlString: kanjiVGURLString)
+                Text("手写笔记：Ductus（GPL-3.0-or-later）")
+                externalLink("GitHub Ductus", urlString: ductusURLString)
+                Text("繁简与日文新字体映射：OpenCC（Apache-2.0）")
+                externalLink("GitHub OpenCC", urlString: openCCURLString)
             }
         }
         .navigationTitle("开源许可与词库来源")

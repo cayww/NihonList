@@ -51,3 +51,20 @@
   <https://creativecommons.org/licenses/by-sa/3.0/>
 - 本仓库中的位置：`Sources/NihonList/Resources/kana_strokes.json`（平假名、片假名及长音符共 173 个字符）。
 - 修改说明：仅提取原始 SVG 中各笔画的路径数据并整理为 JSON，路径内容未改动；App 在「关于 → 开源内容」署名「假名笔顺：KanjiVG（CC BY-SA 3.0）」。
+
+## 8. 手写笔记（Ductus）
+
+- 来源：[Ductus](https://github.com/wieluk/ductus)（作者 wieluk），跨平台手写笔记应用。
+- 许可：GNU General Public License v3.0 or later（GPL-3.0-or-later）
+  <https://www.gnu.org/licenses/gpl-3.0.html>
+- 使用范围：App 随记 / 手写笔记功能的设计与交互参考了 Ductus 的笔记组织、手写与页面管理思路。
+- App 在「关于 → 开源内容」署名「手写笔记：Ductus（GPL-3.0-or-later）」。
+
+## 9. 繁简与日文新字体映射（OpenCC）
+
+- 来源：[OpenCC](https://github.com/BYVoid/OpenCC) 的 `TSPhrases` / `TSCharacters` / `JPShinjitaiCharacters` 词表。
+- 许可：Apache License 2.0（见 `Sources/NihonList/Resources/OpenCC-LICENSE.txt`）
+  <http://www.apache.org/licenses/LICENSE-2.0>
+- 本仓库中的位置：搜索与拼写归一化使用的最小映射子集（`SearchTextNormalizer`）。
+- 修改说明：仅打包所需的最小词表子集用于检索、高亮定位与拼写答案核对，不改变界面原文显示。
+- App 在「关于 → 开源内容」署名「繁简与日文新字体映射：OpenCC（Apache-2.0）」。

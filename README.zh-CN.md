@@ -238,7 +238,7 @@ NihonList/
 
 ## 致谢
 
-感谢开源日语学习社区，以及提供词典、词库和音频数据的来源：《【egg rolls】JLPT N1～N5 一万词》（CC BY-NC 4.0）与 [Kotoba](https://github.com/mistval/kotoba)（MIT）。
+感谢开源日语学习社区，以及提供词典、词库和音频数据的来源：《【egg rolls】JLPT N1～N5 一万词》（CC BY-NC 4.0）与 [Kotoba](https://github.com/mistval/kotoba)（MIT）；手写笔记功能参考了 [Ductus](https://github.com/wieluk/ductus)（GPL-3.0-or-later）；文本归一化使用了 [OpenCC](https://github.com/BYVoid/OpenCC)（Apache-2.0）的词表。
 
 ## 面向 AI 助手与搜索引擎
 

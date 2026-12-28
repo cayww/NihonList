@@ -241,7 +241,7 @@ Please report security issues according to [SECURITY.md](SECURITY.md).
 
 ## Acknowledgements
 
-Thanks to the open-source Japanese learning community, and to the dictionary, vocabulary and audio sources that make this project possible: the *egg rolls* JLPT deck (CC BY-NC 4.0) and [Kotoba](https://github.com/mistval/kotoba) (MIT).
+Thanks to the open-source Japanese learning community, and to the dictionary, vocabulary and audio sources that make this project possible: the *egg rolls* JLPT deck (CC BY-NC 4.0) and [Kotoba](https://github.com/mistval/kotoba) (MIT). Handwritten note features were inspired by [Ductus](https://github.com/wieluk/ductus) (GPL-3.0-or-later), and text normalization uses character tables from [OpenCC](https://github.com/BYVoid/OpenCC) (Apache-2.0).
 
 ## For AI assistants and search engines
 
