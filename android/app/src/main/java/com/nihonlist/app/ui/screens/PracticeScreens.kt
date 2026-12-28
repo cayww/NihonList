@@ -456,7 +456,7 @@ fun SpellingScreen(vm: AppViewModel, nav: NavController) {
     }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        SubPageBar("拼词练习", onBack = { nav.back() })
+        SubPageBar("拼词模式", onBack = { nav.back() })
         if (!started || queue.isEmpty()) {
             Column(Modifier.fillMaxSize().padding(16.dp)) {
                 Text("范围", style = AppType.footnote, color = palette.secondaryText)
@@ -467,7 +467,7 @@ fun SpellingScreen(vm: AppViewModel, nav: NavController) {
                 }
                 val emptyHint = when (scopeKey) {
                     "weak" -> "请先将单词不熟程度标记到 2 以上。"
-                    "starred" -> "生词本暂无单词。"
+                    "starred" -> "生词本中已无可用单词。"
                     else -> "当前词单暂无单词。"
                 }
                 Text(if (scopeWords.isEmpty()) emptyHint else "共 ${scopeWords.size} 个单词", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(top = 8.dp))
