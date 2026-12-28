@@ -7,6 +7,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
 import com.nihonlist.app.ui.components.GlassBackdrop
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.offset
@@ -316,16 +324,23 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit, ba
     ) {
         val tabWidth = maxWidth / TABS.size
         val selectedIndex = TABS.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
-        // 选中标签的液态玻璃透镜：切换时在标签间滑动（对应 iOS 26 标签栏选中玻璃）
-        val pillX by animateDpAsState(
+        // 选中标签的液态玻璃透镜：点击切换时弹簧滑动；按住拖动时透镜跟随手指（对应 iOS 26 标签栏交互玻璃）
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val animatedX by animateDpAsState(
             targetValue = tabWidth * selectedIndex + 4.dp,
             animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
             label = "tabPillX",
         )
+        var dragX by remember { mutableStateOf<Dp?>(null) }
+        val pillX = dragX ?: animatedX
+        val lensScale by androidx.compose.animation.core.animateFloatAsState(if (dragX != null) 1.06f else 1f, label = "lensScale")
+        // 拖动过程中透镜下方经过的标签高亮
+        val activeIndex = dragX?.let { x -> (((x - 4.dp) / tabWidth) + 0.5f).toInt().coerceIn(0, TABS.lastIndex) } ?: selectedIndex
         // 整条胶囊玻璃
         GlassBackdrop(Modifier.matchParentSize(), cornerRadius = null, refractionOffset = 10.dp)
         // 选中玻璃透镜
-        Box(Modifier.offset(x = pillX, y = 4.dp).width(tabWidth - 8.dp).height(54.dp)) {
+        Box(Modifier.offset(x = pillX, y = 4.dp).width(tabWidth - 8.dp).height(54.dp)
+            .graphicsLayer { scaleX = lensScale; scaleY = lensScale }) {
             GlassBackdrop(
                 Modifier.matchParentSize(),
                 cornerRadius = 27.dp,
@@ -334,7 +349,40 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit, ba
                 dispersion = 0.3f,
             )
         }
-        Row(Modifier.matchParentSize().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.matchParentSize().padding(horizontal = 4.dp)
+                .pointerInput(tabWidth) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val slop = viewConfiguration.touchSlop
+                        var dragging = false
+                        var acc = 0f
+                        var startX = down.position.x
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val change = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            val dx = change.positionChange().x
+                            acc += dx
+                            if (!dragging && kotlin.math.abs(acc) > slop) {
+                                dragging = true
+                                startX = change.position.x - acc
+                                dragX = (startX.toDp() - tabWidth / 2 + 4.dp).coerceIn(4.dp, tabWidth * TABS.size - tabWidth + 4.dp)
+                            }
+                            if (dragging) {
+                                dragX = ((dragX ?: 4.dp) + dx.toDp()).coerceIn(4.dp, tabWidth * TABS.size - tabWidth + 4.dp)
+                                change.consume()
+                            }
+                        }
+                        if (dragging) {
+                            val idx = ((((dragX ?: 4.dp) - 4.dp) / tabWidth) + 0.5f).toInt().coerceIn(0, TABS.lastIndex)
+                            dragX = null
+                            if (TABS[idx].route != currentRoute) onSelect(TABS[idx].route)
+                        }
+                    }
+                },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             TABS.forEach { tab ->
                 val selected = tab.route == currentRoute
                 Column(
@@ -342,12 +390,13 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit, ba
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Icon(tab.icon, contentDescription = tab.title, tint = if (selected) palette.accent else unselected, modifier = Modifier.size(22.dp))
+                    val highlighted = TABS.indexOf(tab) == activeIndex
+                    Icon(tab.icon, contentDescription = tab.title, tint = if (highlighted) palette.accent else unselected, modifier = Modifier.size(22.dp))
                     Text(
                         tab.title,
                         fontSize = 11.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) palette.accent else unselected,
+                        fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (highlighted) palette.accent else unselected,
                         modifier = Modifier.padding(top = 2.dp),
                     )
                 }
