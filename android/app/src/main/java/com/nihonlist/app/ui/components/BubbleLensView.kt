@@ -14,8 +14,8 @@ import androidx.annotation.RequiresApi
  * 标签栏液态透镜 / 按压气泡（按 iOS 27 真机 60fps 录屏逐帧还原）。
  *
  * 双通道渲染（同一个 View 内两个 RenderNode）：
- *  1) 页面通道（pageSources）：清透态按顺序采样 页面 ComposeView + 真实前景图标/文字（不采样 overlay 的底栏玻璃：
- *     否则气泡内会再叠出底栏胶囊玻璃/静止透镜的第二层灰影与重影），做模糊、两端边缘折射色散、染色；1:1 不放大；
+ *  1) 页面通道（pageSources）：按顺序采样 页面 ComposeView + overlay 底栏玻璃层 + 真实前景图标/文字，
+ *     即整条底部导航栏作为同一幅画面进入气泡，做模糊、两端边缘折射色散、染色；1:1 不放大；
  *     - 静止（press=0）：16dp 模糊 + 38% 灰底 #D2D2D6、无白边 → 均匀浅灰药丸（与静止透镜一致）；
  *     - 按压/飞行（press>0）：底色退到 2%、**无模糊**（清透玻璃）、形状清透放大，只在左右两端窄带弯折出彩色色散。
  *  2) 图标通道（chromeSource=真实前景层，气泡可见期间始终绘制）：以 1:1 清晰前景叠加在玻璃之上（落地/退霜阶段保持图标文字锐利），与页面通道共用同一 SDF/两端折射，
@@ -31,7 +31,7 @@ import androidx.annotation.RequiresApi
 class BubbleLensView(
     context: Context,
     private val pageSources: List<View>,
-    /** 叠在页面之上的采样源（真实前景图标/文字，不传 overlay 底栏玻璃），仅清透按压/飞行阶段参与采样。 */
+    /** 叠在页面之上的底栏采样源（overlay 胶囊玻璃 + 真实前景图标/文字），仅清透按压/飞行阶段参与采样。 */
     private val barSources: List<View> = emptyList(),
     private val chromeSource: View? = null,
 ) : View(context) {
@@ -229,7 +229,7 @@ class BubbleLensView(
         }
 
     /**
-     * true（按压/飞行清透态）：页面通道采样「页面 + 真实前景图标/文字」（barSources，不含 overlay 底栏玻璃）；
+     * true（按压/飞行清透态）：页面通道采样「页面 + overlay 底栏玻璃 + 真实前景」，整条底栏进入气泡；
      * false（松手/落地退霜/淡出态）：只采样页面，避免把底栏胶囊与图标一起糊成一块模糊蒙版
      * （落地灰药丸应由 页面磨砂 + 顶部 1:1 清晰前景 组成，与静止透镜一致）。
      */
@@ -300,7 +300,7 @@ class BubbleLensView(
         val w = width
         val h = height
         if (w == 0 || h == 0) return
-        // 清透态采样页面+前景图标/文字（不含 overlay 底栏玻璃）；松手/落地/淡出态只采样页面（灰药丸=页面磨砂+清晰前景，不出现模糊蒙版）
+        // 清透态采样整条底栏；松手/落地/淡出态只采样页面（灰药丸=页面磨砂+清晰前景，不出现模糊蒙版）
         val sources = if (sampleBar && barSources.isNotEmpty()) pageSources + barSources else pageSources
         recordInto(node, sources, w, h)
 
