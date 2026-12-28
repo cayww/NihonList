@@ -480,7 +480,7 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
             b.tintR = t.red
             b.tintG = t.green
             b.tintB = t.blue
-            b.tintAlphaBase = if (palette.isDark) 0.10f else 0.075f
+            b.tintAlphaBase = if (palette.isDark) 0.10f else 0.09f
             b.tintAlphaPressed = if (palette.isDark) 0.04f else 0.02f
         }
     }
@@ -538,23 +538,26 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
             TabBarChrome.bubbleLens?.shiftX = with(density) { shiftDp.toPx() }
         }
         val lensScale by androidx.compose.animation.core.animateFloatAsState(if (dragX != null) 1.04f else 1f, label = "lensScale")
+        // 按压时胶囊玻璃同步“退霜”：染色与模糊随 press 降低（配合气泡自身的退霜），
+        // 对齐 iOS 按压时整条栏更清透、气泡内能看到虚化文字与边缘色散；松手/结束按压后回到静止的磨砂白玻璃。
+        val pressP = pressAmount.coerceIn(0f, 1f)
         // 整条胶囊玻璃：对齐 iOS —— 近乎全透明白玻璃 + 轻模糊 + 底部柔和投影，几乎看不到色散彩边
         GlassBackdrop(
             Modifier.matchParentSize(),
             cornerRadius = null,
             tintColor = Color.White,
-            tintAlpha = if (palette.isDark) 0.08f else 0.28f,
+            tintAlpha = if (palette.isDark) 0.10f - 0.05f * pressP else 0.42f - 0.28f * pressP,
             refractionHeight = 12.dp,
             refractionOffset = 10.dp,
             dispersion = 0.05f,
-            blurRadius = 10f,
+            blurRadius = 16f - 8f * pressP,
             shadowElevation = 6.dp,
             shadowAlpha = 0.45f,
             borderColor = if (palette.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f),
             interactive = false,
             onView = { TabBarChrome.barGlass = it },
         )
-        // 选中玻璃透镜：对齐 iOS —— 浅色下是中性灰（黑底低透明 7.5%）+ 模糊，深色下是浅灰白（白底 10%）
+        // 选中玻璃透镜：对齐 iOS —— 浅色下是中性灰（黑底低透明 9%）+ 14px 模糊，深色下是浅灰白（白底 10%）
         Box(Modifier.offset(x = pillX, y = TAB_LENS_TOP).width(lensWidth).height(TAB_LENS_HEIGHT)
             .graphicsLayer { scaleX = lensScale; scaleY = lensScale }) {
             // 静止透镜：采样页面（不含标签前景），图标/文字在它上层保持清晰
@@ -562,11 +565,11 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                 Modifier.matchParentSize(),
                 cornerRadius = TAB_LENS_HEIGHT / 2,
                 tintColor = if (palette.isDark) Color.White else Color.Black,
-                tintAlpha = if (palette.isDark) 0.10f else 0.075f,
+                tintAlpha = if (palette.isDark) 0.10f else 0.09f,
                 refractionHeight = 12.dp,
                 refractionOffset = 10.dp,
                 dispersion = 0.05f,
-                blurRadius = with(density) { 1.2.dp.toPx() },
+                blurRadius = 14f,
                 // 保留 7dp elevation 仅用于 Z 序（高于胶囊 6dp），shadowAlpha=0 使其不投影（pack：不加阴影）
                 shadowElevation = 7.dp,
                 shadowAlpha = 0f,

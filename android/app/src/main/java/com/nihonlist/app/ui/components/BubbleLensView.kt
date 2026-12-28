@@ -7,7 +7,6 @@ import android.graphics.RenderNode
 import android.graphics.RuntimeShader
 import android.os.Build
 import android.view.View
-import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import androidx.annotation.RequiresApi
 
@@ -17,16 +16,16 @@ import androidx.annotation.RequiresApi
  * 着色器公式参考《LiquidGlass-Pack v2.0》的 WebGL 片元着色器并移植为 AGSL：
  *  - SDF 圆角矩形 + 中心差分梯度；折射带 t=clamp(-d/band,0,1)，k=(1-t^0.30)^2（位移高度集中在边缘，中心不变）
  *  - 折射采样偏移 -g*k*strength；色散 R/G/B 三通道分别沿 ±g*k*chroma 偏移
- *  - 内部 5 点十字平均（≈1.2dp 轻微模糊，不做毛玻璃）
+ *  - 内部 5 点十字平均模糊（按 press 在 14px→5px 之间插值，静止态与静止透镜一致、按压时清透）
  *  - 外圈 1.5dp 细白边（0.85）+ 方向性边缘光；不加阴影；冷白提亮与顶部内阴影随 press 渐入
- *  - 静止态（press=0）退化为：清晰背景 + 7.5% 染色 + 细白边，与静止透镜一致，便于单透镜即时交接
  *
  * 视图布局矩形固定为最大气泡尺寸（居中于透镜），不缩放视图本身，采样对齐始终正确；
  * `press` 动画值驱动：气泡形状横向 1.52x / 纵向 1.26x 膨胀（可过冲），折射/色散/白边光效随之增强。
- * 采样源为“舞台”（页面 ComposeView + 胶囊玻璃 + 标签前景副本），图标、文字和页面内容会一起被折射。
+ * 采样源为“页面 ComposeView + 标签前景副本”（不含磨砂胶囊玻璃）：气泡自己按 press 插值染色/模糊/折射，
+ * 静止态（press=0：黑 9% 染色 + 14px 模糊）与静止透镜一致便于即时交接，按压时退霜变清透，边缘把图标/文字弯折出色散。
  */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-class BubbleLensView(context: Context, private val source: ViewGroup) : View(context) {
+class BubbleLensView(context: Context, private val sources: List<View>) : View(context) {
 
     companion object {
         /** 视图布局相对静止透镜的最大倍率（需覆盖弹簧过冲峰值）。 */
@@ -38,12 +37,13 @@ class BubbleLensView(context: Context, private val source: ViewGroup) : View(con
         // 参考 LiquidGlass-Pack v2.0 参数表（dp ≈ CSS px）；因气泡采样包含图标/文字（pack 里图标在 canvas 之上不参与折射），
         // 按压时的 strength/chroma 相对 pack 默认（40/12）按比例收敛，避免图标被撕裂
         private const val STRENGTH_REST_DP = 10f   // 静止：与静止透镜 10dp 偏移一致
-        private const val STRENGTH_PRESS_DP = 22f
+        private const val STRENGTH_PRESS_DP = 28f
         private const val BAND_REST_DP = 12f
-        private const val BAND_PRESS_DP = 16f      // 折射带收窄，弯折只发生在最外缘几 dp，图标/文字主体保持清晰
+        private const val BAND_PRESS_DP = 20f
         private const val CHROMA_REST_DP = 1.5f
-        private const val CHROMA_PRESS_DP = 4f
-        private const val BLUR_DP = 1.2f           // pack blur 1.2（>3 会变毛玻璃）
+        private const val CHROMA_PRESS_DP = 6f
+        private const val BLUR_REST_PX = 14f         // 静止：与静止透镜一致（模糊 14px + 黑 9% 染色）
+        private const val BLUR_PRESS_PX = 5f        // 按压：气泡退霜变清透，背景文字呈柔和虚影
         private const val EDGE_WIDTH_DP = 1.5f
         private const val EDGE_OPACITY = 0.85f
         private const val LIGHT_ANGLE = -2.2f
@@ -182,9 +182,14 @@ class BubbleLensView(context: Context, private val source: ViewGroup) : View(con
         if (w == 0 || h == 0) return
         val canvas = node.beginRecording(w, h)
         getLocationInWindow(locH)
-        source.getLocationInWindow(locT)
-        canvas.translate(-(locH[0] - locT[0]).toFloat(), -(locH[1] - locT[1]).toFloat())
-        source.draw(canvas)
+        for (s in sources) {
+            if (s.alpha == 0f || s.width == 0) continue
+            s.getLocationInWindow(locT)
+            canvas.save()
+            canvas.translate(-(locH[0] - locT[0]).toFloat(), -(locH[1] - locT[1]).toFloat())
+            s.draw(canvas)
+            canvas.restore()
+        }
         node.endRecording()
 
         val density = resources.displayMetrics.density
@@ -202,7 +207,7 @@ class BubbleLensView(context: Context, private val source: ViewGroup) : View(con
         shader.setFloatUniform("strength", (STRENGTH_REST_DP + (STRENGTH_PRESS_DP - STRENGTH_REST_DP) * pc) * density)
         shader.setFloatUniform("band", (BAND_REST_DP + (BAND_PRESS_DP - BAND_REST_DP) * pc) * density)
         shader.setFloatUniform("chroma", (CHROMA_REST_DP + (CHROMA_PRESS_DP - CHROMA_REST_DP) * pc) * density)
-        shader.setFloatUniform("blurPx", BLUR_DP * density)
+        shader.setFloatUniform("blurPx", BLUR_REST_PX + (BLUR_PRESS_PX - BLUR_REST_PX) * pc)
         shader.setFloatUniform("edgeW", EDGE_WIDTH_DP * density)
         shader.setFloatUniform("edgeOp", EDGE_OPACITY)
         shader.setFloatUniform("lightAng", LIGHT_ANGLE)

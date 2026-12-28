@@ -29,7 +29,7 @@ class MainActivity : ComponentActivity() {
         //   stage（采样舞台）：页面 ComposeView → overlay（常驻玻璃：胶囊 / 静止透镜 / 顶栏按钮，采样页面）
         //                      → sampleChrome（标签前景副本，仅按压瞬间显示）
         //   chromeView（真实标签图标/文字/手势，画在常驻玻璃之上保持清晰）
-        //   bubbleOverlay（按压气泡玻璃，采样 stage：页面 + 胶囊玻璃 + 标签图标/文字，即“气泡压在导航栏之上”看到的真实内容）
+        //   bubbleOverlay（按压气泡玻璃，采样 页面 + 前景副本；不采样胶囊，气泡自己插值染色/模糊，避免被胶囊的磨砂白染成不透明白块）
         val root = FrameLayout(this)
         val stage = FrameLayout(this)
         val composeView = ComposeView(this)
@@ -57,9 +57,9 @@ class MainActivity : ComponentActivity() {
         setContentView(root)
         val glassHost = GlassHost(composeView, overlay)
         TabBarChrome.sampleChrome = sampleChrome
-        // 按压气泡：自研着色器玻璃（采样 stage = 页面 + 标签前景副本），布局由 Compose 侧定位
+        // 按压气泡：自研着色器玻璃（采样 页面 + 标签前景副本，不含磨砂胶囊，气泡自己插值染色/模糊）
         if (android.os.Build.VERSION.SDK_INT >= 33) {
-            val bubbleLens = BubbleLensView(this, stage).apply { alpha = 0f }
+            val bubbleLens = BubbleLensView(this, listOf(composeView, sampleChrome)).apply { alpha = 0f }
             bubbleOverlay.addView(bubbleLens, FrameLayout.LayoutParams(0, 0))
             TabBarChrome.bubbleLens = bubbleLens
         }
