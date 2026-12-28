@@ -448,12 +448,9 @@ private struct OpenSourceLicensesView: View {
                 Text("MIT License")
             }
 
-            Section("词库与音频") {
-                Text("egg rolls《JLPT N1～N5 一万词》v3.5")
-                externalLink("GitHub 原词库", urlString: deckURLString)
-            }
-
             Section("开源内容") {
+                Text("egg rolls《JLPT N1～N5 一万词》v3.5（词库与真人发音，CC BY-NC 4.0）")
+                externalLink("GitHub anki-jlpt-decks", urlString: deckURLString)
                 Text("Kotoba（MIT License）")
                 externalLink("GitHub Kotoba", urlString: kotobaURLString)
                 Text("FUN Japanese Learning（CC BY 4.0）")

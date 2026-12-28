@@ -10,7 +10,7 @@ enum PlanSubject: String, Hashable, CaseIterable, Identifiable {
     var unit: String { self == .words ? "词" : "条" }
     var title: String { self == .words ? "单词" : "语法" }
     var newPlanTitle: String { self == .words ? "新建单词计划" : "新建语法计划" }
-    var collectionSectionTitle: String { "词书与合集" }
+    var collectionSectionTitle: String { self == .words ? "词书合集" : "语法合集" }
     var countLabel: String { self == .words ? "词单数量" : "分组数量" }
     var perListTitle: String { self == .words ? "每个词单" : "每组约" }
     var timesTitle: String { self == .words ? "每词单学" : "每组学" }

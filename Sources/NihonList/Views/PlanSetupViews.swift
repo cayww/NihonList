@@ -93,7 +93,7 @@ struct PlanSourcePickerView: View {
         .searchable(
             text: $query,
             placement: .navigationBarDrawer(displayMode: .always),
-            prompt: subject == .words ? "搜索级别、词书或合集" : "搜索级别或语法合集"
+            prompt: subject == .words ? "搜索级别或词书合集" : "搜索级别或语法合集"
         )
         .onDebouncedSearch(query) { value in settledQuery = value }
     }
