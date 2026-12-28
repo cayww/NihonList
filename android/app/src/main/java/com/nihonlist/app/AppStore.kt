@@ -985,6 +985,50 @@ class AppStore(
         db.miscDao().clearSentenceAnalyses()
     }
 
+    // ---- 学习数据清除（对应 iOS LearningDataSettingsView / AppStore.clearXxx） ----
+
+    suspend fun clearMasteredWords() {
+        val p = plan ?: return
+        if (p.known.isEmpty()) return
+        saveWordPlan(p.copy(known = emptyMap()), makeActive = true)
+    }
+
+    suspend fun clearWordbook() {
+        val ids = state.value.wordStates.filter { it.value.starredAt != null }.keys
+        ids.forEach { id ->
+            val ws = state.value.wordStates[id] ?: return@forEach
+            putWordState(id, ws.copy(starredAt = null, meaningOverride = null))
+        }
+    }
+
+    suspend fun clearMasteredGrammar() {
+        val ids = state.value.grammarStates.filter { it.value.mastered }.keys.toList()
+        ids.forEach { id -> updateGrammarState(id) { it.copy(mastered = false) } }
+    }
+
+    suspend fun clearGrammarBook() {
+        val ids = state.value.grammarStates.filter { it.value.starred }.keys.toList()
+        ids.forEach { id -> updateGrammarState(id) { it.copy(starred = false, starredAt = null, meaningOverride = null) } }
+    }
+
+    suspend fun clearWrongBookOnly() {
+        if (state.value.wrongBook.none { !it.isFavorite }) return
+        _state.update { it.copy(wrongBook = it.wrongBook.filter { e -> e.isFavorite }) }
+        db.miscDao().deleteNonFavorites()
+    }
+
+    suspend fun clearFavoritesOnly() {
+        if (state.value.wrongBook.none { it.isFavorite }) return
+        _state.update { it.copy(wrongBook = it.wrongBook.filter { e -> !e.isFavorite }) }
+        db.miscDao().deleteFavorites()
+    }
+
+    suspend fun clearAllNotes() {
+        if (state.value.notes.isEmpty()) return
+        _state.update { it.copy(notes = emptyMap()) }
+        db.miscDao().clearNotes()
+    }
+
     /** AI 释义缓存读取（key 格式 kind:id，对应 iOS cachedAIExplanation）。 */
     fun cachedAIExplanation(kind: String, id: String): String? = state.value.aiExplanations["$kind:$id"]?.content
 

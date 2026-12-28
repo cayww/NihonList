@@ -374,6 +374,12 @@ interface MiscDao {
     @Query("DELETE FROM wrong_book_entries WHERE isFavorite = 0 AND payloadJson LIKE '%\"source\":\"manual\"%' OR (isFavorite = 0 AND id LIKE 'manual:%')")
     suspend fun clearWrongOnly()
 
+    @Query("DELETE FROM wrong_book_entries WHERE isFavorite = 0")
+    suspend fun deleteNonFavorites()
+
+    @Query("DELETE FROM wrong_book_entries WHERE isFavorite = 1")
+    suspend fun deleteFavorites()
+
     @Query("SELECT * FROM notes")
     suspend fun notes(): List<NoteEntity>
 

@@ -256,6 +256,11 @@ class ExamPaperCache(private val context: Context) {
         ExamPaperLoader.clearCache(app)
         refresh()
     }
+
+    fun remove(examIDs: List<String>) {
+        examIDs.forEach { runCatching { ExamPaperLoader.cachedFile(app, it).delete() } }
+        refresh()
+    }
 }
 
 // MARK: - 逐题听力片段索引（对应 iOS ExamClipStore）
@@ -403,6 +408,45 @@ class ExamAudioCache(context: Context) {
         refresh()
     }
 
+    fun remove(examIDs: List<String>) {
+        examIDs.forEach { runCatching { localFile(it).delete() } }
+        refresh()
+    }
+
+    data class BatchState(val active: Boolean = false, val batchID: String? = null, val batchTotal: Int = 0, val batchDone: Int = 0, val progress: Float = 0f)
+    private val _batch = MutableStateFlow(BatchState())
+    val batch: StateFlow<BatchState> = _batch
+    private val batchIo = Executors.newSingleThreadExecutor()
+    private val batchCancel = AtomicBoolean(false)
+    private val batchRunning = AtomicBoolean(false)
+
+    /** 批量下载整套听力（item: examID to url）。 */
+    fun startBatch(id: String, items: List<Pair<String, String>>) {
+        if (batchRunning.get()) return
+        val pending = items.filter { !hasLocal(it.first) && it.second.isNotBlank() }
+        if (pending.isEmpty()) return
+        batchCancel.set(false)
+        batchRunning.set(true)
+        _batch.value = BatchState(active = true, batchID = id, batchTotal = pending.size, batchDone = 0)
+        batchIo.execute {
+            var done = 0
+            for ((examID, url) in pending) {
+                if (batchCancel.get()) break
+                val ok = runCatching { Net.download(url, localFile(examID), timeoutMs = 120000) && localFile(examID).length() > 0 }.getOrDefault(false)
+                if (!ok) runCatching { localFile(examID).delete() }
+                done++
+                _batch.value = BatchState(active = true, batchID = id, batchTotal = pending.size, batchDone = done, progress = done.toFloat() / pending.size)
+            }
+            batchRunning.set(false)
+            refresh()
+            _batch.value = BatchState()
+        }
+    }
+
+    fun cancelBatch() {
+        if (batchRunning.get()) batchCancel.set(true)
+    }
+
     fun refresh() {
         _cachedBytes.value = root.listFiles()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
     }
@@ -472,9 +516,74 @@ class ExamClipCache(context: Context) {
         refresh()
     }
 
+    fun remove(examIDs: List<String>) {
+        examIDs.forEach { runCatching { clipDir(it).deleteRecursively() } }
+        refresh()
+    }
+
     fun clearAll() {
         root.listFiles()?.forEach { it.deleteRecursively() }
         refresh()
+    }
+
+    data class BatchState(val active: Boolean = false, val batchID: String? = null, val batchTotal: Int = 0, val batchDone: Int = 0, val progress: Float = 0f)
+    private val _batch = MutableStateFlow(BatchState())
+    val batch: StateFlow<BatchState> = _batch
+    private val batchIo = Executors.newSingleThreadExecutor()
+    private val batchCancel = AtomicBoolean(false)
+    private val batchRunning = AtomicBoolean(false)
+
+    private fun downloadClip(examID: String, url: String): Boolean {
+        val zipFile = File(app.cacheDir, "clip-$examID.zip")
+        val ok = Net.download(url, zipFile, timeoutMs = 180000)
+        var success = false
+        if (ok) {
+            success = runCatching {
+                val dir = clipDir(examID)
+                dir.mkdirs()
+                ZipInputStream(zipFile.inputStream()).use { zis ->
+                    while (true) {
+                        val entry = zis.nextEntry ?: break
+                        if (!entry.isDirectory) {
+                            val name = entry.name.substringAfterLast('/')
+                            if (name.isNotEmpty()) {
+                                val out = File(dir, name)
+                                FileOutputStream(out).use { fos -> zis.copyTo(fos) }
+                            }
+                        }
+                        zis.closeEntry()
+                    }
+                }
+                dir.listFiles()?.any { it.name.endsWith(".mp3") } == true
+            }.getOrDefault(false)
+            zipFile.delete()
+        }
+        return success
+    }
+
+    fun startBatch(id: String, items: List<Pair<String, String>>) {
+        if (batchRunning.get()) return
+        val pending = items.filter { !hasLocal(it.first) && it.second.isNotBlank() }
+        if (pending.isEmpty()) return
+        batchCancel.set(false)
+        batchRunning.set(true)
+        _batch.value = BatchState(active = true, batchID = id, batchTotal = pending.size, batchDone = 0)
+        batchIo.execute {
+            var done = 0
+            for ((examID, url) in pending) {
+                if (batchCancel.get()) break
+                runCatching { downloadClip(examID, url) }
+                done++
+                _batch.value = BatchState(active = true, batchID = id, batchTotal = pending.size, batchDone = done, progress = done.toFloat() / pending.size)
+            }
+            batchRunning.set(false)
+            refresh()
+            _batch.value = BatchState()
+        }
+    }
+
+    fun cancelBatch() {
+        if (batchRunning.get()) batchCancel.set(true)
     }
 
     fun refresh() {

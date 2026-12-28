@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -38,6 +39,8 @@ import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -45,6 +48,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,6 +82,8 @@ import com.nihonlist.app.ui.components.SelectChip
 import com.nihonlist.app.ui.components.SettingsIconTile
 import com.nihonlist.app.ui.components.SubPageBar
 import com.nihonlist.app.ui.components.ToggleRow
+import com.nihonlist.app.ui.components.ScreenBackground
+import com.nihonlist.app.ui.components.InsetDivider
 import com.nihonlist.app.ui.nav.Routes
 import com.nihonlist.app.ui.nav.back
 import com.nihonlist.app.ui.nav.go
@@ -89,49 +96,154 @@ import kotlin.math.roundToInt
 /** 设置主页（对应 iOS Views/SettingsView.swift）。 */
 @Composable
 fun SettingsScreen(vm: AppViewModel, nav: NavController) {
+    val context = LocalContext.current
     val palette = LocalPalette.current
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        SubPageBar("设置", onBack = { nav.back() })
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-            item {
-                SectionCard {
-                    SettingsRow(Icons.Filled.MenuBook, Color(0xFF3B82F6), "单词设置", "显示模式、单语样式与点击行为", { nav.go(Routes.WORD_SETTINGS) }, true)
-                    SettingsRow(Icons.Filled.AutoStories, Color(0xFF22A06B), "语法设置", "语法显示与点击行为", { nav.go(Routes.GRAMMAR_SETTINGS) }, true)
-                    SettingsRow(Icons.Filled.Tune, Color(0xFF8B5CF6), "交互与练习", "当前学习模式、动画、听写默认参数", { nav.go(Routes.PRACTICE_SETTINGS) }, false)
-                }
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val state by vm.state.collectAsStateWithLifecycle()
+    var storageText by remember { mutableStateOf("…") }
+    var showDenied by remember { mutableStateOf(false) }
+    var deniedTitle by remember { mutableStateOf("无法开启提醒") }
+
+    var pendingNotifTarget by remember { mutableStateOf("reminder") }
+    val notifLauncher = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) {
+            if (pendingNotifTarget == "badge") {
+                vm.store.updateSettings { it.copy(appBadgeEnabled = false) }
+            } else {
+                vm.store.updateSettings { it.copy(reminderEnabled = false) }
             }
-            item {
-                SectionCard(Modifier.padding(top = 12.dp)) {
-                    SettingsRow(Icons.Filled.GraphicEq, Color(0xFFF97316), "系统发音", "语速、每日提醒与桌面角标", { nav.go(Routes.PRON_SETTINGS) }, true)
-                    SettingsRow(Icons.Filled.Language, Color(0xFF0EA5E9), "在线词典", "划词查询跳转的外部词典", { nav.go(Routes.ONLINE_DICT_SETTINGS) }, true)
-                    SettingsRow(Icons.Filled.AutoAwesome, Color(0xFF8B5CF6), "AI 释义", "服务商、模型与 API Key", { nav.go(Routes.AI_SETTINGS) }, false)
+            deniedTitle = "无法开启提醒"
+            showDenied = true
+        }
+    }
+    LaunchedEffect(state, settings) { storageText = totalCachedText(context) }
+
+    ScreenBackground {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            SubPageBar("设置", onBack = { nav.back() })
+            LazyColumn(Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                // 学习
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SettingsSectionLabel("学习")
+                        SectionCard {
+                            SettingsRow(Icons.Filled.MenuBook, Color(0xFF3B82F6), "单词设置", settings.displayMode.title, { nav.go(Routes.WORD_SETTINGS) }, true)
+                            SettingsRow(Icons.Filled.AutoStories, Color(0xFF22A06B), "语法设置", settings.grammarDisplayMode.title, { nav.go(Routes.GRAMMAR_SETTINGS) }, false)
+                        }
+                    }
                 }
-            }
-            item {
-                SectionCard(Modifier.padding(top = 12.dp)) {
-                    SettingsRow(Icons.Filled.Cloud, Color(0xFF6366F1), "备份与重置", "导出 / 导入学习数据与设置", { nav.go(Routes.DATA_SETTINGS) }, true)
-                    SettingsRow(Icons.Filled.Info, Color(0xFF64748B), "关于", "版本、开源许可与声明", { nav.go(Routes.ABOUT) }, false)
+                // 交互与反馈
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SettingsSectionLabel("交互与反馈")
+                        SectionCard {
+                            ToggleRow("界面动画", settings.animationsEnabled, { v -> vm.store.updateSettings { it.copy(animationsEnabled = v) } })
+                            InsetDivider(startPadding = 16.dp)
+                            ToggleRow("震动反馈", settings.hapticFeedbackEnabled, { v -> vm.store.updateSettings { it.copy(hapticFeedbackEnabled = v) } })
+                        }
+                    }
                 }
-            }
-            item {
-                Text(
-                    "发音包含系统 TTS 发音；iOS 端的 NHK 真人发音包与 TTS 合成发音在 Android 端暂未迁移（见 MIGRATION_NOTES.md）。",
-                    style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
-                )
+                // 每日计划提醒
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SettingsSectionLabel("每日计划提醒")
+                        SectionCard {
+                            ToggleRow("每日提醒", settings.reminderEnabled, { enabled ->
+                                if (enabled) {
+                                    vm.store.updateSettings { it.copy(reminderEnabled = true) }
+                                    if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                        pendingNotifTarget = "reminder"
+                                        notifLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                } else vm.store.updateSettings { it.copy(reminderEnabled = false) }
+                            })
+                            if (settings.reminderEnabled) {
+                                InsetDivider(startPadding = 16.dp)
+                                Row(Modifier.fillMaxWidth().clickable {
+                                    android.app.TimePickerDialog(context, { _, h, m -> vm.store.updateSettings { it.copy(reminderHour = h, reminderMinute = m) } }, settings.reminderHour, settings.reminderMinute, true).show()
+                                }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text("提醒时间", style = AppType.body, modifier = Modifier.weight(1f))
+                                    Text("%02d:%02d".format(settings.reminderHour, settings.reminderMinute), style = AppType.body, color = palette.secondaryText)
+                                }
+                            }
+                            InsetDivider(startPadding = 16.dp)
+                            ToggleRow("桌面角标", settings.appBadgeEnabled, { enabled ->
+                                if (enabled) {
+                                    vm.store.updateSettings { it.copy(appBadgeEnabled = true) }
+                                    if (android.os.Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                        pendingNotifTarget = "badge"
+                                        notifLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                } else vm.store.updateSettings { it.copy(appBadgeEnabled = false) }
+                            })
+                        }
+                        Text("角标显示今日剩余学习任务组数，完成后自动清零。", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(horizontal = 4.dp))
+                    }
+                }
+                // 词典与 AI
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SettingsSectionLabel("词典与 AI")
+                        SectionCard {
+                            SettingsRow(Icons.Filled.Language, Color(0xFF14B8A6), "在线词典", "${settings.dictionaries.count { it.enabled }} 个已启用", { nav.go(Routes.ONLINE_DICT_SETTINGS) }, true)
+                            SettingsRow(Icons.Filled.AutoAwesome, Color(0xFF8B5CF6), "AI 释义", com.nihonlist.app.data.AIService.summary(settings), { nav.go(Routes.AI_SETTINGS) }, false)
+                        }
+                    }
+                }
+                // 发音
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SettingsSectionLabel("发音")
+                        SectionCard {
+                            SettingsRow(Icons.Filled.GraphicEq, Color(0xFFEF4444), "系统发音", "", { nav.go(Routes.PRON_SETTINGS) }, false, hideDetail = true)
+                        }
+                        Text("发音包含 NHK 真人发音、TTS 合成发音与系统 TTS 发音；TTS 合成发音与系统 TTS 发音受语音合成技术限制，可能存在偏差。", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(horizontal = 4.dp))
+                    }
+                }
+                // 数据
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SettingsSectionLabel("数据")
+                        SectionCard {
+                            SettingsRow(Icons.Filled.Folder, Color(0xFFEC4899), "存储空间", storageText, { nav.go(Routes.STORAGE) }, true)
+                            SettingsRow(Icons.Filled.List, Color(0xFFF97316), "学习数据", "", { nav.go(Routes.LEARNING_DATA) }, true, hideDetail = true)
+                            SettingsRow(Icons.Filled.Cloud, Color(0xFF64748B), "备份与重置", "", { nav.go(Routes.DATA_SETTINGS) }, false, hideDetail = true)
+                        }
+                    }
+                }
+                // 关于
+                item {
+                    SectionCard {
+                        SettingsRow(Icons.Filled.Info, Color(0xFF6366F1), "关于", "NihonList", { nav.go(Routes.ABOUT) }, false)
+                    }
+                }
             }
         }
+    }
+
+    if (showDenied) {
+        AlertDialog(
+            onDismissRequest = { showDenied = false },
+            title = { Text(deniedTitle) },
+            text = { Text("请在系统设置中允许 NihonList 发送通知，再开启每日提醒或桌面角标。") },
+            confirmButton = { Text("前往设置", color = palette.accent, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                showDenied = false
+                context.startActivity(android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
+            }.padding(8.dp)) },
+            dismissButton = { Text("取消", modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { showDenied = false }.padding(8.dp)) },
+        )
     }
 }
 
 @Composable
-private fun SettingsRow(icon: androidx.compose.ui.graphics.vector.ImageVector, color: Color, title: String, subtitle: String, onClick: () -> Unit, showDivider: Boolean) {
+private fun SettingsRow(icon: androidx.compose.ui.graphics.vector.ImageVector, color: Color, title: String, subtitle: String, onClick: () -> Unit, showDivider: Boolean, hideDetail: Boolean = false) {
     val palette = LocalPalette.current
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         SettingsIconTile(icon = icon, color = color, size = 30.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = AppType.body)
-            Text(subtitle, style = AppType.footnote, color = palette.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!hideDetail) Text(subtitle, style = AppType.footnote, color = palette.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Text("›", fontSize = 20.sp, color = palette.tertiaryText)
     }
@@ -591,3 +703,9 @@ private val KANA_YOON: List<List<KanaCell?>> = listOf(
     listOf(KanaCell("ぴゃ", "pya", "pya"), KanaCell("ぴゅ", "pyu", "pyu"), KanaCell("ぴょ", "pyo", "pyo"), null),
 )
 
+
+@Composable
+private fun SettingsSectionLabel(text: String) {
+    val palette = LocalPalette.current
+    Text(text, style = AppType.footnote.copy(fontWeight = FontWeight.Medium), color = palette.secondaryText, modifier = Modifier.padding(horizontal = 4.dp))
+}

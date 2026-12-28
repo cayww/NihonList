@@ -100,6 +100,7 @@ class WordAudioCache(context: Context) {
     fun cachedFile(id: String, library: VocabLibrary): File? = localFile(id, library).takeIf { it.exists() && it.length() > 0 }
 
     fun cachedBytes(library: VocabLibrary): Long = AudioIO.stat(dir(library)).bytes
+    fun cachedCount(library: VocabLibrary): Int = AudioIO.stat(dir(library)).count
 
     /** 命中缓存直接返回；否则从 R2 下载，失败返回 null（调用方回退系统 TTS）。 */
     fun request(id: String, library: VocabLibrary, callback: (File?) -> Unit) {
@@ -312,6 +313,20 @@ class ExampleAudioCache(context: Context) {
 
     fun clearCache() {
         root.listFiles()?.forEach { runCatching { it.delete() } }
+        refreshStats()
+    }
+
+    /** 仅删除单词例句缓存（保留语法发音缓存）。 */
+    fun clearCacheExamples() {
+        ensureMap(ExampleKind.EXAMPLES)?.keys?.forEach { runCatching { localFile(it).delete() } }
+        refreshStats()
+    }
+
+    private fun cachedKeys(kind: ExampleKind): List<String> = ensureMap(kind)?.keys?.filter { cachedFile(it) != null } ?: emptyList()
+    fun grammarCachedCount(): Int = cachedKeys(ExampleKind.GRAMMAR).size
+    fun grammarBytes(): Long = cachedKeys(ExampleKind.GRAMMAR).sumOf { localFile(it).length() }
+    fun clearGrammarCache() {
+        ensureMap(ExampleKind.GRAMMAR)?.keys?.forEach { runCatching { localFile(it).delete() } }
         refreshStats()
     }
 
