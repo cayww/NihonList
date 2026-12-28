@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.VectorConverter
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.LaunchedEffect
@@ -223,9 +225,10 @@ private const val BAR_PRESS_SCALE_Y = 0.010f
 // 点按其他 tab 切换时气泡形状放大进度：52dp*(1+0.26*0.44)≈58dp = 与导航栏等高，
 // 不再额外放大；配合飞行横向拉伸（峰值 1.56x）≈ 1.7 个标签宽，对齐 iOS 点按切换中间的扁长玻璃气泡
 private const val SWITCH_EXPAND = 0.44f
+// 按压 press 在 0~该区间内气泡与静止透镜交叉交接：气泡 press≈0 的灰药丸只是页面模糊近似（比真透镜偏白），
+// 直接显示会闪一层淡淡的白透明蒙版；这段区间交给同尺寸缩放的静止透镜（真玻璃）接管，气泡只在清透态出现。
+private const val PRESS_HANDOFF = 0.28f
 private const val FLIGHT_STRETCH_X = 0.56f
-// 点按切换飞行中气泡内容的轻微光学放大（iOS 录屏实测切换时图标/文字随气泡放大 ~1.3x）
-private const val SWITCH_ZOOM = 0.32f
 
 private var lensPressAnim: android.animation.ValueAnimator? = null
 private var lensFadeAnim: android.animation.ValueAnimator? = null
@@ -246,7 +249,6 @@ private fun finishBubbleToRest() {
         it.stretchX = 1f
         it.stretchY = 1f
         it.expand = -1f
-        it.zoom = 1f
     }
     TabBarChrome.lensGlass?.alpha = 1f
     TabBarChrome.pressAmount = 0f
@@ -277,6 +279,9 @@ private fun animateLensPress(pressed: Boolean) {
         lensPressAmount = v
         bubble.press = v
         TabBarChrome.pressAmount = v.coerceIn(0f, 1.3f)
+        val handoff = (v / PRESS_HANDOFF).coerceIn(0f, 1f)
+        bubble.alpha = handoff
+        TabBarChrome.lensGlass?.alpha = 1f - handoff
     }
     anim.addListener(object : android.animation.AnimatorListenerAdapter() {
         private var cancelled = false
@@ -291,11 +296,11 @@ private fun animateLensPress(pressed: Boolean) {
         }
     })
     if (pressed) {
-        // 静止透镜 → 气泡：press=0 时气泡外观与静止透镜一致，直接切换后由 press 动画拉伸成气泡（单一形状 morph，不叠加两枚透镜）
+        // 静止透镜 → 气泡：press<PRESS_HANDOFF 时透镜仍在、气泡淡入（交接区间由 updateListener 驱动）
         lensFadeAnim?.cancel()
-        TabBarChrome.lensGlass?.alpha = 0f
+        TabBarChrome.lensGlass?.alpha = 1f
         TabBarChrome.coverActive = true
-        bubble.alpha = 1f
+        bubble.alpha = 0f
     }
     anim.start()
     lensPressAnim = anim
@@ -385,6 +390,11 @@ fun NihonListApp() {
                     navController = navController,
                     startDestination = startDestination,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
+                    // 页面切换立即生效：不做淡入淡出/交叉过渡，避免新旧页面同时绘制叠在一起
+                    enterTransition = { EnterTransition.None },
+                    exitTransition = { ExitTransition.None },
+                    popEnterTransition = { EnterTransition.None },
+                    popExitTransition = { ExitTransition.None },
                 ) {
                     composable(Routes.SETUP) { SetupScreen(vm, navController) }
                     composable(Routes.HOME) { HomeScreen(vm, navController) }
@@ -583,23 +593,29 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                     pillAnim.animateTo(targetPillX, androidx.compose.animation.core.tween(durationMillis = 170, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
                     moveJob.join()
                     pressIntro.join()
-                    // 3) 到位急刹（像车厢里的水）：宽度收窄 + 高度鼓出再阻尼回落（约 160ms），同时退霜成灰药丸
-                    // 退霜阶段改用纯页面采样（叠加清晰前景）：若继续采样底栏合成图，会把胶囊+图标一起模糊成一块
-                    // 随后再消失的“模糊蒙版”；纯页面磨砂+清晰前景 = 静止透镜的样子，交接无蒙版
-                    bubble.sampleBar = false
+                    // 3) 到位急刹（像车厢里的水）：宽度收窄 + 高度鼓出再阻尼回落（约 160ms）
+                    // 点按切换（expand>=0）：不再让气泡退霜成「页面模糊 + 半透明 tint」的灰药丸（会闪一层白透明模糊蒙版），
+                    // 而是立即把气泡交接给静止玻璃透镜：透镜按 pressAmount（SWITCH_EXPAND→0）收拢尺寸、按 sloshT 做急刹，
+                    // 灰药丸/静止透镜自始至终都是真玻璃渲染，没有中间蒙版。
+                    // 长按/拖动后松手（expand=-1）：气泡已膨胀，保持跟随 press 退霜收拢。
                     sloshT.snapTo(0f)
                     val sloshJob = launch {
                         sloshT.animateTo(1f, androidx.compose.animation.core.tween(durationMillis = 160, easing = androidx.compose.animation.core.LinearEasing))
                     }
-                    // 落地收拢：press 退霜的同时把扁胶囊高度（SWITCH_EXPAND）收回静止透镜大小，交接无尺寸跳变；
-                    // 长按/拖动路径 expand=-1 跟随 press 自动收拢
                     val landingExpandFrom = if (bubble.expand >= 0f) bubble.expand else -1f
+                    if (landingExpandFrom >= 0f) {
+                        bubble.sampleBar = false
+                        bubble.alpha = 0f
+                        TabBarChrome.lensGlass?.alpha = 1f
+                    } else {
+                        bubble.sampleBar = false
+                    }
                     animatePressTo(
                         bubble, lensPressAmount, 0f, 70L, android.view.animation.DecelerateInterpolator(),
                         expandFrom = landingExpandFrom, expandTo = 0f,
                     )
                     sloshJob.join()
-                    // 4) 形状已还原为静止尺寸 → 切回静止透镜（单一透镜即时交接）
+                    // 4) 形状已还原为静止尺寸 → 静态透镜已就位，收尾复位
                     finishBubbleToRest()
                 } else {
                     pillAnim.animateTo(targetPillX, spring(dampingRatio = 0.82f, stiffness = 420f))
@@ -619,7 +635,6 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
             }
             val shiftDp = (pillX + lensWidth / 2f - barWidth / 2f) * BAR_PRESS_SCALE_X * p
             TabBarChrome.bubbleLens?.let { b ->
-                if (b.expand < 0f) b.zoom = 1f
                 b.shiftX = with(density) { shiftDp.toPx() }
                 // 飞行：沿移动方向拉长（sin 曲线，峰值 1.34）；到位急刹：宽度收窄 8% + 高度鼓出 17% 再阻尼回落
                 val flight = kotlin.math.sin(Math.PI * moveTv).toFloat()
@@ -628,8 +643,6 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                 } else 0f
                 b.stretchX = 1f + FLIGHT_STRETCH_X * flight - 0.08f * slosh
                 b.stretchY = 1f + 0.17f * slosh
-                // 点按其他 tab 的飞行态：气泡内容随飞行轻微光学放大（峰值 1.32x）；长按按压态 (expand<0) 不放大
-                b.zoom = if (b.expand >= 0f) 1f + SWITCH_ZOOM * flight else 1f
             }
             // 图标高亮跟随气泡覆盖（iOS 实测）：被气泡盖住的标签变强调色；旧标签离开气泡后立即变黑（图标/文字本身不再放大）
             TabBarChrome.coverMask = if (!TabBarChrome.coverActive) FloatArray(TABS.size) else {
@@ -667,7 +680,16 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
         // 选中玻璃透镜（iOS 真机实测取样）：静止时是均匀浅灰药丸——约 38% 灰底 #D2D2D6（白底 254→234、淡紫底 241→227）
         // 叠加 16dp 模糊把背后文字溶解（比 24dp 更通透，与气泡落地灰药丸的 BLUR_REST_DP=16 一致）；无描边。按压时由气泡接管变清透玻璃。
         Box(Modifier.offset(x = pillX, y = TAB_LENS_TOP).width(lensWidth).height(TAB_LENS_HEIGHT)
-            .graphicsLayer { scaleX = lensScale; scaleY = lensScale }) {
+            .graphicsLayer {
+                // 静止透镜同时承担两段形变（与气泡形状公式一致）：
+                //  - 按压交接区间 / 点按落地收拢：pressAmount 驱动的尺寸缩放 (1+0.37p, 1+0.26p)；
+                //  - 落地急刹：宽度收窄 8% + 高度鼓出 17% 再阻尼回落（sloshT）。
+                val sl = sloshT.value
+                val sloshCurve = if (sl > 0f && sl < 1f) kotlin.math.sin(Math.PI * Math.pow(sl.toDouble(), 0.55).toFloat()).toFloat() else 0f
+                val ps = TabBarChrome.pressAmount
+                scaleX = lensScale * (1f + 0.37f * ps) * (1f - 0.08f * sloshCurve)
+                scaleY = lensScale * (1f + 0.26f * ps) * (1f + 0.17f * sloshCurve)
+            }) {
             // 静止透镜：采样页面（不含标签前景），图标/文字在它上层保持清晰
             GlassBackdrop(
                 Modifier.matchParentSize(),

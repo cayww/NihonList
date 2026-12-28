@@ -67,7 +67,6 @@ class BubbleLensView(
             uniform float strength;
             uniform float band;
             uniform float chroma;
-            uniform float zoom;
             uniform float allEdges;
             uniform float verticalBand;
             uniform float verticalStrength;
@@ -116,9 +115,8 @@ class BubbleLensView(
                 float2 refr = g * (kY * verticalStrength - kX * strength);
                 float2 ca = g * (kY * verticalChroma - kX * chroma);
 
-                // 1:1 采样：只叠加两端折射位移，内部不放大（长按放大感由底栏整体缩放 + 两端折射体现）
-                // 光学放大（默认 zoom=1；点按切换 tab 的飞行态适度放大气泡内容，对齐 iOS 切换时图标/文字随气泡放大）
-                float2 bp = center + (coord - center) / zoom + refr;
+                // 1:1 采样：只叠加两端折射位移，内部不放大（透镜内图标/文字大小保持不变）
+                float2 bp = center + (coord - center) + refr;
                 half4 cr = content.eval(bp + ca);
                 half4 cg = content.eval(bp);
                 half4 cb = content.eval(bp - ca);
@@ -162,7 +160,7 @@ class BubbleLensView(
                 float2 refr = g * (kY * verticalStrength - kX * strength);
                 float2 ca = g * (kY * verticalChroma - kX * chroma);
 
-                float2 sp = center + (coord - center) / zoom + refr;
+                float2 sp = center + (coord - center) + refr;
                 half4 cr = content.eval(sp + ca);
                 half4 cg = content.eval(sp);
                 half4 cb = content.eval(sp - ca);
@@ -202,13 +200,6 @@ class BubbleLensView(
 
     /** 气泡形状中心的水平偏移（px）：整条导航栏按压时轻微放大，透镜中心随之偏移，气泡要跟着对齐。 */
     var shiftX = 0f
-        set(value) {
-            field = value
-            invalidate()
-        }
-
-    /** 气泡内容光学放大倍率（1=不放大；点按切换 tab 飞行中略放大，长按按压保持 1）。 */
-    var zoom = 1f
         set(value) {
             field = value
             invalidate()
@@ -289,7 +280,6 @@ class BubbleLensView(
         sh.setFloatUniform("strength", (STRENGTH_REST_DP + (STRENGTH_PRESS_DP - STRENGTH_REST_DP) * pc) * density)
         sh.setFloatUniform("band", (BAND_REST_DP + (BAND_PRESS_DP - BAND_REST_DP) * pc) * density)
         sh.setFloatUniform("chroma", (CHROMA_REST_DP + (CHROMA_PRESS_DP - CHROMA_REST_DP) * pc) * density)
-        sh.setFloatUniform("zoom", zoom)
         sh.setFloatUniform("allEdges", allEdges)
         sh.setFloatUniform("verticalBand", VERTICAL_BAND_DP * density)
         sh.setFloatUniform("verticalStrength", (STRENGTH_REST_DP + (STRENGTH_PRESS_DP - STRENGTH_REST_DP) * pc) * density * VERTICAL_STRENGTH_SCALE)
