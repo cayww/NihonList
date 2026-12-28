@@ -201,11 +201,9 @@ object TabBarChrome {
     /** 透镜当前水平位置（相对标签栏左边缘，含弹簧动画），供前景层转发按压高光时换算坐标。 */
     var lensX: Dp = 4.dp
     var lensGlass: com.qmdeve.liquidglass.widget.LiquidGlassView? = null
-    /** 标签前景副本 ComposeView（垫在页面之下，供气泡图标通道采样：气泡采样包含导航栏本身，与 iOS 一致）。 */
-    var sampleChrome: android.view.View? = null
     /** 按压气泡玻璃（自研双通道着色器 View，位于最上层 bubbleOverlay）。 */
     var bubbleLens: com.nihonlist.app.ui.components.BubbleLensView? = null
-    /** 气泡是否激活（含飞行/急刹阶段）：激活时图标高亮跟随气泡覆盖（iOS 实测：被气泡盖住的图标变强调色并放大，旧标签离开气泡后立即变黑）。 */
+    /** 气泡是否激活（含飞行/急刹阶段）：激活时图标高亮跟随气泡覆盖（被气泡盖住的图标变强调色，旧标签离开气泡后立即变黑）。 */
     var coverActive by mutableStateOf(false)
     /** 各标签被气泡覆盖的程度 0..1（按透镜中心与气泡半宽计算）。 */
     var coverMask by mutableStateOf(floatArrayOf(0f, 0f, 0f, 0f))
@@ -243,7 +241,7 @@ private fun finishBubbleToRest() {
 
 /**
  * 按压标签栏时透镜膨胀成“液态放大镜”（对应 iOS 26 标签栏按压效果）：
- * 静止透镜（采样页面）隐藏，气泡玻璃（采样 页面 + 标签前景副本）显示并横向 1.52x / 纵向 1.26x 过冲膨胀，
+ * 静止透镜（采样页面）隐藏，气泡玻璃（采样 页面 + 底栏胶囊玻璃 + 真实前景图标/文字）显示并横向 1.52x / 纵向 1.26x 过冲膨胀，
  * 气泡内整体光学放大（zoom）+ 边缘折射色散，图标/文字/页面内容一起被折射；松手从当前位置回弹收拢后切回静止透镜。
  */
 private fun animateLensPress(pressed: Boolean) {
@@ -667,9 +665,9 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
     }
 }
 
-/** 前景层（最顶层透明 ComposeView / 垫在页面下的前景副本）：标签图标/文字与点击、拖拽手势。 */
+/** 前景层（最顶层透明 ComposeView）：标签图标/文字与点击、拖拽手势。 */
 @Composable
-fun TabBarChromeLayer(sample: Boolean = false) {
+fun TabBarChromeLayer() {
     if (!TabBarChrome.visible) return
     val palette = LocalPalette.current
     val unselected = if (palette.isDark) Color.White else Color.Black
