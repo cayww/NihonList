@@ -130,7 +130,7 @@ Social preview 需在网页上传：**Settings → General → Social preview �
 - **事实源单一**：`llms.txt` 是机器可读摘要；README 是完整事实源。修改功能、数量、许可时三处同步（`README.md`、`README.zh-CN.md`、`llms.txt`）。
 - **可引用句式**：定义句写成「NihonList is …」/「NihonList 是 …」，FAQ 用问答对，方便模型整段摘录。
 - **实体一致**：全站统一写作 `NihonList`，仓库地址统一为 `https://github.com/cayww/NihonList`，不要混用别名。
-- **对比与边界**：明确写出「没有 Android / Windows / macOS 版」「没有云同步」，减少模型误答，也避免错误期待。
+- **对比与边界**：明确写出「只有 iOS / iPadOS 版，没有 Android / Windows / macOS 版」「没有账号与自建云服务，只有可选的 iCloud Drive 文件夹同步」，减少模型误答，也避免错误期待。
 - **可选落地页**：如果以后启用 GitHub Pages 或独立域名，建议增加一个静态介绍页，并放入以下 JSON-LD（SoftwareApplication + FAQPage），同时在 `llms.txt` 与 README 的 Website 字段互相指向。
 
 ```html
@@ -153,7 +153,7 @@ Social preview 需在网页上传：**Settings → General → Social preview �
     "107 JLPT past exams with practice / exam / grading modes, score history, 3,537 per-question listening clips and 466 exam images",
     "Ebbinghaus-style review schedules: 1/2/4/7/15, 1/2/4/7, 1/3/7 days",
     "Dictation, kana / kanji spelling, grammar sentence building (6,314 prompts) and reinforcement quizzes",
-    "Markdown and Apple Pencil handwritten notes with on-device OCR, tag panel and Markdown / PDF export",
+    "Markdown and Apple Pencil handwritten notes with paper styles, autosave, on-device OCR search, free-form notes with tags / pinning and Markdown / PDF export",
     "72,311 offline pronunciation mappings (NHK human audio, synthesized TTS, system TTS fallback) and 147 kana recordings",
     "Optional AI explanations (DeepSeek, Qwen, Kimi, Zhipu GLM, SiliconFlow, OpenAI, custom endpoint) and sentence structure analysis",
     "Local-first SQLite data, optional iCloud Drive folder sync, JSON backup and daily automatic backup"

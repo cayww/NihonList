@@ -96,7 +96,7 @@ All learning data stays on your device — no account, no sign-up, and the core 
 
 ### Past exams, listening and exam mode
 - **107 JLPT N5–N1 past exams**: browse by level, search papers by year/month/level; exam JSON (gzip), audio and images are downloaded on demand from Cloudflare R2 and cached locally, with one-tap bulk download by level.
-- Papers are organised into the four JLPT sections (文字・語彙 / 文法 / 読解 / 聴解), preserving `<u>` underlines, dialogue line breaks and HTML entities; 466 exam images load on demand, cache locally and open full-screen on tap.
+- Papers are organised into the four JLPT sections (文字・語彙 / 文法 / 読解 / 聴解), preserving `<u>` underlines, dialogue line breaks and HTML entities; 466 exam images load on demand, cache locally and display inline.
 - **Practice / Exam modes**: practice shows instant answers and explanations; exam mode has a per-level countdown (N1 165 · N2 155 · N3 110 · N4/N5 85 minutes), manual start, pause & resume (including cross-device paused-session sync), question-number navigation and an answer sheet, and hides scripts and translations during the exam.
 - **Grading and records**: submitting or running out of time stops the clock and opens a grading screen with score, correct/wrong/unanswered filters, explanations, AI explanations, notes, favorites and batch “collect wrong questions”; **Exam records** store scores, duration and per-section accuracy, with historical grading review.
 - **Per-question listening clips**: in addition to full-paper audio, each exam has a zip of per-question clips (3,537 clips total); tap “play this question” for precise playback, sentence-by-sentence script highlighting and tap-to-seek. The player supports scrubbing, ±15 s, 0.75×–1.5× speed and Lock Screen / Control Center controls.
@@ -106,15 +106,16 @@ All learning data stays on your device — no account, no sign-up, and the core 
 - **Dictation**: configurable repeats, intervals, auto-advance and meaning hints; immersive mode, swipe to switch words, background playback and Lock Screen controls.
 - **Spelling / sentence building**: switch between tap-card / keyboard input and kana / kanji writing; spelling shows part-of-speech tags and accepts simplified Chinese input; grammar sentence building uses a **6,314-item** curated bank with Chinese clues, connection hints and fill-in-the-blank examples. Both support scope selection (weak items / starred book / current list).
 - **Reinforcement tests**: word→meaning, meaning→word, audio→meaning; pattern→meaning and meaning→pattern. Distractors are drawn from the same level and part of speech / category first, with detail lookup after each answer.
+- **Starred book practice**: the starred word book and grammar book each have “Spelling / Sentence building” and “Reinforcement quiz” entry buttons to practise just that book; choose which items to include and optionally remove an item automatically after a correct answer.
 - **Filters**: all, unmastered, mastered, notebook / grammar book, unfamiliar count ≥ 3, etc.
 
 ### Built-in libraries, books and plan setup
 - Complete N5–N1 databases ship inside the app; pick the curated **Standard** library or the broader **Extended** library (50,672 words / 3,319 grammar points).
-- Standard includes 5 Kotoba vocabulary lists and 13 grammar collections; Extended includes 74 vocabulary books and 11 grammar books, regrouping formerly “unleveled” items into named sources (Green Book, White Book, Kaoyan, Gaokao, etc.).
+- Standard includes 5 Kotoba vocabulary lists and 13 grammar collections; Extended includes 74 vocabulary books, 9 grammar collections and 2 derived grammar books for formerly “unleveled” items (Green Book grammar / other extended grammar), plus named vocabulary source books (Green Book, White Book, Kaoyan, Gaokao, etc.).
 - Creating a plan follows one flow: pick the library, pick a JLPT level or book / collection, then set grouping, order and review intervals. All plan entry points (onboarding, empty tab, plan center) reuse this flow.
 
 ### Study tools and personal notes
-- **Notebooks**: write notes from word, grammar and exam question detail pages; browse and search all notes in one place. Supports Markdown editing and preview, **Apple Pencil handwriting** (PencilKit), on-device handwriting OCR with line-by-line correction and search, Markdown / PDF export. Free-form notes have a tag panel (existing-tag suggestions, recent tags, new tags) and smart titles (auto-title preview, “use first line”, OCR or date fallback for handwriting-only notes).
+- **Notebooks**: write notes from word, grammar and exam question detail pages, or create free-form notes; browse and search all notes in one place. Supports Markdown editing and preview (including task lists), **Apple Pencil handwriting** (PencilKit) with paper styles (blank / ruled / grid / dotted and three line densities), autosave, on-device handwriting OCR with line-by-line correction and handwriting search with navigation, Markdown / PDF export. Note pages show a collapsible reference card (question context or word / grammar details). Free-form notes have a tag panel (existing-tag suggestions, recent tags, new tags), tag filtering, pinning and smart titles (auto-title preview, “use first line”, OCR or date fallback for handwriting-only notes).
 - **Global search**: searches the complete word and grammar databases, wrong book, favorites, notebooks and cached exam questions in one pass, with category filters and normalization for simplified Chinese, hiragana and half-width input (OpenCC tables plus edit-distance fallback).
 - **Statistics**: All / Words / Grammar / Exams views with streaks, study duration and 7/30-day duration charts, quiz accuracy and per-level strengths/weaknesses, and a check-in calendar.
 - **Kana chart**: hiragana / katakana toggle with dakuten, handakuten and yōon, stroke order for 173 characters and 147 human recordings.
@@ -141,7 +142,7 @@ All learning data stays on your device — no account, no sign-up, and the core 
 2. Pick a library (Standard / Extended) and a source (JLPT level, book or collection), then set grouping, order and review intervals.
 3. Each day, work through the day's tasks — the new list plus any reviews due that day: tap to listen, swipe to mark unknown / mastered, long-press to look up.
 4. Open **Exams** for past papers and listening practice; choose practice or exam mode, review your score and grading, and collect wrong questions.
-5. Reinforce weak items with dictation, spelling, sentence building and quizzes; keep Markdown or handwritten notes in **Study Tools → Notebooks**; optionally configure an AI provider and iCloud Drive sync.
+5. Reinforce weak items with dictation, spelling, sentence building and quizzes; keep Markdown or handwritten notes in **Home → 学习本 → 笔记本**; optionally configure an AI provider and iCloud Drive sync.
 
 ## How NihonList compares with Anki
 
@@ -174,7 +175,7 @@ No. NihonList has no account system, no login and no cloud service. Learning dat
 JLPT **N5 through N1**: Standard library **10,654 words** (N5 807 · N4 757 · N3 1,818 · N2 3,214 · N1 4,058) and **1,335 grammar points** (N5 140 · N4 274 · N3 156 · N2 378 · N1 387); Extended library **50,672 words / 3,319 grammar points**; plus **107 past exams** (N1 32 · N2 32 · N3 29 · N4 8 · N5 6) with full-paper and per-question audio.
 
 ### Does NihonList include past exams and listening practice? How are resources downloaded?
-Yes. Papers are browsable by level; exam JSON, full-paper audio, per-question clips and images download on demand from Cloudflare R2 and are cached locally. Settings → Data → Exams & Listening lets you pre-download by level and manage caches.
+Yes. Papers are browsable by level; exam JSON, full-paper audio, per-question clips and images download on demand from Cloudflare R2 and are cached locally. Settings → Data → Storage (存储空间) → 真题资源 lets you pre-download by level and manage these caches.
 
 ### Does it support handwritten notes?
 Yes. Notes support Markdown plus Apple Pencil handwriting, with on-device OCR, line-by-line correction and handwriting search, plus Markdown / PDF export. Notes can be created directly from word, grammar and exam question detail pages.
