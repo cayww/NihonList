@@ -198,6 +198,16 @@ class BubbleLensView(
             invalidate()
         }
 
+    /**
+     * 形状放大进度覆盖值：<0 跟随 press（长按/按压；点按当前 tab 同样膨胀）；
+     * 切换 tab 时固定为「与导航栏等高」的扁胶囊（AppNav.SWITCH_EXPAND）：不额外放大，只沿目标方向拉伸。
+     */
+    var expand = -1f
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     /** 气泡形状中心的水平偏移（px）：整条导航栏按压时轻微放大，透镜中心随之偏移，气泡要跟着对齐。 */
     var shiftX = 0f
         set(value) {
@@ -299,10 +309,14 @@ class BubbleLensView(
         val pc = p.coerceIn(0f, 1f)
         val baseW = w / MAX_SCALE_X
         val baseH = h / MAX_SCALE_Y
-        val shapeW = baseW * (1f + EXPAND_X * p) * stretchX
-        val shapeH = baseH * (1f + EXPAND_Y * p) * stretchY
+        // 形状放大：默认跟随 press；点按其他 tab 切换时 expand=SWITCH_EXPAND（与导航栏等高），只沿切换方向拉伸
+        val ex = if (expand >= 0f) expand else p
+        val shapeW = baseW * (1f + EXPAND_X * ex) * stretchX
+        val shapeH = baseH * (1f + EXPAND_Y * ex) * stretchY
 
-        val allEdges = if (sampleBar && barSources.isNotEmpty()) 1f else 0f
+        // 上下边缘折射只在“放大到超出导航栏”时启用：expand 约 0.78 起渐入（此时气泡高度≈62.5dp > 胶囊 58dp）；
+        // 点按其他 tab 切换时 expand=SWITCH_EXPAND（高度=胶囊 58dp），不启用上下折射，不会画出缩小内收的导航栏
+        val allEdges = if (sampleBar && barSources.isNotEmpty()) ((ex - 0.78f) / 0.22f).coerceIn(0f, 1f) else 0f
         applyCommon(shader, w, h, pc, shapeW, shapeH, density, allEdges)
         // 退霜曲线：press 越高越清透；静止态用 16dp 高斯模糊与静止透镜一致（退霜压在 press 后段，不拖慢变清）。
         // 模糊交给 RenderNode 的原生高斯模糊；按压（pc=1）时 blurPx=0，直接只跑着色器，气泡内完全无模糊。
