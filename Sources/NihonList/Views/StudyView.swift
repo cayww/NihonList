@@ -695,10 +695,12 @@ struct StudyView: View {
                     listSectionHeader
                 }
             }
-            Section {
-                footerRow
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
+            if !store.isPlanDeferred(startDate: store.plan?.startDate) {
+                Section {
+                    footerRow
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                }
             }
         }
         .listStyle(.insetGrouped)
@@ -811,7 +813,8 @@ struct StudyView: View {
 
     @ViewBuilder
     private var footerRow: some View {
-        if let t = task {
+        // 计划延后到明天开始时，今天不提供打卡入口（页面只显示「明天开始」提示）。
+        if !store.isPlanDeferred(startDate: store.plan?.startDate), let t = task {
             let allDone = !tasks.isEmpty && tasks.allSatisfy { $0.done }
             VStack(spacing: 8) {
                 if t.id == task?.id && t.done {

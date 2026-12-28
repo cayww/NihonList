@@ -1767,7 +1767,8 @@ final class AppStore: ObservableObject {
     }
 
     func checkIn(_ task: StudyTask) {
-        guard var p = plan else { return }
+        // 延后到明天开始的计划今天不能打卡，避免把今天的记录记到尚未开始的新计划上。
+        guard var p = plan, !isPlanDeferred(startDate: p.startDate) else { return }
         let day = viewDay
         var done = p.dayDone[String(day)] ?? []
         let newlyDone = !done.contains(task.id)
@@ -2576,7 +2577,8 @@ final class AppStore: ObservableObject {
     }
 
     func checkInGrammar(_ task: GrammarTask) {
-        guard var p = grammarPlan, let planKey = grammarActiveKey else { return }
+        // 延后到明天开始的计划今天不能打卡，避免把今天的记录记到尚未开始的新计划上。
+        guard var p = grammarPlan, let planKey = grammarActiveKey, !isPlanDeferred(startDate: p.startDate) else { return }
         let day = grammarViewDay
         var done = p.dayDone[String(day)] ?? []
         let newlyDone = !done.contains(task.id)
