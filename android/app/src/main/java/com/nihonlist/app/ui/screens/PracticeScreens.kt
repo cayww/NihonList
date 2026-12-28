@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -305,6 +307,7 @@ fun DictationScreen(vm: AppViewModel, nav: NavController) {
     var showWord by rememberSaveable { mutableStateOf(false) }
     var showMeaning by rememberSaveable { mutableStateOf(false) }
     var repeatTick by remember { mutableStateOf(0) }
+    var showPlaylist by remember { mutableStateOf(false) }
 
     val listWords: List<VocabWord> = remember(state, contentVersion, vm.ui.value.wordViewDay) { store.visibleWords(store.replaceCurrentTaskListIndex()) }
     val words: List<VocabWord> = remember(source, listWords, state.wordStates, contentVersion) {
@@ -381,6 +384,14 @@ fun DictationScreen(vm: AppViewModel, nav: NavController) {
                             }, size = 64.dp, tint = palette.accent)
                             GlassIconButton(backdrop, Icons.Filled.SkipNext, "下一题", { pos = (safePos + 1).coerceAtMost(words.size - 1); repeatTick++ }, size = 46.dp)
                         }
+                        Spacer(Modifier.height(14.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("随机", style = AppType.subheadline, color = palette.accent, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                                if (words.size > 1) { var n = safePos; while (n == safePos) n = (0 until words.size).random(); pos = n; repeatTick++ }
+                            }.padding(6.dp))
+                            Text("播放列表", style = AppType.subheadline, color = palette.accent, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { showPlaylist = true }.padding(6.dp))
+                            Text("重播", style = AppType.subheadline, color = palette.accent, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { repeatTick++ }.padding(6.dp))
+                        }
                     }
                 }
                 GrowingProgressBar(progress = if (words.isEmpty()) 0f else (safePos + 1).toFloat() / words.size, modifier = Modifier.fillMaxWidth())
@@ -411,6 +422,25 @@ fun DictationScreen(vm: AppViewModel, nav: NavController) {
             }
         }
     }
+    if (showPlaylist) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { showPlaylist = false }, title = { Text("播放列表（${words.size}）") },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 380.dp)) {
+                itemsIndexed(words) { i, w ->
+                    val cur = i == safePos
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (cur) palette.accent.copy(alpha = 0.14f) else Color.Transparent).clickable {
+                        showPlaylist = false; pos = i; showWord = false; showMeaning = false; repeatTick++
+                    }.padding(horizontal = 10.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("${i + 1}", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.width(34.dp))
+                        Text(w.w, style = AppType.body, color = if (cur) palette.accent else androidx.compose.material3.LocalContentColor.current, modifier = Modifier.weight(1f))
+                        if (cur) Text("播放中", style = AppType.caption, color = palette.accent)
+                    }
+                }
+            }
+        },
+        confirmButton = { Text("完成", color = palette.accent, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { showPlaylist = false }.padding(8.dp)) }
+    )
+
 }
 
 /** 当前任务对应的词单序号（听写 / 拼词入口用）。 */

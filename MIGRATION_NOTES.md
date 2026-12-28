@@ -119,3 +119,7 @@
 ## 8. 本轮补充（About 页文案对齐）
 
 - `AboutScreen` 按 iOS `AboutView.swift` 重写：图标「日」+ NihonList + 版本 1.1.0 + 标语「把 JLPT 备考，变成每天可完成的一小步。」；「项目介绍」使用 iOS 原文（仅将 iPhone 与 iPad 改为 Android 手机与平板、去除 iCloud Drive 同步表述，属平台差异）；「查看源代码」github.com/cayww/NihonList；「开源许可与词库来源」及许可清单。
+
+## 9. 本轮补充（听写页控件对齐）
+
+- `DictationScreen` 补齐 iOS `DictationView` 底部控件：上一题 / 播放暂停 / 下一题 + 随机 / 播放列表 / 重播；「播放列表（N）」弹窗列出当前词单全部单词，高亮当前词、点击跳转并重播；随机切词跳过当前词立刻切词。
