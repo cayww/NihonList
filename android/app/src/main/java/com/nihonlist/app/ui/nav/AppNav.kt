@@ -76,6 +76,8 @@ import com.nihonlist.app.ui.screens.SettingsScreen
 import com.nihonlist.app.ui.screens.SetupScreen
 import com.nihonlist.app.ui.screens.SpellingScreen
 import com.nihonlist.app.ui.screens.ExamDetailScreen
+import com.nihonlist.app.ui.screens.NoteListScreen
+import com.nihonlist.app.ui.screens.NoteEditorScreen
 import com.nihonlist.app.ui.screens.StorageScreen
 import com.nihonlist.app.ui.screens.LearningDataScreen
 import com.nihonlist.app.ui.screens.SentenceAnalysisScreen
@@ -127,6 +129,9 @@ object Routes {
     fun examDetail(examKey: String, mode: String): String = "examDetail/${android.net.Uri.encode(examKey)}/$mode"
     const val EXAM_RECORDS = "examRecords"
     const val SENTENCE_ANALYSIS = "sentenceAnalysis"
+    const val NOTES = "notes"
+    const val NOTE_EDITOR = "noteEditor/{key}"
+    fun noteEditor(key: String): String = "noteEditor/${android.net.Uri.encode(key)}"
     const val STORAGE = "storage"
     const val LEARNING_DATA = "learningData"
 
@@ -229,6 +234,10 @@ fun NihonListApp() {
                     }
                     composable(Routes.EXAM_RECORDS) { ExamRecordsScreen(vm, navController) }
                     composable(Routes.STORAGE) { StorageScreen(vm, navController) }
+                    composable(Routes.NOTES) { NoteListScreen(vm, navController) }
+                    composable(Routes.NOTE_EDITOR, arguments = listOf(navArgument("key") { type = NavType.StringType })) { entry ->
+                        NoteEditorScreen(vm, navController, Uri.decode(entry.arguments?.getString("key").orEmpty()))
+                    }
                     composable(Routes.LEARNING_DATA) { LearningDataScreen(vm, navController) }
                     composable(Routes.EXAM_DETAIL, arguments = listOf(
                         navArgument("examKey") { type = NavType.StringType },

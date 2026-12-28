@@ -168,7 +168,7 @@ fun HomeScreen(vm: AppViewModel, nav: NavController) {
             }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                BookTile("笔记", "$noteCount", Icons.Filled.EditNote, Color(0xFF0EA5E9), Modifier.weight(1f)) { nav.go(Routes.SEARCH) }
+                BookTile("笔记", "$noteCount", Icons.Filled.EditNote, Color(0xFF0EA5E9), Modifier.weight(1f)) { nav.go(Routes.NOTES) }
                 BookTile("已掌握", "$knownCount", Icons.Filled.FactCheck, Color(0xFF2F7D4F), Modifier.weight(1f)) { nav.go(Routes.knownList(null)) }
             }
         }
