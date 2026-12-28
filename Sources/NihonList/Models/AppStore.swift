@@ -732,6 +732,10 @@ final class AppStore: ObservableObject {
         scheduleSave()
     }
 
+    /// 随记标签上限与单个标签长度上限；标签面板与规范化共用，避免两处口径漂移。
+    static let noteTagLimit = 10
+    static let noteTagLengthLimit = 16
+
     /// 标签规范化：去首尾空白与 #、按空白/逗号/顿号拆分、去重并保持原顺序；最多保留 10 个、每个最多 16 字。
     static func normalizedNoteTags(_ rawTags: [String]) -> [String] {
         var result: [String] = []
@@ -739,12 +743,12 @@ final class AppStore: ObservableObject {
         let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ",，、#"))
         for raw in rawTags {
             for piece in raw.components(separatedBy: separators) {
-                let tag = String(piece.trimmingCharacters(in: .whitespacesAndNewlines).prefix(16))
+                let tag = String(piece.trimmingCharacters(in: .whitespacesAndNewlines).prefix(noteTagLengthLimit))
                 guard !tag.isEmpty else { continue }
                 let folded = tag.lowercased()
                 guard seen.insert(folded).inserted else { continue }
                 result.append(tag)
-                if result.count >= 10 { return result }
+                if result.count >= noteTagLimit { return result }
             }
         }
         return result

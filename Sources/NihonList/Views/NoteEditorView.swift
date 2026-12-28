@@ -43,6 +43,7 @@ struct NoteEditorView: View {
     @State private var showDeleteConfirm = false
     @State private var showClearInkConfirm = false
     @State private var showHandwritingCorrection = false
+    @State private var showTagEditor = false
     @State private var isDeleted = false
     /// 是否有尚未保存到 AppStore 的本地修改，用于防抖自动保存与避免覆盖远端新内容。
     @State private var hasLocalEdits = false
@@ -124,6 +125,33 @@ struct NoteEditorView: View {
 
     private var parsedTags: [String] {
         AppStore.normalizedNoteTags([customTagsText])
+    }
+
+    /// 标签面板直接读写 `customTagsText`，保存、自动保存与 iCloud 同步逻辑保持不变。
+    private var tagBinding: Binding<[String]> {
+        Binding(
+            get: { parsedTags },
+            set: { newTags in
+                let text = AppStore.normalizedNoteTags(newTags).joined(separator: " ")
+                if text != customTagsText { customTagsText = text }
+            }
+        )
+    }
+
+    /// 其他随记用过的标签，按使用次数与最近使用时间排；供标签面板的「最近使用 / 所有标签 / 输入匹配」使用。
+    private var tagSuggestions: [NoteTagSuggestion] {
+        var buckets: [String: (name: String, count: Int, lastUsed: Date)] = [:]
+        for (key, note) in store.state.notes ?? [:] where NoteKey.isCustom(key) && key != noteKey {
+            for tag in note.effectiveTags {
+                let folded = tag.lowercased()
+                if let existing = buckets[folded] {
+                    buckets[folded] = (existing.name, existing.count + 1, max(existing.lastUsed, note.updatedAt))
+                } else {
+                    buckets[folded] = (tag, 1, note.updatedAt)
+                }
+            }
+        }
+        return buckets.values.map { NoteTagSuggestion(name: $0.name, count: $0.count, lastUsed: $0.lastUsed) }
     }
 
     /// 没有本地修改时，编辑页状态的规范化签名；用于判断远端刷新和元数据防抖保存是否需要执行。
@@ -445,6 +473,9 @@ struct NoteEditorView: View {
         .sheet(isPresented: $showHandwritingCorrection) {
             HandwritingOCRCorrectionSheet(noteKey: noteKey)
         }
+        .sheet(isPresented: $showTagEditor) {
+            NoteTagEditorView(tags: tagBinding, suggestions: tagSuggestions)
+        }
     }
 
     /// 题目上下文最多占可用高度的 42%（下限 180、上限 420），长听力原文 / 材料只在卡片内部滚动。
@@ -522,25 +553,35 @@ struct NoteEditorView: View {
         .accessibilityHint("切回手写编辑模式，可缩放与翻页查看")
     }
 
+    private var tagSummary: String {
+        guard let first = parsedTags.first else { return "标签" }
+        let rest = parsedTags.count - 1
+        return rest > 0 ? "#\(first) +\(rest)" : "#\(first)"
+    }
+
     private var tagField: some View {
-        HStack(spacing: 5) {
-            Image(systemName: "tag")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundColor(.secondary)
-            TextField("标签（可选）", text: $customTagsText)
-                .font(.system(size: 12))
-                .foregroundColor(.primary)
-                .textFieldStyle(.plain)
-                .submitLabel(.done)
-                .lineLimit(1)
-                // 固定输入框高度，避免结束编辑后系统重算 intrinsic 高度导致胶囊变矮。
-                .frame(height: 18)
-                .accessibilityLabel("笔记标签")
-                .accessibilityHint("多个标签可用空格、逗号或顿号分隔")
+        Button {
+            ToolHaptic.tap()
+            showTagEditor = true
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "tag")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(parsedTags.isEmpty ? Color.secondary : Color.brandAccent)
+                Text(tagSummary)
+                    .font(.system(size: 12))
+                    .foregroundColor(parsedTags.isEmpty ? Color.secondary : Color.primary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .padding(.horizontal, 9)
+            .frame(minWidth: 92, maxWidth: 180, minHeight: Self.headerControlHeight, maxHeight: Self.headerControlHeight, alignment: .leading)
+            .background(Capsule().fill(Color.softFill))
+            .contentShape(Capsule())
         }
-        .padding(.horizontal, 9)
-        .frame(minWidth: 92, maxWidth: 180, minHeight: Self.headerControlHeight, maxHeight: Self.headerControlHeight, alignment: .leading)
-        .background(Capsule().fill(Color.softFill))
+        .buttonStyle(.plain)
+        .accessibilityLabel(parsedTags.isEmpty ? "添加标签" : "标签：\(parsedTags.joined(separator: "、"))")
+        .accessibilityHint("打开标签面板")
     }
 
     private var editorHeader: some View {
