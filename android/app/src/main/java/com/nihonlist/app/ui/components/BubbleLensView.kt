@@ -11,49 +11,47 @@ import android.view.ViewTreeObserver
 import androidx.annotation.RequiresApi
 
 /**
- * 标签栏按压气泡玻璃（对齐 iOS 26 交互式液态玻璃的按压气泡）。
+ * 标签栏液态透镜 / 按压气泡（按 iOS 27 真机 60fps 录屏逐帧还原）。
  *
- * 着色器公式参考《LiquidGlass-Pack v2.0》的 WebGL 片元着色器并移植为 AGSL：
- *  - SDF 圆角矩形 + 中心差分梯度；折射带 t=clamp(-d/band,0,1)，k=(1-t^0.30)^2（位移高度集中在边缘，中心不变）
- *  - 折射采样偏移 -g*k*strength；色散 R/G/B 三通道分别沿 ±g*k*chroma 偏移
- *  - 内部九点平均模糊（按 press 在 24px→6px 之间插值：静止态大模糊溶解文字、按压时清透）
- *  - 外圈 1.5dp 白边（静止 0.30 → 按压 0.85）+ 方向性边缘光；不加阴影；冷白提亮与顶部内阴影随 press 渐入
+ * 双通道渲染（同一个 View 内两个 RenderNode）：
+ *  1) 页面通道（pageSources）：采样页面 ComposeView，做放大（zoom）、模糊、折射色散、染色；
+ *     - 静止（press=0）：24px 大模糊 + 38% 灰底 #D2D2D6 + 淡白边 → 均匀浅灰药丸；
+ *     - 按压/飞行（press>0）：底色退到 2%、模糊 24→6px、形状清透放大并沿边缘弯折出彩色色散。
+ *  2) 图标通道（chromeSource，仅 press>0 绘制）：采样标签前景副本（图标/文字），与页面通道共用同一 SDF/放大/边缘折射，
+ *     但**不模糊、不染色**——对齐 iOS：气泡采样包含导航栏本身，图标/文字在气泡内清晰放大，只在贴近边缘的窄带被弯折出色散。
  *
- * 视图布局矩形固定为最大气泡尺寸（居中于透镜），不缩放视图本身，采样对齐始终正确；
- * `press` 动画值驱动（iOS 实测）：气泡形状横向 1.37x / 纵向 1.26x 膨胀（可过冲），折射/色散/白边光效随之增强。
- * 采样源为“页面 ComposeView”（不含标签前景与磨砂胶囊）：图标/文字在顶层前景层保持清晰不参与模糊/色散（与 iOS 一致），
- * 气泡自己按 press 插值染色/模糊/折射：
- * 静止态（press=0：24px 模糊 + 灰 46% 染色 + 淡白边）与静止透镜一致便于即时交接；按压时退霜清透、边缘弯折出色散。
+ * 形状（iOS 60fps 实测，1320px）：
+ *  - 静止 286x164px；按压/气泡 横向 ×1.37、纵向 ×1.26；飞行途中沿移动方向额外拉长（stretchX 峰值 ~1.34）；
+ *  - 到位急刹（slosh）：宽度略收窄（-8%）的同时高度鼓出（+17%），再阻尼回落还原——像车厢里的水。
  */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-class BubbleLensView(context: Context, private val sources: List<View>) : View(context) {
+class BubbleLensView(context: Context, private val pageSources: List<View>, private val chromeSource: View? = null) : View(context) {
 
     companion object {
-        /** 视图布局相对静止透镜的最大倍率（需覆盖弹簧过冲峰值）。 */
-        // iOS 真机实测（1320x2868 录屏测量）：静止透镜 284x156px，按压气泡 390x198px → 横向 1.37x、纵向 1.25x
-        const val MAX_SCALE_X = 1.60f
-        const val MAX_SCALE_Y = 1.42f
+        /** 视图布局相对静止透镜的最大倍率（需覆盖膨胀、拉伸与急刹鼓出）。 */
+        const val MAX_SCALE_X = 1.85f
+        const val MAX_SCALE_Y = 1.65f
         private const val EXPAND_X = 0.37f
         private const val EXPAND_Y = 0.26f
+        /** 气泡内光学放大（iOS 飞行时图标/文字约放大 1.25~1.4 倍）。 */
+        private const val ZOOM_PRESS = 0.30f
 
-        // 参考 LiquidGlass-Pack v2.0 参数表（dp ≈ CSS px）；因气泡采样包含图标/文字（pack 里图标在 canvas 之上不参与折射），
-        // 按压时的 strength/chroma 相对 pack 默认（40/12）按比例收敛，避免图标被撕裂
         private const val STRENGTH_REST_DP = 10f   // 静止：与静止透镜 10dp 偏移一致
         private const val STRENGTH_PRESS_DP = 24f
         private const val BAND_REST_DP = 12f
-        private const val BAND_PRESS_DP = 12f    // iOS 实测：彩色边缘只出现在紧贴玻璃边缘的窄带内，图标主体保持清晰
+        private const val BAND_PRESS_DP = 12f    // 彩色边缘只出现在紧贴玻璃边缘的窄带内，图标主体保持清晰
         private const val CHROMA_REST_DP = 1.5f
         private const val CHROMA_PRESS_DP = 3.5f
-        private const val BLUR_REST_PX = 24f         // 静止：与静止透镜一致（大模糊 + 灰色底 38% → 背后文字完全溶解成均匀灰药丸）
-        private const val BLUR_PRESS_PX = 8f        // 按压：气泡清透，背景文字呈柔和虚影
+        private const val BLUR_REST_PX = 24f
+        private const val BLUR_PRESS_PX = 6f
         private const val EDGE_WIDTH_DP = 1.5f
-        private const val EDGE_OPACITY_REST = 0.30f  // 静止：极淡白边（iOS 静止透镜几乎看不到描边）
-        private const val EDGE_OPACITY_PRESS = 0.85f // 按压：清透边缘的亮白细边
+        private const val EDGE_OPACITY_REST = 0.30f
+        private const val EDGE_OPACITY_PRESS = 0.85f
         private const val LIGHT_ANGLE = -2.2f
         private const val LIGHT_STRENGTH = 0.35f
 
-        private val SHADER = """
-            uniform shader content;
+        /** 几何 + 光学公共片段（两条着色器共用）。 */
+        private const val COMMON = """
             uniform float2 viewSize;
             uniform float2 centerOffset;
             uniform float2 shapeSize;
@@ -61,6 +59,18 @@ class BubbleLensView(context: Context, private val sources: List<View>) : View(c
             uniform float strength;
             uniform float band;
             uniform float chroma;
+            uniform float zoom;
+
+            float sdRB(float2 p, float2 b, float r) {
+                r = min(r, min(b.x, b.y));
+                float2 q = abs(p) - b + float2(r);
+                return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+            }
+        """
+
+        /** 页面通道：模糊 + 色散 + 染色 + 边缘光/白边。 */
+        private val SHADER = (COMMON + """
+            uniform shader content;
             uniform float blurPx;
             uniform float edgeW;
             uniform float edgeOp;
@@ -69,12 +79,6 @@ class BubbleLensView(context: Context, private val sources: List<View>) : View(c
             uniform float grade;
             uniform float3 tintColor;
             uniform float tintAlpha;
-
-            float sdRB(float2 p, float2 b, float r) {
-                r = min(r, min(b.x, b.y));
-                float2 q = abs(p) - b + float2(r);
-                return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
-            }
 
             half3 tapAt(float2 px, float2 ca) {
                 half4 cr = content.eval(px + ca);
@@ -100,8 +104,9 @@ class BubbleLensView(context: Context, private val sources: List<View>) : View(c
                 float k = pow(1.0 - pow(t, 0.30), 2.0);
                 float2 refr = -g * k * strength;
                 float2 ca = -g * k * chroma;
-                // 3x3 九点模糊（平滑虚化：十字 ±bs 与对角 ±0.707bs，避免五点在大半径下出现重影）
-                float2 bp = coord + refr;
+
+                // 光学放大：气泡内采样坐标向中心收缩后再叠加边缘折射位移
+                float2 bp = center + (coord - center) / zoom + refr;
                 float bs = blurPx;
                 float dg = bs * 0.7071;
                 half3 s = tapAt(bp, ca) * 2.0
@@ -130,11 +135,46 @@ class BubbleLensView(context: Context, private val sources: List<View>) : View(c
                 float a = max(inside, line * edgeOp);
                 return half4(col * a, a);
             }
-        """.trimIndent()
+        """).trimIndent()
+
+        /** 图标通道：同一放大/折射/色散，但不模糊、不染色（图标主体保持纯色清晰，仅贴边窄带色散）。 */
+        private val CHROME_SHADER = (COMMON + """
+            uniform shader content;
+
+            half4 main(float2 coord) {
+                float2 center = viewSize * 0.5 + centerOffset;
+                float2 p = coord - center;
+                float2 b = shapeSize * 0.5;
+                float d = sdRB(p, b, cornerRadius);
+                if (d > 3.0) return half4(0.0);
+
+                float e = 1.5;
+                float2 g = normalize(float2(
+                    sdRB(p + float2(e, 0.0), b, cornerRadius) - sdRB(p - float2(e, 0.0), b, cornerRadius),
+                    sdRB(p + float2(0.0, e), b, cornerRadius) - sdRB(p - float2(0.0, e), b, cornerRadius)
+                ) + 1e-6);
+
+                float t = clamp(-d / max(band, 1.0), 0.0, 1.0);
+                float k = pow(1.0 - pow(t, 0.30), 2.0);
+                float2 refr = -g * k * strength;
+                float2 ca = -g * k * chroma;
+
+                float2 sp = center + (coord - center) / zoom + refr;
+                half4 cr = content.eval(sp + ca);
+                half4 cg = content.eval(sp);
+                half4 cb = content.eval(sp - ca);
+                half3 rgb = half3(cr.r, cg.g, cb.b);
+                half inside = 1.0 - smoothstep(-0.8, 0.8, d);
+                half a = max(cr.a, max(cg.a, cb.a)) * inside;
+                return half4(rgb * inside, a);
+            }
+        """).trimIndent()
     }
 
     private val node = RenderNode("BubbleLens")
+    private val chromeNode = RenderNode("BubbleLensChrome")
     private val shader = RuntimeShader(SHADER)
+    private val chromeShader = RuntimeShader(CHROME_SHADER)
     private val locH = IntArray(2)
     private val locT = IntArray(2)
 
@@ -147,6 +187,20 @@ class BubbleLensView(context: Context, private val sources: List<View>) : View(c
 
     /** 气泡形状中心的水平偏移（px）：整条导航栏按压时轻微放大，透镜中心随之偏移，气泡要跟着对齐。 */
     var shiftX = 0f
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    /** 飞行途中沿水平方向的拉伸倍率（iOS 实测：移动时顺方向拉长，峰值 ~1.34）。 */
+    var stretchX = 1f
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    /** 急刹时的纵向拉伸（高度鼓出，峰值 ~1.17）；横向收窄由 stretchX<1 表达。 */
+    var stretchY = 1f
         set(value) {
             field = value
             invalidate()
@@ -181,39 +235,49 @@ class BubbleLensView(context: Context, private val sources: List<View>) : View(c
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         node.setPosition(0, 0, w, h)
+        chromeNode.setPosition(0, 0, w, h)
     }
 
-    private fun recordAndUpdate() {
-        val w = width
-        val h = height
-        if (w == 0 || h == 0) return
-        val canvas = node.beginRecording(w, h)
+    private fun recordInto(target: RenderNode, sources: List<View>, w: Int, h: Int) {
+        val canvas = target.beginRecording(w, h)
         getLocationInWindow(locH)
         for (s in sources) {
-            if (s.alpha == 0f || s.width == 0) continue
+            if (s.width == 0) continue
             s.getLocationInWindow(locT)
             canvas.save()
             canvas.translate(-(locH[0] - locT[0]).toFloat(), -(locH[1] - locT[1]).toFloat())
             s.draw(canvas)
             canvas.restore()
         }
-        node.endRecording()
+        target.endRecording()
+    }
+
+    private fun applyCommon(sh: RuntimeShader, w: Int, h: Int, pc: Float, shapeW: Float, shapeH: Float, density: Float) {
+        sh.setFloatUniform("viewSize", floatArrayOf(w.toFloat(), h.toFloat()))
+        sh.setFloatUniform("centerOffset", floatArrayOf(shiftX, 0f))
+        sh.setFloatUniform("shapeSize", floatArrayOf(shapeW, shapeH))
+        sh.setFloatUniform("cornerRadius", shapeH / 2f)
+        sh.setFloatUniform("strength", (STRENGTH_REST_DP + (STRENGTH_PRESS_DP - STRENGTH_REST_DP) * pc) * density)
+        sh.setFloatUniform("band", (BAND_REST_DP + (BAND_PRESS_DP - BAND_REST_DP) * pc) * density)
+        sh.setFloatUniform("chroma", (CHROMA_REST_DP + (CHROMA_PRESS_DP - CHROMA_REST_DP) * pc) * density)
+        sh.setFloatUniform("zoom", 1f + ZOOM_PRESS * pc)
+    }
+
+    private fun recordAndUpdate() {
+        val w = width
+        val h = height
+        if (w == 0 || h == 0) return
+        recordInto(node, pageSources, w, h)
 
         val density = resources.displayMetrics.density
         val p = press.coerceAtLeast(0f)
         val pc = p.coerceIn(0f, 1f)
         val baseW = w / MAX_SCALE_X
         val baseH = h / MAX_SCALE_Y
-        val shapeW = baseW * (1f + EXPAND_X * p)
-        val shapeH = baseH * (1f + EXPAND_Y * p)
+        val shapeW = baseW * (1f + EXPAND_X * p) * stretchX
+        val shapeH = baseH * (1f + EXPAND_Y * p) * stretchY
 
-        shader.setFloatUniform("viewSize", floatArrayOf(w.toFloat(), h.toFloat()))
-        shader.setFloatUniform("centerOffset", floatArrayOf(shiftX, 0f))
-        shader.setFloatUniform("shapeSize", floatArrayOf(shapeW, shapeH))
-        shader.setFloatUniform("cornerRadius", shapeH / 2f)
-        shader.setFloatUniform("strength", (STRENGTH_REST_DP + (STRENGTH_PRESS_DP - STRENGTH_REST_DP) * pc) * density)
-        shader.setFloatUniform("band", (BAND_REST_DP + (BAND_PRESS_DP - BAND_REST_DP) * pc) * density)
-        shader.setFloatUniform("chroma", (CHROMA_REST_DP + (CHROMA_PRESS_DP - CHROMA_REST_DP) * pc) * density)
+        applyCommon(shader, w, h, pc, shapeW, shapeH, density)
         shader.setFloatUniform("blurPx", BLUR_REST_PX + (BLUR_PRESS_PX - BLUR_REST_PX) * pc)
         shader.setFloatUniform("edgeW", EDGE_WIDTH_DP * density)
         shader.setFloatUniform("edgeOp", EDGE_OPACITY_REST + (EDGE_OPACITY_PRESS - EDGE_OPACITY_REST) * pc)
@@ -223,10 +287,21 @@ class BubbleLensView(context: Context, private val sources: List<View>) : View(c
         shader.setFloatUniform("tintColor", floatArrayOf(tintR, tintG, tintB))
         shader.setFloatUniform("tintAlpha", tintAlphaBase + (tintAlphaPressed - tintAlphaBase) * pc)
         node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"))
+
+        // 图标通道只在清透气泡阶段（press>0）绘制：静止/急刹灰药丸阶段图标由顶层真实前景层显示
+        val chrome = chromeSource
+        if (chrome != null && pc > 0.03f) {
+            recordInto(chromeNode, listOf(chrome), w, h)
+            applyCommon(chromeShader, w, h, pc, shapeW, shapeH, density)
+            chromeNode.setRenderEffect(RenderEffect.createRuntimeShaderEffect(chromeShader, "content"))
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
         if (!canvas.isHardwareAccelerated()) return
         canvas.drawRenderNode(node)
+        if (chromeSource != null && press.coerceIn(0f, 1f) > 0.03f) {
+            canvas.drawRenderNode(chromeNode)
+        }
     }
 }

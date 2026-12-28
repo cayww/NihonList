@@ -1,6 +1,7 @@
 package com.nihonlist.app
 
 import android.os.Bundle
+import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
@@ -26,12 +27,20 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         // 层级（自下而上）：
-        //   stage（采样舞台）：页面 ComposeView → overlay（常驻玻璃：胶囊 / 静止透镜 / 顶栏按钮，采样页面）
-        //   bubbleOverlay（按压气泡玻璃，只采样页面 ComposeView；放在前景层之下，图标/文字始终由真实前景层在上方绘制保持清晰）
-        //   chromeView（真实标签图标/文字/手势，画在玻璃之上保持清晰）
+        //   stage（采样舞台）：sampleChrome（标签前景副本，垫在最底层被页面遮住，仅供气泡图标通道采样）
+        //                      → 页面 ComposeView → overlay（常驻玻璃：胶囊 / 静止透镜 / 顶栏按钮，采样页面）
+        //   chromeView（真实标签图标/文字/手势）
+        //   bubbleOverlay（按压气泡玻璃：页面通道 + 图标通道，位于最上层——气泡内由它绘制放大/折射后的图标，天然覆盖下面的真实图标）
         val root = FrameLayout(this)
         val stage = FrameLayout(this)
         val composeView = ComposeView(this)
+        // 前景副本：与真实前景同一套 TabBarChromeLayer，仅在气泡激活时通过 TabBarChrome 高亮状态着色；垫在页面之下被遮挡
+        val sampleChrome = ComposeView(this).apply {
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            // 仅用于图标通道采样，不参与无障碍语义（真实前景层已提供标签语义）
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }
+        stage.addView(sampleChrome, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         stage.addView(composeView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         // overlay / bubbleOverlay 只负责显示玻璃，不能消费真实触摸
         val overlay = object : FrameLayout(this) {
@@ -45,14 +54,15 @@ class MainActivity : ComponentActivity() {
             override fun onInterceptTouchEvent(ev: android.view.MotionEvent?): Boolean = false
         }
         root.addView(stage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        // 气泡玻璃在前景层之下：图标/文字始终由最上方真实前景层绘制（清晰、不被气泡模糊/遮挡），与 iOS 一致
-        root.addView(bubbleOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(chromeView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // 气泡玻璃在最上层（高于真实前景层）：气泡内图标/文字由图标通道自行采样渲染（放大+贴边色散），气泡外透明露出真实前景
+        root.addView(bubbleOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
         val glassHost = GlassHost(composeView, overlay)
-        // 按压气泡：自研着色器玻璃（只采样页面；图标在顶层前景层保持清晰，不参与模糊/色散，与 iOS 一致）
+        TabBarChrome.sampleChrome = sampleChrome
+        // 按压气泡：自研着色器玻璃（页面通道采样页面，图标通道采样前景副本）
         if (android.os.Build.VERSION.SDK_INT >= 33) {
-            val bubbleLens = BubbleLensView(this, listOf(composeView)).apply { alpha = 0f }
+            val bubbleLens = BubbleLensView(this, listOf(composeView), sampleChrome).apply { alpha = 0f }
             bubbleOverlay.addView(bubbleLens, FrameLayout.LayoutParams(0, 0))
             TabBarChrome.bubbleLens = bubbleLens
         }
@@ -69,6 +79,11 @@ class MainActivity : ComponentActivity() {
         chromeView.setContent {
             NihonListTheme {
                 TabBarChromeLayer()
+            }
+        }
+        sampleChrome.setContent {
+            NihonListTheme {
+                TabBarChromeLayer(sample = true)
             }
         }
     }

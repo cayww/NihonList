@@ -201,9 +201,14 @@ object TabBarChrome {
     /** 透镜当前水平位置（相对标签栏左边缘，含弹簧动画），供前景层转发按压高光时换算坐标。 */
     var lensX: Dp = 4.dp
     var lensGlass: com.qmdeve.liquidglass.widget.LiquidGlassView? = null
-    /** 只在按压时显示的前景副本 ComposeView（供气泡采样图标/文字）。 */
-    /** 按压气泡玻璃（自研着色器 View，位于顶层 bubbleOverlay）。 */
+    /** 标签前景副本 ComposeView（垫在页面之下，供气泡图标通道采样：气泡采样包含导航栏本身，与 iOS 一致）。 */
+    var sampleChrome: android.view.View? = null
+    /** 按压气泡玻璃（自研双通道着色器 View，位于最上层 bubbleOverlay）。 */
     var bubbleLens: com.nihonlist.app.ui.components.BubbleLensView? = null
+    /** 气泡是否激活（含飞行/急刹阶段）：激活时图标高亮跟随气泡覆盖（iOS 实测：被气泡盖住的图标变强调色并放大，旧标签离开气泡后立即变黑）。 */
+    var coverActive by mutableStateOf(false)
+    /** 各标签被气泡覆盖的程度 0..1（按透镜中心与气泡半宽计算）。 */
+    var coverMask by mutableStateOf(floatArrayOf(0f, 0f, 0f, 0f))
     /** 按压动画进度（带过冲），前景层据此放大选中/按住标签的图标与文字（对应 iOS 按压时图标放大）。 */
     var pressAmount by mutableStateOf(0f)
     /** 当前手指按住的标签下标（-1 表示未按住）。 */
@@ -225,10 +230,15 @@ private var lensPressAmount = 0f
 /** 气泡收拢到 press=0（外观已与静止透镜一致）后直接切换成静止透镜：不交叉淡入，任何时刻都只有一枚透镜存在。 */
 private fun finishBubbleToRest() {
     lensFadeAnim?.cancel()
-    TabBarChrome.bubbleLens?.alpha = 0f
+    TabBarChrome.bubbleLens?.let {
+        it.alpha = 0f
+        it.stretchX = 1f
+        it.stretchY = 1f
+    }
     TabBarChrome.lensGlass?.alpha = 1f
     TabBarChrome.pressAmount = 0f
     TabBarChrome.pressActive = false
+    TabBarChrome.coverActive = false
 }
 
 /**
@@ -267,6 +277,7 @@ private fun animateLensPress(pressed: Boolean) {
         // 静止透镜 → 气泡：press=0 时气泡外观与静止透镜一致，直接切换后由 press 动画拉伸成气泡（单一形状 morph，不叠加两枚透镜）
         lensFadeAnim?.cancel()
         TabBarChrome.lensGlass?.alpha = 0f
+        TabBarChrome.coverActive = true
         bubble.alpha = 1f
     }
     anim.start()
@@ -495,6 +506,9 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
         // 选中标签的液态玻璃透镜：点击切换时弹簧滑动；按住拖动时透镜跟随手指（对应 iOS 26 标签栏交互玻璃）
         val dragX = TabBarChrome.dragX
         val pillAnim = remember(tabWidth) { androidx.compose.animation.core.Animatable(tabLensX(selectedIndex, tabWidth), Dp.VectorConverter) }
+        // 飞行拉伸进度（0→1 与位移同步，stretchX 峰值在中段）与到位急刹进度（0→1：收窄+鼓高→回落）
+        val moveT = remember { androidx.compose.animation.core.Animatable(0f) }
+        val sloshT = remember { androidx.compose.animation.core.Animatable(0f) }
         val targetPillX = tabLensX(selectedIndex, tabWidth)
         // 拖动时动画值紧跟手指；松手后 dragX 归空，从松手位置平滑收拢到目标标签
         LaunchedEffect(dragX) { if (dragX != null) pillAnim.snapTo(dragX) }
@@ -503,19 +517,33 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                 val bubble = TabBarChrome.bubbleLens
                 val bubbleActive = TabBarChrome.pressActive || lensPressAmount > 0.001f || (bubble?.alpha ?: 0f) > 0.01f
                 if (bubbleActive && bubble != null) {
-                    // 对齐 iOS 26 切换动画（录屏 2.13s-2.35s）：
-                    // 1) 选中态 → 长按同款玻璃气泡（旧标签处交叉进入并拉伸）
+                    // 对齐 iOS 27 真机 60fps 实测的切换动画（总时长约 0.7s）：
+                    // 1) 气泡进入清透放大态（press≈0.62：清透玻璃 + 光学放大 1.19x + 贴边色散）
                     lensPressAnim?.cancel()
                     lensFadeAnim?.cancel()
-                    // 静止透镜 → 气泡：press=0 时外观一致，直接接管，单一形状拉伸成气泡（不与静止透镜叠加）
                     TabBarChrome.lensGlass?.alpha = 0f
+                    TabBarChrome.coverActive = true
                     bubble.alpha = 1f
-                    animatePressTo(bubble, lensPressAmount, 0.68f, 70L, android.view.animation.DecelerateInterpolator())
-                    // 2) 气泡带着边缘折射/色散滑到新标签（定长缓动，到位即停，不残留弹簧振荡）
-                    pillAnim.animateTo(targetPillX, androidx.compose.animation.core.tween(durationMillis = 150, easing = androidx.compose.animation.core.FastOutSlowInEasing))
-                    // 3) 到位后气泡收拢（模糊/染色/色散同步渐变回静止透镜参数）
-                    animatePressTo(bubble, 0.68f, 0f, 120L, android.view.animation.AccelerateDecelerateInterpolator())
-                    // 4) 气泡 → 选中态交叉淡入
+                    bubble.stretchX = 1f
+                    bubble.stretchY = 1f
+                    // 复位上一次可能被中途打断的急刹进度，避免残留的鼓出/收窄叠加到新的飞行上
+                    sloshT.snapTo(0f)
+                    animatePressTo(bubble, lensPressAmount, 0.62f, 60L, android.view.animation.DecelerateInterpolator())
+                    // 2) 沿移动方向拉长并滑向新标签（约 260ms，途中水平拉伸峰值 ~1.34，图标随气泡经过依次变强调色并放大）
+                    moveT.snapTo(0f)
+                    val moveJob = launch {
+                        moveT.animateTo(1f, androidx.compose.animation.core.tween(durationMillis = 260, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                    }
+                    pillAnim.animateTo(targetPillX, androidx.compose.animation.core.tween(durationMillis = 260, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                    moveJob.join()
+                    // 3) 到位急刹（像车厢里的水）：宽度收窄 + 高度鼓出再阻尼回落（430ms），同时退霜成灰药丸
+                    sloshT.snapTo(0f)
+                    val sloshJob = launch {
+                        sloshT.animateTo(1f, androidx.compose.animation.core.tween(durationMillis = 430, easing = androidx.compose.animation.core.LinearEasing))
+                    }
+                    animatePressTo(bubble, lensPressAmount, 0f, 120L, android.view.animation.DecelerateInterpolator())
+                    sloshJob.join()
+                    // 4) 形状已还原为静止尺寸 → 切回静止透镜（单一透镜即时交接）
                     finishBubbleToRest()
                 } else {
                     pillAnim.animateTo(targetPillX, spring(dampingRatio = 0.82f, stiffness = 420f))
@@ -523,6 +551,8 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
             }
         }
         val pillX = (dragX ?: pillAnim.value).coerceIn(0.dp, maxLensX)
+        val moveTv = moveT.value
+        val sloshTv = sloshT.value
         SideEffect {
             TabBarChrome.lensX = pillX
             // 整条胶囊随按压轻微放大；气泡中心跟着缩放到新位置
@@ -532,7 +562,29 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                 bg.scaleY = 1f + BAR_PRESS_SCALE_Y * p
             }
             val shiftDp = (pillX + lensWidth / 2f - barWidth / 2f) * BAR_PRESS_SCALE_X * p
-            TabBarChrome.bubbleLens?.shiftX = with(density) { shiftDp.toPx() }
+            TabBarChrome.bubbleLens?.let { b ->
+                b.shiftX = with(density) { shiftDp.toPx() }
+                // 飞行：沿移动方向拉长（sin 曲线，峰值 1.34）；到位急刹：宽度收窄 8% + 高度鼓出 17% 再阻尼回落
+                val flight = kotlin.math.sin(Math.PI * moveTv).toFloat()
+                val slosh = if (sloshTv > 0f && sloshTv < 1f) {
+                    kotlin.math.sin(Math.PI * Math.pow(sloshTv.toDouble(), 0.55).toFloat()).toFloat()
+                } else 0f
+                b.stretchX = 1f + 0.34f * flight - 0.08f * slosh
+                b.stretchY = 1f + 0.17f * slosh
+            }
+            // 图标高亮跟随气泡覆盖（iOS 实测）：被气泡盖住的标签变强调色并在气泡内放大；旧标签离开气泡后立即变黑
+            TabBarChrome.coverMask = if (!TabBarChrome.coverActive) FloatArray(TABS.size) else {
+                val pClamped = p.coerceIn(0f, 1f)
+                val stretchNow = 1f + 0.34f * kotlin.math.sin(Math.PI * moveTv).toFloat()
+                val half = lensWidth * (1f + 0.37f * pClamped) * stretchNow / 2f
+                val cDp = pillX + lensWidth / 2f
+                FloatArray(TABS.size) { i ->
+                    val tabC = tabWidth * i + tabWidth / 2f
+                    val d = kotlin.math.abs((tabC - cDp).value) / tabWidth.value
+                    val hs = (half / tabWidth).toFloat()
+                    ((hs - 0.02f - d) / 0.22f).coerceIn(0f, 1f)
+                }
+            }
         }
         val lensScale by androidx.compose.animation.core.animateFloatAsState(if (dragX != null) 1.04f else 1f, label = "lensScale")
         // 整条胶囊玻璃（iOS 真机实测取样）：浅色下 ≈ 78% 浅灰白 #F6F6F8 + 10px 模糊（白底 254→248、淡紫底 241→245），
@@ -600,15 +652,17 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
     }
 }
 
-/** 前景层（最顶层透明 ComposeView 内）：标签图标/文字与点击、拖拽手势，画在玻璃之上保持清晰。 */
+/** 前景层（最顶层透明 ComposeView / 垫在页面下的前景副本）：标签图标/文字与点击、拖拽手势。 */
 @Composable
-fun TabBarChromeLayer() {
+fun TabBarChromeLayer(sample: Boolean = false) {
     if (!TabBarChrome.visible) return
     val palette = LocalPalette.current
     val unselected = if (palette.isDark) Color.White else Color.Black
     val currentRoute = TabBarChrome.route
     val dragX = TabBarChrome.dragX
     val pressAmount = TabBarChrome.pressAmount
+    val coverActive = TabBarChrome.coverActive
+    val coverMask = TabBarChrome.coverMask
     val density = androidx.compose.ui.platform.LocalDensity.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Box(Modifier.navigationBarsPadding().padding(horizontal = TAB_BAR_HPADDING, vertical = TAB_BAR_VPADDING)) {
@@ -671,9 +725,12 @@ fun TabBarChromeLayer() {
                     val pressedIndex = TabBarChrome.pressedIndex
                     TABS.forEach { tab ->
                         val tabIndex = TABS.indexOf(tab)
-                        // iOS 按压时选中/按住标签的图标与文字会放大（这是图标自身缩放，不是光学折射放大）
-                        // iOS 实测（1320px 录屏）：选中标签图标 69x50→83x60、文字 56x27→66x32，约 1.20x；按住标签约 1.10x
+                        // 气泡激活时：图标高亮/放大跟随气泡覆盖（iOS 实测：气泡盖住的图标变强调色，并在气泡内经光学放大 ~1.3x）；
+                        // 气泡未激活时：选中标签图标随按压放大（实测 1.20x：69x50→83x60、文字 56x27→66x32）
+                        val covered = if (coverActive) coverMask.getOrElse(tabIndex) { 0f } else 0f
+                        val highlighted = if (coverActive) covered > 0.4f else tabIndex == activeIndex
                         val contentScale = when {
+                            coverActive -> 1f
                             pressAmount == 0f -> 1f
                             tabIndex == selectedIndex -> 1f + 0.20f * pressAmount
                             tabIndex == pressedIndex -> 1f + 0.10f * pressAmount
@@ -686,7 +743,6 @@ fun TabBarChromeLayer() {
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                         ) {
-                            val highlighted = tabIndex == activeIndex
                             Icon(tab.icon, contentDescription = tab.title, tint = if (highlighted) palette.accent else unselected, modifier = Modifier.size(24.dp))
                             Text(
                                 tab.title,
