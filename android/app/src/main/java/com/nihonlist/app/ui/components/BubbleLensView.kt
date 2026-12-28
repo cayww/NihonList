@@ -56,9 +56,7 @@ class BubbleLensView(
         // 按压/飞行态气泡完全不加模糊（BLUR_PRESS_DP=0），玻璃清透、图标文字锐利。
         private const val BLUR_REST_DP = 16f
         private const val BLUR_PRESS_PX = 0f
-        // 任何状态（静止/按压/飞行/落地）都不画白色描边线：浅色下白边本就不明显，深色下会变成一圈突兀的亮边
-        private const val LIGHT_ANGLE = -2.2f
-        private const val LIGHT_STRENGTH = 0.35f
+        // 任何状态（静止/按压/飞行/落地）都不画白色描边线，也不画方向性高光：只保留折射/色散/染色
 
         /** 几何 + 光学公共片段（两条着色器共用）。 */
         private const val COMMON = """
@@ -87,11 +85,9 @@ class BubbleLensView(
             }
         """
 
-        /** 页面通道：模糊（由前置 RenderEffect 高斯模糊完成）+ 色散 + 染色 + 方向性边缘光（无白色描边线）。 */
+        /** 页面通道：模糊（由前置 RenderEffect 高斯模糊完成）+ 色散 + 染色（无白色描边线、无高光）。 */
         private val SHADER = (COMMON + """
             uniform shader content;
-            uniform float lightAng;
-            uniform float light;
             uniform float grade;
             uniform float3 tintColor;
             uniform float tintAlpha;
@@ -132,12 +128,6 @@ class BubbleLensView(
                 half3 col = mix(s, s * 1.04 + half3(0.015), grade);
                 col += smoothstep(b.y * 0.35, -b.y * 1.1, p.y) * half3(0.055) * grade;
                 col = mix(col, tintColor, tintAlpha);
-
-                // 方向性边缘光
-                float2 Ld = float2(cos(lightAng), sin(lightAng));
-                float rim = 1.0 - smoothstep(0.0, 7.0, -d);
-                col += light * rim * pow(max(dot(g, Ld), 0.0), 2.0);
-                col += light * 0.45 * rim * pow(max(dot(g, -Ld), 0.0), 3.0);
 
                 float inside = 1.0 - smoothstep(-0.8, 0.8, d);
                 return half4(col * inside, inside);
@@ -333,8 +323,6 @@ class BubbleLensView(
         val restBlurPx = BLUR_REST_DP * density
         val defrost = 1f - pc
         val blurPx = BLUR_PRESS_PX + (restBlurPx - BLUR_PRESS_PX) * defrost * defrost * defrost
-        shader.setFloatUniform("lightAng", LIGHT_ANGLE)
-        shader.setFloatUniform("light", LIGHT_STRENGTH * pc)
         shader.setFloatUniform("grade", pc)
         shader.setFloatUniform("tintColor", floatArrayOf(tintR, tintG, tintB))
         shader.setFloatUniform("tintAlpha", tintAlphaBase + (tintAlphaPressed - tintAlphaBase) * pc)
