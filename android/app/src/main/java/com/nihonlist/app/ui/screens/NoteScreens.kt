@@ -5,6 +5,8 @@ import android.graphics.Typeface
 import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -135,10 +137,6 @@ fun NoteListScreen(vm: AppViewModel, nav: NavController) {
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true, placeholder = { Text("搜索笔记") },
-                    leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp))
-            }
             SegmentedSwitch(
                 options = listOf("全部" to "全部", "单词" to "单词", "语法" to "语法", "真题" to "真题", "随记" to "随记"),
                 selected = scopeFilter,
@@ -151,6 +149,7 @@ fun NoteListScreen(vm: AppViewModel, nav: NavController) {
                     allTags.forEach { t -> com.nihonlist.app.ui.components.SelectChip("#$t", activeTag == t) { activeTag = if (activeTag == t) null else t } }
                 }
             }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
             if (filtered.isEmpty()) {
                 Box(Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(16.dp)).background(palette.card).padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -159,7 +158,7 @@ fun NoteListScreen(vm: AppViewModel, nav: NavController) {
                     }
                 }
             } else {
-                LazyColumn(Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(filtered, key = { it.key }) { (key, note) ->
                         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(palette.card).clickable { nav.go(Routes.noteEditor(key)) }.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -172,6 +171,22 @@ fun NoteListScreen(vm: AppViewModel, nav: NavController) {
                             Text(android.text.format.DateFormat.format("yyyy-MM-dd HH:mm", note.updatedAt).toString(), style = AppType.caption, color = palette.tertiaryText)
                         }
                     }
+                }
+            }
+            }
+            // 底部搜索框（对应 iOS 笔记本搜索栏，位于页面底部）
+            Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    Modifier.weight(1f).height(38.dp).clip(RoundedCornerShape(19.dp)).background(palette.card).padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Search, contentDescription = null, tint = palette.secondaryText, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Box(Modifier.weight(1f)) {
+                        if (query.isEmpty()) Text("搜索笔记", fontSize = 17.sp, color = palette.secondaryText, maxLines = 1)
+                        BasicTextField(value = query, onValueChange = { query = it }, singleLine = true, textStyle = AppType.body.copy(color = if (palette.isDark) Color.White else Color.Black), cursorBrush = androidx.compose.ui.graphics.SolidColor(palette.accent), modifier = Modifier.fillMaxWidth())
+                    }
+                    if (query.isNotEmpty()) Icon(Icons.Filled.Close, contentDescription = "清空", tint = palette.secondaryText, modifier = Modifier.size(18.dp).clickable { query = "" })
                 }
             }
         }
