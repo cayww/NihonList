@@ -321,10 +321,10 @@ fun DictationScreen(vm: AppViewModel, nav: NavController) {
         val w = list.getOrNull(safePos) ?: run { playing = false; return@LaunchedEffect }
         while (playing) {
             for (r in 0 until settings.dictationRepeatCount.coerceIn(1, 8)) {
-                vm.speech.speak(w.k.ifEmpty { w.w }, rate = settings.speechRate)
+                vm.speech.speakWord(w, settings.vocabLibrary, settings.speechRate, background = true)
                 delay(1400)
                 if (settings.playMeaningInDictation) {
-                    vm.speech.speak(store.meaning(w), rate = settings.speechRate)
+                    vm.speech.speak(store.meaning(w), rate = settings.speechRate, background = true)
                     delay(1400)
                 }
                 if (!playing) break
@@ -562,7 +562,7 @@ fun SpellingScreen(vm: AppViewModel, nav: NavController) {
                         val ok = normalize(currentText) == normalize(target)
                         Text(if (ok) "✓ 正确：$target" else "✗ 参考答案：$target（你的答案：${currentText.ifEmpty { "空" }}）", style = AppType.subheadlineBold, color = if (ok) palette.doneGreen else palette.wrong, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), textAlign = TextAlign.Center)
                         if (ok) {
-                            vm.speech.speak(word.k, rate = settings.speechRate)
+                            vm.speech.speakWord(word, settings.vocabLibrary, settings.speechRate)
                         } else if (word.k.isNotEmpty()) {
                             Text("读音：${word.k}", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.fillMaxWidth().padding(top = 4.dp), textAlign = TextAlign.Center)
                         }

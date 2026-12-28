@@ -62,6 +62,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch {
+            combine(store.state, prefs.settings) { st, s -> st.ready to s.autoBackupEnabled }.collect { (ready, enabled) ->
+                if (ready && enabled) com.nihonlist.app.util.AutoBackup.backupIfNeeded(app, store, true)
+            }
+        }
+        viewModelScope.launch {
             combine(prefs.settings, store.state) { s, _ -> s }.collect { s ->
                 val summary = store.todayPlanSummary()
                 val remaining = if (summary.hasTasks) maxOf(0, summary.totalTasks - summary.completedTasks) else 0

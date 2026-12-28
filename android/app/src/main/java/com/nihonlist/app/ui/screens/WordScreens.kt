@@ -130,7 +130,7 @@ fun WordDetailScreen(vm: AppViewModel, nav: NavController, wordId: String) {
                             if (knownIdx != null) Text("已掌握 · 词单${knownIdx + 1}", style = AppType.caption, color = palette.doneGreen)
                         }
                     }
-                    GlassIconButton(backdrop, Icons.Filled.VolumeUp, "朗读", { vm.speech.speak(word.k.ifEmpty { word.w }, rate = settings.speechRate) }, size = 44.dp, tint = palette.accent)
+                    GlassIconButton(backdrop, Icons.Filled.VolumeUp, "朗读", { vm.speech.speakWord(word, settings.vocabLibrary, settings.speechRate) }, size = 44.dp, tint = palette.accent)
                 }
                 SectionCard {
                     Text("释义", style = AppType.footnote, color = palette.secondaryText)
@@ -195,7 +195,7 @@ fun WordDetailScreen(vm: AppViewModel, nav: NavController, wordId: String) {
                     SectionCard(Modifier.padding(top = 12.dp)) {
                         Text("例句", style = AppType.headline)
                         sentences.forEachIndexed { i, s ->
-                            SentenceRow(s) { vm.speech.speak(s.j, rate = settings.speechRate) }
+                            SentenceRow(s) { vm.speech.speakExample(s.j, com.nihonlist.app.util.GrammarSpeech.exampleText(s.j), com.nihonlist.app.util.ExampleKind.EXAMPLES, settings.speechRate) }
                             if (i != sentences.lastIndex) Spacer(Modifier.height(10.dp))
                         }
                     }
@@ -300,7 +300,7 @@ fun WordbookScreen(vm: AppViewModel, nav: NavController) {
                             WordRow(
                                 index = 0, word = word, display = display, hardness = hardness,
                                 mode = settings.displayMode, singleStyle = settings.singleStyle, revealed = true,
-                                onTap = { vm.speech.speak(word.k, rate = settings.speechRate) },
+                                onTap = { vm.speech.speakWord(word, settings.vocabLibrary, settings.speechRate) },
                                 onLongPress = { nav.go(Routes.wordDetail(word.id)) },
                                 onRevealToggle = {},
                             )

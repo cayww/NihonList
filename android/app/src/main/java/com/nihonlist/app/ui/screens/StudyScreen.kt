@@ -241,7 +241,7 @@ fun WordsScreen(vm: AppViewModel, nav: NavController) {
                                 TapBehavior.RIGHT_SPEAK_ONLY -> isLeft
                                 TapBehavior.SPEAK_ONLY -> false
                             }
-                            vm.speech.speak(word.k, rate = settings.speechRate)
+                            vm.speech.speakWord(word, settings.vocabLibrary, settings.speechRate)
                             if (bump) vm.launch { store.addHardness(word.id) }
                         },
                         onLongPress = { nav.go(Routes.wordDetail(word.id)) },

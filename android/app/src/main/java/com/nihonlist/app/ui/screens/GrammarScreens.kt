@@ -226,7 +226,7 @@ fun GrammarScreen(vm: AppViewModel, nav: NavController) {
                                 GrammarTapBehavior.RIGHT_SPEAK_ONLY -> isLeft
                                 GrammarTapBehavior.SPEAK_ONLY -> false
                             }
-                            vm.speech.speak(p.pattern, rate = settings.speechRate)
+                            vm.speech.speakExample(p.pattern, com.nihonlist.app.util.GrammarSpeech.patternText(p.pattern), com.nihonlist.app.util.ExampleKind.GRAMMAR, settings.speechRate)
                             if (bump) vm.launch { store.addGrammarHardness(p.id) }
                         },
                         onLongPress = { nav.go(Routes.grammarDetail(p.id)) },
@@ -492,7 +492,7 @@ fun GrammarDetailScreen(vm: AppViewModel, nav: NavController, pointId: String) {
                             if (gs.mastered) BadgeTag("已掌握", palette.doneGreen)
                         }
                     }
-                    GlassIconButton(backdrop, Icons.Filled.VolumeUp, "朗读", { vm.speech.speak(point.pattern, rate = settings.speechRate) }, size = 44.dp, tint = palette.accent)
+                    GlassIconButton(backdrop, Icons.Filled.VolumeUp, "朗读", { vm.speech.speakExample(point.pattern, com.nihonlist.app.util.GrammarSpeech.patternText(point.pattern), com.nihonlist.app.util.ExampleKind.GRAMMAR, settings.speechRate) }, size = 44.dp, tint = palette.accent)
                 }
                 SectionCard(Modifier.padding(top = 10.dp)) {
                     Text("含义", style = AppType.footnote, color = palette.secondaryText)
@@ -558,7 +558,7 @@ fun GrammarDetailScreen(vm: AppViewModel, nav: NavController, pointId: String) {
                         if (sense.explainCN.isNotBlank()) DetailBlock("说明", sense.explainCN)
                         if (sense.attentionCN.isNotBlank()) DetailBlock("注意", sense.attentionCN, palette.wrong)
                         sense.examples.forEachIndexed { ei, ex ->
-                            GrammarExampleRow(ex) { vm.speech.speak(ex.jp, rate = settings.speechRate) }
+                            GrammarExampleRow(ex) { vm.speech.speakExample(ex.jp, com.nihonlist.app.util.GrammarSpeech.exampleText(ex.jp), com.nihonlist.app.util.ExampleKind.GRAMMAR, settings.speechRate) }
                             if (ei != sense.examples.lastIndex) Spacer(Modifier.height(8.dp))
                         }
                     }
@@ -832,7 +832,7 @@ fun GrammarQuizScreen(vm: AppViewModel, nav: NavController) {
                     Text(if (q.patternToMeaning) "看句型选含义" else "看含义选句型", style = AppType.footnote, color = palette.secondaryText)
                     Text(q.prompt, style = AppType.title, modifier = Modifier.padding(top = 6.dp))
                     if (q.patternToMeaning && q.point.kana.isNotEmpty()) Text(q.point.kana, style = AppType.subheadline, color = palette.secondaryText)
-                    Row(Modifier.padding(top = 8.dp).clickable { vm.speech.speak(q.point.pattern, rate = vm.settings.value.speechRate) }, verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.padding(top = 8.dp).clickable { vm.speech.speakExample(q.point.pattern, com.nihonlist.app.util.GrammarSpeech.patternText(q.point.pattern), com.nihonlist.app.util.ExampleKind.GRAMMAR, vm.settings.value.speechRate) }, verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.VolumeUp, contentDescription = "朗读", tint = palette.accent, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("朗读句型", style = AppType.footnote, color = palette.accent)
@@ -1037,7 +1037,7 @@ fun GrammarSpellingScreen(vm: AppViewModel, nav: NavController) {
                         val ok = pickedText == item.answer
                         if (ok) {
                             correctCount++
-                            if (vm.settings.value.animationsEnabled) vm.speech.speak(item.answer, rate = settings.speechRate)
+                            if (vm.settings.value.animationsEnabled) vm.speech.speakExample(item.answer, com.nihonlist.app.util.GrammarSpeech.exampleText(item.answer), com.nihonlist.app.util.ExampleKind.GRAMMAR, settings.speechRate)
                         } else wrongCount++
                     }, contentAlignment = Alignment.Center) {
                         Text("检查", color = if (pickedText.length == chars.size) Color.White else palette.secondaryText, style = AppType.calloutBold)
