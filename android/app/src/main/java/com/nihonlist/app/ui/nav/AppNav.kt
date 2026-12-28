@@ -512,8 +512,18 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
         val targetPillX = tabLensX(selectedIndex, tabWidth)
         // 拖动时动画值紧跟手指；松手后 dragX 归空，从松手位置平滑收拢到目标标签
         LaunchedEffect(dragX) { if (dragX != null) pillAnim.snapTo(dragX) }
-        LaunchedEffect(targetPillX, tabWidth, dragX == null) {
-            if (dragX == null && pillAnim.value != targetPillX) {
+        val pressedIndexNow = TabBarChrome.pressedIndex
+        // 手指按住/拖动期间不跑切换动画，并打断仍在飞行/急刹中的上一段动画：
+        // pressedIndex 进 key —— 再次按下时旧协程被取消，气泡停在当前位置由按压态接管（清透放大）；
+        // 否则上一段切换的落地退霜会在按住期间继续跑：clear 气泡被退成灰药丸，极端时气泡被隐藏、只剩经过的图标/文字变色。
+        LaunchedEffect(targetPillX, tabWidth, dragX == null, pressedIndexNow) {
+            if (dragX != null || pressedIndexNow >= 0) {
+                // 清掉被打断的飞行拉伸/急刹进度，避免残留形变叠加到按压态
+                moveT.snapTo(0f)
+                sloshT.snapTo(0f)
+                return@LaunchedEffect
+            }
+            if (pillAnim.value != targetPillX) {
                 val bubble = TabBarChrome.bubbleLens
                 val bubbleActive = TabBarChrome.pressActive || lensPressAmount > 0.001f || (bubble?.alpha ?: 0f) > 0.01f
                 if (bubbleActive && bubble != null) {

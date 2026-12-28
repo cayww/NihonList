@@ -14,11 +14,12 @@ import androidx.annotation.RequiresApi
  * 标签栏液态透镜 / 按压气泡（按 iOS 27 真机 60fps 录屏逐帧还原）。
  *
  * 双通道渲染（同一个 View 内两个 RenderNode）：
- *  1) 页面通道（pageSources）：采样页面 ComposeView，做放大（zoom）、模糊、折射色散、染色；
+ *  1) 页面通道（pageSources）：采样页面 ComposeView，做模糊、两端边缘折射色散、染色；**气泡内部页面 1:1 不放大**；
  *     - 静止（press=0）：24dp 大模糊 + 38% 灰底 #D2D2D6、无白边 → 均匀浅灰药丸（与静止透镜一致）；
- *     - 按压/飞行（press>0）：底色退到 2%、模糊 24→6px、形状清透放大并沿边缘弯折出彩色色散。
- *  2) 图标通道（chromeSource，气泡可见期间始终绘制）：采样标签前景副本（图标/文字），与页面通道共用同一 SDF/放大/边缘折射，
- *     但**不模糊、不染色**——对齐 iOS：气泡采样包含导航栏本身，图标/文字在气泡内清晰放大，只在贴近边缘的窄带被弯折出色散。
+ *     - 按压/飞行（press>0）：底色退到 2%、模糊 24→6px、形状清透放大，只在左右两端窄带弯折出彩色色散。
+ *  2) 图标通道（chromeSource，气泡可见期间始终绘制）：采样标签前景副本（图标/文字），与页面通道共用同一 SDF/两端折射，
+ *     但**不模糊、不染色**，且只有这一层做光学放大（zoom，1.25~1.3x）——对齐 iOS：气泡盖住的图标/文字放大并变强调色，
+ *     气泡内的页面背景保持原有大小不放大。
  *     落地退霜阶段（press→0）zoom 回到 1，仍在灰药丸之上绘制图标/文字，直到气泡交回静止透镜，避免图标短暂消失。
  *
  * 形状（iOS 60fps 实测，1320px）：
@@ -34,7 +35,7 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
         const val MAX_SCALE_Y = 1.65f
         private const val EXPAND_X = 0.37f
         private const val EXPAND_Y = 0.26f
-        /** 气泡内光学放大（iOS 飞行时图标/文字约放大 1.25~1.4 倍）。 */
+        /** 图标/文字通道的光学放大（只对图标通道生效；页面通道 1:1 不放大，避免长按时透镜内部背景被画大）。 */
         private const val ZOOM_PRESS = 0.30f
 
         private const val STRENGTH_REST_DP = 10f   // 静止：与静止透镜 10dp 偏移一致
@@ -69,7 +70,7 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
             }
 
             // 折射带只沿胶囊左右两端的一小段分布（到左/右极值的水平距离），
-            // 上下直边和内部大面积区域不产生折射位移（内部仅有光学放大与模糊）。
+            // 上下直边和内部大面积区域不产生折射位移（内部仅有模糊/染色，页面 1:1 不放大）。
             float endBand(float2 p, float2 b, float band) {
                 return clamp((b.x - abs(p.x)) / max(band, 1.0), 0.0, 1.0);
             }
@@ -102,7 +103,7 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
                 float2 refr = -g * k * strength;
                 float2 ca = -g * k * chroma;
 
-                // 光学放大：气泡内采样坐标向中心收缩后再叠加边缘折射位移（底层 content 已由链式 RenderEffect 高斯模糊）
+                // 按 zoom 缩放采样坐标（页面通道 zoom=1 不放大；图标通道 zoom>1 放大图标/文字），再叠加两端折射位移
                 float2 bp = center + (coord - center) / zoom + refr;
                 half4 cr = content.eval(bp + ca);
                 half4 cg = content.eval(bp);
@@ -125,7 +126,7 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
             }
         """).trimIndent()
 
-        /** 图标通道：同一放大/折射/色散，但不模糊、不染色（图标主体保持纯色清晰，仅贴边窄带色散）。 */
+        /** 图标通道：同一两端折射/色散与图标放大（页面不放大的部分只在这里体现），但不模糊、不染色（图标主体保持纯色清晰，仅贴边窄带色散）。 */
         private val CHROME_SHADER = (COMMON + """
             uniform shader content;
 
@@ -242,7 +243,7 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
         target.endRecording()
     }
 
-    private fun applyCommon(sh: RuntimeShader, w: Int, h: Int, pc: Float, shapeW: Float, shapeH: Float, density: Float) {
+    private fun applyCommon(sh: RuntimeShader, w: Int, h: Int, pc: Float, shapeW: Float, shapeH: Float, density: Float, zoom: Float) {
         sh.setFloatUniform("viewSize", floatArrayOf(w.toFloat(), h.toFloat()))
         sh.setFloatUniform("centerOffset", floatArrayOf(shiftX, 0f))
         sh.setFloatUniform("shapeSize", floatArrayOf(shapeW, shapeH))
@@ -250,7 +251,7 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
         sh.setFloatUniform("strength", (STRENGTH_REST_DP + (STRENGTH_PRESS_DP - STRENGTH_REST_DP) * pc) * density)
         sh.setFloatUniform("band", (BAND_REST_DP + (BAND_PRESS_DP - BAND_REST_DP) * pc) * density)
         sh.setFloatUniform("chroma", (CHROMA_REST_DP + (CHROMA_PRESS_DP - CHROMA_REST_DP) * pc) * density)
-        sh.setFloatUniform("zoom", 1f + ZOOM_PRESS * pc)
+        sh.setFloatUniform("zoom", zoom)
     }
 
     private fun recordAndUpdate() {
@@ -267,7 +268,8 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
         val shapeW = baseW * (1f + EXPAND_X * p) * stretchX
         val shapeH = baseH * (1f + EXPAND_Y * p) * stretchY
 
-        applyCommon(shader, w, h, pc, shapeW, shapeH, density)
+        // 页面通道 zoom=1：气泡内的页面背景保持 1:1，不随按压/移动放大（避免内部看起来像被折射）
+        applyCommon(shader, w, h, pc, shapeW, shapeH, density, 1f)
         // 退霜曲线：press 越高越清透；静止态用 24dp 高斯模糊与静止透镜一致（退霜压在 press 后段，不拖慢变清）。
         // 模糊交给 RenderNode 的原生高斯模糊（与 Java/Compose 着色器链式组合），比着色器里 9 点采样更平滑，
         // 高对比文字在落地灰药丸里不会留下鬼影网格，切回静止透镜时没有纹理跳变。
@@ -290,7 +292,8 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
         val chrome = chromeSource
         if (chrome != null) {
             recordInto(chromeNode, listOf(chrome), w, h)
-            applyCommon(chromeShader, w, h, pc, shapeW, shapeH, density)
+            // 只有图标/文字通道做光学放大（1.0→1.3x）；页面背景不动
+            applyCommon(chromeShader, w, h, pc, shapeW, shapeH, density, 1f + ZOOM_PRESS * pc)
             chromeNode.setRenderEffect(RenderEffect.createRuntimeShaderEffect(chromeShader, "content"))
             chromeValid = true
         }
