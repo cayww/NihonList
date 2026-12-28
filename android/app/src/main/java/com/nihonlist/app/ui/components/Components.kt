@@ -76,7 +76,7 @@ fun GlassIconButton(
     size: Dp = 38.dp,
 ) {
     val iconTint = tint ?: MaterialTheme.colorScheme.onSurface
-    Box(modifier.size(size).shadow(6.dp, CircleShape, clip = false).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(modifier.size(size).shadow(6.dp, CircleShape, clip = false).clip(CircleShape).glassClickable(onClick = onClick), contentAlignment = Alignment.Center) {
         GlassBackdrop(Modifier.matchParentSize(), cornerRadius = size / 2, refractionOffset = 12.dp)
         Icon(icon, contentDescription, tint = iconTint, modifier = Modifier.size(size * 0.5f))
     }

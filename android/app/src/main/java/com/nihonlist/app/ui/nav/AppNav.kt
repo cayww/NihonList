@@ -16,6 +16,7 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
 import com.nihonlist.app.ui.components.GlassBackdrop
+import com.nihonlist.app.ui.components.glassClickable
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.offset
 import androidx.compose.animation.core.spring
@@ -386,7 +387,7 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit, ba
             TABS.forEach { tab ->
                 val selected = tab.route == currentRoute
                 Column(
-                    modifier = Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(27.dp)).clickable { onSelect(tab.route) },
+                    modifier = Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(27.dp)).glassClickable { onSelect(tab.route) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {

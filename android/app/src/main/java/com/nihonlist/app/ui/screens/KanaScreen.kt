@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import com.nihonlist.app.ui.components.glassClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -461,7 +462,7 @@ fun KanaScreen(vm: AppViewModel, nav: NavController) {
             Text("五十音表", style = AppType.headline, color = if (palette.isDark) Color.White else Color.Black, modifier = Modifier.align(Alignment.Center))
             Box(
                 Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp))
-                    .clickable { vm.speech.stop(); vm.speech.stopAsset(); nav.back() },
+                    .glassClickable { vm.speech.stop(); vm.speech.stopAsset(); nav.back() },
                 contentAlignment = Alignment.Center,
             ) {
                 com.nihonlist.app.ui.components.GlassBackdrop(Modifier.matchParentSize(), cornerRadius = 19.dp)

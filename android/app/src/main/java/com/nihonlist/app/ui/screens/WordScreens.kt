@@ -3,6 +3,7 @@ package com.nihonlist.app.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import com.nihonlist.app.ui.components.glassClickable
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.text.BasicTextField
@@ -299,7 +300,7 @@ fun WordbookScreen(vm: AppViewModel, nav: NavController) {
         var sortMenu by remember { mutableStateOf(false) }
         val fg = if (palette.isDark) Color.White else Color.Black
         Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp)) {
-            Box(Modifier.align(Alignment.CenterStart).height(38.dp).clip(RoundedCornerShape(19.dp)).clickable { sortMenu = true }, contentAlignment = Alignment.Center) {
+            Box(Modifier.align(Alignment.CenterStart).height(38.dp).clip(RoundedCornerShape(19.dp)).glassClickable { sortMenu = true }, contentAlignment = Alignment.Center) {
                 com.nihonlist.app.ui.components.GlassBackdrop(Modifier.matchParentSize(), cornerRadius = 19.dp)
                 Text("排序", style = AppType.calloutBold, color = fg, modifier = Modifier.padding(horizontal = 14.dp))
                 DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
@@ -308,7 +309,7 @@ fun WordbookScreen(vm: AppViewModel, nav: NavController) {
                 }
             }
             Text("生词本 (${words.size})", style = AppType.headline, color = fg, modifier = Modifier.align(Alignment.Center))
-            Box(Modifier.align(Alignment.CenterEnd).height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp)).clickable { nav.back() }, contentAlignment = Alignment.Center) {
+            Box(Modifier.align(Alignment.CenterEnd).height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp)).glassClickable { nav.back() }, contentAlignment = Alignment.Center) {
                 com.nihonlist.app.ui.components.GlassBackdrop(Modifier.matchParentSize(), cornerRadius = 19.dp)
                 Text("完成", style = AppType.calloutBold, color = fg, modifier = Modifier.padding(horizontal = 14.dp))
             }
@@ -395,7 +396,7 @@ fun WrongBookScreen(vm: AppViewModel, nav: NavController, initialTab: String = "
         // 顶栏（对应 iOS WrongBookView sheet）：居中标题 + 右上角「完成」玻璃胶囊
         Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp)) {
             Text(if (tab == "wrong") "错题本" else "收藏本", style = AppType.headline, color = fg, modifier = Modifier.align(Alignment.Center))
-            Box(Modifier.align(Alignment.CenterEnd).height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp)).clickable { nav.back() }, contentAlignment = Alignment.Center) {
+            Box(Modifier.align(Alignment.CenterEnd).height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp)).glassClickable { nav.back() }, contentAlignment = Alignment.Center) {
                 com.nihonlist.app.ui.components.GlassBackdrop(Modifier.matchParentSize(), cornerRadius = 19.dp)
                 Text("完成", style = AppType.calloutBold, color = fg, modifier = Modifier.padding(horizontal = 14.dp))
             }
@@ -509,7 +510,7 @@ fun SearchScreen(vm: AppViewModel, nav: NavController) {
         Box(Modifier.fillMaxWidth().height(48.dp)) {
             Text("全局搜索", style = AppType.headline, color = if (palette.isDark) Color.White else Color.Black, modifier = Modifier.align(Alignment.Center))
             Box(
-                Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp)).clickable { nav.back() },
+                Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp)).glassClickable { nav.back() },
                 contentAlignment = Alignment.Center,
             ) {
                 com.nihonlist.app.ui.components.GlassBackdrop(Modifier.matchParentSize(), cornerRadius = 19.dp)

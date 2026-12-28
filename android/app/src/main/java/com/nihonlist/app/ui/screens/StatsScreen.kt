@@ -1,6 +1,7 @@
 package com.nihonlist.app.ui.screens
 
 import androidx.compose.foundation.background
+import com.nihonlist.app.ui.components.glassClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -191,7 +192,7 @@ fun StatsScreen(vm: AppViewModel, nav: NavController) {
         Box(Modifier.fillMaxWidth().height(48.dp)) {
             Text("学习统计", style = AppType.headline, color = if (palette.isDark) Color.White else Color.Black, modifier = Modifier.align(Alignment.Center))
             Box(
-                Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp)).clickable { nav.back() },
+                Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp)).glassClickable { nav.back() },
                 contentAlignment = Alignment.Center,
             ) {
                 com.nihonlist.app.ui.components.GlassBackdrop(Modifier.matchParentSize(), cornerRadius = 19.dp)

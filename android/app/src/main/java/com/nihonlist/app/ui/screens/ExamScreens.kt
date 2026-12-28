@@ -34,6 +34,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.layout.widthIn
 import com.nihonlist.app.ui.components.GlassBackdrop
+import com.nihonlist.app.ui.components.glassClickable
 import com.nihonlist.app.ui.components.GlassIconButton
 import com.nihonlist.app.ui.components.HorizontalDividerLine
 import androidx.compose.material.icons.filled.MenuBook
@@ -385,7 +386,7 @@ fun ExamRecordsScreen(vm: AppViewModel, nav: NavController) {
         Box(Modifier.fillMaxWidth().height(48.dp)) {
             Text("真题成绩", style = AppType.headline, color = fg, modifier = Modifier.align(Alignment.Center))
             Box(
-                Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp)).clickable { nav.back() },
+                Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp)).glassClickable { nav.back() },
                 contentAlignment = Alignment.Center,
             ) {
                 GlassBackdrop(Modifier.matchParentSize(), cornerRadius = 19.dp)

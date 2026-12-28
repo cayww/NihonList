@@ -70,6 +70,7 @@ import com.nihonlist.app.data.ReviewPreset
 import com.nihonlist.app.data.StudyMode
 import com.nihonlist.app.data.importer.PlanSources
 import com.nihonlist.app.ui.components.GlassBackdrop
+import com.nihonlist.app.ui.components.glassClickable
 import com.nihonlist.app.ui.components.HorizontalDividerLine
 import com.nihonlist.app.ui.nav.Routes
 import com.nihonlist.app.ui.nav.go
@@ -265,7 +266,7 @@ fun SetupScreen(vm: AppViewModel, nav: NavController) {
         // 顶栏：右上角玻璃「跳过」
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), contentAlignment = Alignment.CenterEnd) {
             Box(
-                Modifier.height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp)).clickable {
+                Modifier.height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp)).glassClickable {
                     scope.launch {
                         vm.store.skipSetup()
                         nav.resetTo(Routes.HOME)

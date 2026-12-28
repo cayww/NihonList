@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import com.nihonlist.app.ui.components.glassClickable
 import com.nihonlist.app.ui.components.HorizontalDividerLine
 import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -139,7 +140,7 @@ fun SettingsScreen(vm: AppViewModel, nav: NavController) {
             Box(Modifier.fillMaxWidth().height(48.dp)) {
                 Text("设置", style = AppType.headline, color = if (palette.isDark) Color.White else Color.Black, modifier = Modifier.align(Alignment.Center))
                 Box(
-                    Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp)).clickable { nav.back() },
+                    Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp)).glassClickable { nav.back() },
                     contentAlignment = Alignment.Center,
                 ) {
                     com.nihonlist.app.ui.components.GlassBackdrop(Modifier.matchParentSize(), cornerRadius = 19.dp)
@@ -490,7 +491,7 @@ fun DictionarySettingsScreen(vm: AppViewModel, nav: NavController) {
     val fg = if (palette.isDark) Color.White else Color.Black
     Column(Modifier.fillMaxSize().background(palette.background).statusBarsPadding()) {
         Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp)) {
-            Box(Modifier.align(Alignment.CenterStart).size(38.dp).clip(RoundedCornerShape(19.dp)).clickable { nav.back() }, contentAlignment = Alignment.Center) {
+            Box(Modifier.align(Alignment.CenterStart).size(38.dp).clip(RoundedCornerShape(19.dp)).glassClickable { nav.back() }, contentAlignment = Alignment.Center) {
                 com.nihonlist.app.ui.components.GlassBackdrop(Modifier.matchParentSize(), cornerRadius = 19.dp, refractionOffset = 12.dp)
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = fg, modifier = Modifier.size(20.dp))
             }

@@ -5,6 +5,7 @@ import android.graphics.Typeface
 import android.net.Uri
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import com.nihonlist.app.ui.components.glassClickable
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.border
@@ -126,12 +127,12 @@ fun NoteListScreen(vm: AppViewModel, nav: NavController) {
             Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp)) {
                 Text("笔记本", style = AppType.headline, color = fg, modifier = Modifier.align(Alignment.Center))
                 Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(38.dp).clip(RoundedCornerShape(19.dp)).clickable { nav.go(Routes.noteEditor("note:" + System.currentTimeMillis())) }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(38.dp).clip(RoundedCornerShape(19.dp)).glassClickable { nav.go(Routes.noteEditor("note:" + System.currentTimeMillis())) }, contentAlignment = Alignment.Center) {
                         com.nihonlist.app.ui.components.GlassBackdrop(Modifier.matchParentSize(), cornerRadius = 19.dp, refractionOffset = 12.dp)
                         Icon(Icons.Filled.EditNote, contentDescription = "新建随记", tint = palette.accent, modifier = Modifier.size(20.dp))
                     }
                     Spacer(Modifier.width(8.dp))
-                    Box(Modifier.height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp)).clickable { nav.back() }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp)).glassClickable { nav.back() }, contentAlignment = Alignment.Center) {
                         com.nihonlist.app.ui.components.GlassBackdrop(Modifier.matchParentSize(), cornerRadius = 19.dp)
                         Text("完成", style = AppType.calloutBold, color = fg, modifier = Modifier.padding(horizontal = 14.dp))
                     }

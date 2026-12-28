@@ -6,11 +6,13 @@ import android.view.MotionEvent
 import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.Composable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -160,3 +162,8 @@ private fun tuneRefraction(view: LiquidGlassView, heightPx: Float, offsetPx: Flo
         view.setRefractionOffset(offsetPx)
     }
 }
+
+/** 无 Material 水波纹（ink ripple）的点击：用于液态玻璃元素，避免水波纹与玻璃效果冲突。 */
+@Composable
+fun Modifier.glassClickable(enabled: Boolean = true, onClick: () -> Unit): Modifier =
+    clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, enabled = enabled, onClick = onClick)
