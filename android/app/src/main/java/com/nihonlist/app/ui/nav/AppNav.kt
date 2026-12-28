@@ -1,0 +1,281 @@
+package com.nihonlist.app.ui.nav
+
+import android.net.Uri
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavController
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.nihonlist.app.AppViewModel
+import com.nihonlist.app.ui.components.GlassCapsule
+import com.nihonlist.app.ui.components.ToastHost
+import com.nihonlist.app.ui.screens.AboutScreen
+import com.nihonlist.app.ui.screens.AISettingsScreen
+import com.nihonlist.app.ui.screens.DataSettingsScreen
+import com.nihonlist.app.ui.screens.DictationScreen
+import com.nihonlist.app.ui.screens.DictionarySettingsScreen
+import com.nihonlist.app.ui.screens.ExamOverviewScreen
+import com.nihonlist.app.ui.screens.ExamRecordsScreen
+import com.nihonlist.app.ui.screens.ExamScreen
+import com.nihonlist.app.ui.screens.GrammarBookScreen
+import com.nihonlist.app.ui.screens.GrammarDetailScreen
+import com.nihonlist.app.ui.screens.GrammarQuizScreen
+import com.nihonlist.app.ui.screens.GrammarScreen
+import com.nihonlist.app.ui.screens.GrammarSettingsScreen
+import com.nihonlist.app.ui.screens.GrammarSpellingScreen
+import com.nihonlist.app.ui.screens.HomeScreen
+import com.nihonlist.app.ui.screens.KanaScreen
+import com.nihonlist.app.ui.screens.KnownListScreen
+import com.nihonlist.app.ui.screens.NewPlanScreen
+import com.nihonlist.app.ui.screens.PlanCenterScreen
+import com.nihonlist.app.ui.screens.PracticeSettingsScreen
+import com.nihonlist.app.ui.screens.PronunciationSettingsScreen
+import com.nihonlist.app.ui.screens.QuizScreen
+import com.nihonlist.app.ui.screens.SearchScreen
+import com.nihonlist.app.ui.screens.SettingsScreen
+import com.nihonlist.app.ui.screens.SetupScreen
+import com.nihonlist.app.ui.screens.SpellingScreen
+import com.nihonlist.app.ui.screens.StatsScreen
+import com.nihonlist.app.ui.screens.WordDetailScreen
+import com.nihonlist.app.ui.screens.WordSettingsScreen
+import com.nihonlist.app.ui.screens.WordbookScreen
+import com.nihonlist.app.ui.screens.WordsScreen
+import com.nihonlist.app.ui.screens.WrongBookScreen
+import com.nihonlist.app.ui.theme.LocalPalette
+import ui.feice.mochi.effect.glass.LocalMochiBackdrop
+import ui.feice.mochi.effect.glass.MochiBackdrop
+import ui.feice.mochi.effect.glass.mochiBackdropSource
+import ui.feice.mochi.effect.glass.rememberMochiBackdrop
+
+object Routes {
+    const val HOME = "home"
+    const val WORDS = "words"
+    const val GRAMMAR = "grammar"
+    const val EXAM = "exam"
+    const val SETUP = "setup"
+    const val QUIZ = "quiz/{scope}/{mode}"
+    const val DICTATION = "dictation"
+    const val SPELLING = "spelling"
+    const val WORD_DETAIL = "word/{wordId}"
+    const val GRAMMAR_DETAIL = "grammar/{pointId}"
+    const val GRAMMAR_QUIZ = "grammarQuiz"
+    const val GRAMMAR_SPELLING = "grammarSpelling"
+    const val WORDBOOK = "wordbook"
+    const val GRAMMARBOOK = "grammarbook"
+    const val WRONGBOOK = "wrongbook"
+    const val KNOWN = "known?list={list}"
+    const val STATS = "stats"
+    const val SETTINGS = "settings"
+    const val WORD_SETTINGS = "wordSettings"
+    const val GRAMMAR_SETTINGS = "grammarSettings"
+    const val PRACTICE_SETTINGS = "practiceSettings"
+    const val PRON_SETTINGS = "pronSettings"
+    const val AI_SETTINGS = "aiSettings"
+    const val ONLINE_DICT_SETTINGS = "onlineDictSettings"
+    const val DATA_SETTINGS = "dataSettings"
+    const val ABOUT = "about"
+    const val KANA = "kana"
+    const val SEARCH = "search"
+    const val PLAN_CENTER = "planCenter"
+    const val NEW_PLAN = "newPlan/{subject}"
+    const val EXAM_OVERVIEW = "examOverview/{examKey}"
+    const val EXAM_RECORDS = "examRecords"
+
+    fun quiz(scope: String, mode: String) = "quiz/$scope/$mode"
+    fun wordDetail(id: String) = "word/${Uri.encode(id)}"
+    fun grammarDetail(id: String) = "grammar/${Uri.encode(id)}"
+    fun knownList(list: Int?) = if (list == null) "known" else "known?list=$list"
+    fun newPlan(subject: String) = "newPlan/$subject"
+    fun examOverview(key: String) = "examOverview/${Uri.encode(key)}"
+}
+
+private data class Tab(val route: String, val title: String, val icon: ImageVector)
+
+private val TABS = listOf(
+    Tab(Routes.HOME, "首页", Icons.Filled.Home),
+    Tab(Routes.WORDS, "单词", Icons.Filled.MenuBook),
+    Tab(Routes.GRAMMAR, "语法", Icons.Filled.AutoStories),
+    Tab(Routes.EXAM, "真题", Icons.Filled.School),
+)
+
+@Composable
+fun NihonListApp() {
+    val vm: AppViewModel = viewModel()
+    val state by vm.state.collectAsStateWithLifecycle()
+    val ui by vm.ui.collectAsStateWithLifecycle()
+    val palette = LocalPalette.current
+
+    Box(Modifier.fillMaxSize().background(palette.background)) {
+        if (!state.ready) {
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Text("NihonList", style = com.nihonlist.app.ui.theme.AppType.largeTitle)
+                Text("正在准备词库…", style = com.nihonlist.app.ui.theme.AppType.subheadline, color = palette.secondaryText, modifier = Modifier.padding(top = 10.dp))
+                CircularProgressIndicator(color = palette.accent, modifier = Modifier.padding(top = 18.dp).size(28.dp))
+            }
+            return@Box
+        }
+
+        val navController = rememberNavController()
+        val needsSetup = !state.setupSkipped && state.wordPlans.isEmpty() && state.grammarPlans.isEmpty()
+        val startDestination = remember { if (needsSetup) Routes.SETUP else Routes.HOME }
+        val backStack by navController.currentBackStackEntryAsState()
+        val currentRoute = backStack?.destination?.route
+        val isTab = TABS.any { it.route == currentRoute }
+        val backdrop: MochiBackdrop = rememberMochiBackdrop(palette.background)
+
+        // 整个界面作为毛玻璃来源，玻璃组件（顶栏按钮 / 底部导航 / 卡片）作为其兄弟节点读取同一 backdrop
+        Box(Modifier.fillMaxSize().mochiBackdropSource(backdrop)) {
+            CompositionLocalProvider(LocalMochiBackdrop provides backdrop) {
+                NavHost(
+                    navController = navController,
+                    startDestination = startDestination,
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    composable(Routes.SETUP) { SetupScreen(vm, navController) }
+                    composable(Routes.HOME) { HomeScreen(vm, navController) }
+                    composable(Routes.WORDS) { WordsScreen(vm, navController) }
+                    composable(Routes.GRAMMAR) { GrammarScreen(vm, navController) }
+                    composable(Routes.EXAM) { ExamScreen(vm, navController) }
+
+                    composable(
+                        Routes.QUIZ,
+                        arguments = listOf(navArgument("scope") { type = NavType.StringType }, navArgument("mode") { type = NavType.StringType }),
+                    ) { entry -> QuizScreen(vm, navController, entry.arg("scope"), entry.arg("mode")) }
+                    composable(Routes.DICTATION) { DictationScreen(vm, navController) }
+                    composable(Routes.SPELLING) { SpellingScreen(vm, navController) }
+
+                    composable(Routes.WORD_DETAIL, arguments = listOf(navArgument("wordId") { type = NavType.StringType })) { entry ->
+                        WordDetailScreen(vm, navController, Uri.decode(entry.arg("wordId")))
+                    }
+                    composable(Routes.GRAMMAR_DETAIL, arguments = listOf(navArgument("pointId") { type = NavType.StringType })) { entry ->
+                        GrammarDetailScreen(vm, navController, Uri.decode(entry.arg("pointId")))
+                    }
+                    composable(Routes.GRAMMAR_QUIZ) { GrammarQuizScreen(vm, navController) }
+                    composable(Routes.GRAMMAR_SPELLING) { GrammarSpellingScreen(vm, navController) }
+
+                    composable(Routes.WORDBOOK) { WordbookScreen(vm, navController) }
+                    composable(Routes.GRAMMARBOOK) { GrammarBookScreen(vm, navController) }
+                    composable(Routes.WRONGBOOK) { WrongBookScreen(vm, navController) }
+                    composable(Routes.KNOWN, arguments = listOf(navArgument("list") { type = NavType.StringType; nullable = true; defaultValue = null })) { entry ->
+                        KnownListScreen(vm, navController, entry.arg("list")?.toIntOrNull())
+                    }
+                    composable(Routes.STATS) { StatsScreen(vm, navController) }
+                    composable(Routes.SETTINGS) { SettingsScreen(vm, navController) }
+                    composable(Routes.WORD_SETTINGS) { WordSettingsScreen(vm, navController) }
+                    composable(Routes.GRAMMAR_SETTINGS) { GrammarSettingsScreen(vm, navController) }
+                    composable(Routes.PRACTICE_SETTINGS) { PracticeSettingsScreen(vm, navController) }
+                    composable(Routes.PRON_SETTINGS) { PronunciationSettingsScreen(vm, navController) }
+                    composable(Routes.AI_SETTINGS) { AISettingsScreen(vm, navController) }
+                    composable(Routes.ONLINE_DICT_SETTINGS) { DictionarySettingsScreen(vm, navController) }
+                    composable(Routes.DATA_SETTINGS) { DataSettingsScreen(vm, navController) }
+                    composable(Routes.ABOUT) { AboutScreen(vm, navController) }
+                    composable(Routes.KANA) { KanaScreen(vm, navController) }
+                    composable(Routes.SEARCH) { SearchScreen(vm, navController) }
+                    composable(Routes.PLAN_CENTER) { PlanCenterScreen(vm, navController) }
+                    composable(Routes.NEW_PLAN, arguments = listOf(navArgument("subject") { type = NavType.StringType })) { entry ->
+                        NewPlanScreen(vm, navController, entry.arg("subject"))
+                    }
+                    composable(Routes.EXAM_OVERVIEW, arguments = listOf(navArgument("examKey") { type = NavType.StringType })) { entry ->
+                        ExamOverviewScreen(vm, navController, Uri.decode(entry.arg("examKey")))
+                    }
+                    composable(Routes.EXAM_RECORDS) { ExamRecordsScreen(vm, navController) }
+                }
+
+                if (isTab) {
+                    Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 18.dp, vertical = 10.dp)) {
+                        BottomGlassBar(currentRoute = currentRoute, onSelect = { route -> navController.switchTab(route) }, backdrop = backdrop)
+                    }
+                }
+            }
+        }
+
+        ToastHost(ui.toast) { vm.store.clearToast() }
+    }
+}
+
+@Composable
+private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit, backdrop: MochiBackdrop?) {
+    val palette = LocalPalette.current
+    GlassCapsule(
+        backdrop = backdrop,
+        modifier = Modifier.fillMaxWidth().height(60.dp).widthIn(max = 520.dp),
+    ) {
+        TABS.forEach { tab ->
+            val selected = tab.route == currentRoute
+            Column(
+                modifier = Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(30.dp)).clickable { onSelect(tab.route) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(tab.icon, contentDescription = tab.title, tint = if (selected) palette.accent else palette.secondaryText, modifier = Modifier.size(22.dp))
+                Text(
+                    tab.title,
+                    fontSize = 11.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (selected) palette.accent else palette.secondaryText,
+                )
+            }
+        }
+    }
+}
+
+private fun NavController.switchTab(route: String) {
+    navigate(route) {
+        popUpTo(graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
+fun NavController.go(route: String) { navigate(route) }
+
+fun NavController.back() { popBackStack() }
+
+fun NavController.resetTo(route: String) {
+    navigate(route) {
+        popUpTo(graph.findStartDestination().id) { inclusive = true }
+        launchSingleTop = true
+    }
+}
+
+private fun NavBackStackEntry.arg(name: String): String = arguments?.getString(name) ?: ""
