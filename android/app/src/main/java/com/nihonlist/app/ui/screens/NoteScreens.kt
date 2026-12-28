@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -147,38 +148,55 @@ private class InkStrokeData {
 private fun inkFile(context: android.content.Context, key: String): File =
     File(context.filesDir, "ink/${key.replace(Regex("[^A-Za-z0-9_-]"), "_")}.json")
 
-private fun saveInk(context: android.content.Context, key: String, strokes: List<InkStrokeData>, w: Float, h: Float) {
+private fun strokesToJson(strokes: List<InkStrokeData>): JSONArray {
+    val arr = JSONArray()
+    strokes.forEach { st ->
+        val pts = JSONArray()
+        st.points.forEach { p -> pts.put(JSONArray().put(p.first.toDouble()).put(p.second.toDouble())) }
+        arr.put(JSONObject().put("pts", pts))
+    }
+    return arr
+}
+
+private fun parseStrokes(arr: JSONArray, sx: Float, sy: Float): MutableList<InkStrokeData> {
+    val out = mutableListOf<InkStrokeData>()
+    for (i in 0 until arr.length()) {
+        val st = InkStrokeData()
+        val pts = arr.getJSONObject(i).getJSONArray("pts")
+        for (j in 0 until pts.length()) {
+            val p = pts.getJSONArray(j)
+            st.points.add((p.getDouble(0) * sx).toFloat() to (p.getDouble(1) * sy).toFloat())
+        }
+        out.add(st)
+    }
+    return out
+}
+
+private fun saveInk(context: android.content.Context, key: String, pages: List<List<InkStrokeData>>, w: Float, h: Float) {
     runCatching {
         val f = inkFile(context, key); f.parentFile?.mkdirs()
         val arr = JSONArray()
-        strokes.forEach { st ->
-            val pts = JSONArray()
-            st.points.forEach { p -> pts.put(JSONArray().put(p.first.toDouble()).put(p.second.toDouble())) }
-            arr.put(JSONObject().put("pts", pts))
-        }
-        f.writeText(JSONObject().put("w", w.toDouble()).put("h", h.toDouble()).put("strokes", arr).toString())
+        pages.forEach { arr.put(strokesToJson(it)) }
+        f.writeText(JSONObject().put("w", w.toDouble()).put("h", h.toDouble()).put("pages", arr).toString())
     }
 }
 
-private fun loadInk(context: android.content.Context, key: String, strokes: MutableList<InkStrokeData>, size: () -> Pair<Float, Float>) {
+private fun loadInk(context: android.content.Context, key: String, pages: MutableList<MutableList<InkStrokeData>>, size: () -> Pair<Float, Float>) {
     runCatching {
         val f = inkFile(context, key)
         if (!f.exists()) return
         val obj = JSONObject(f.readText())
-        val arr = obj.getJSONArray("strokes")
         val (curW, curH) = size()
         val sx = if (obj.optDouble("w", 0.0) > 0) (curW / obj.getDouble("w")).toFloat() else 1f
         val sy = if (obj.optDouble("h", 0.0) > 0) (curH / obj.getDouble("h")).toFloat() else 1f
-        strokes.clear()
-        for (i in 0 until arr.length()) {
-            val st = InkStrokeData()
-            val pts = arr.getJSONObject(i).getJSONArray("pts")
-            for (j in 0 until pts.length()) {
-                val p = pts.getJSONArray(j)
-                st.points.add((p.getDouble(0) * sx).toFloat() to (p.getDouble(1) * sy).toFloat())
-            }
-            strokes.add(st)
+        pages.clear()
+        val parr = obj.optJSONArray("pages")
+        if (parr != null) {
+            for (i in 0 until parr.length()) pages.add(parseStrokes(parr.getJSONArray(i), sx, sy))
+        } else if (obj.has("strokes")) {
+            pages.add(parseStrokes(obj.getJSONArray("strokes"), sx, sy))
         }
+        if (pages.isEmpty()) pages.add(mutableListOf())
     }
 }
 
@@ -197,7 +215,11 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavController, key: String) {
     var content by remember(key) { mutableStateOf(existing?.content.orEmpty()) }
     var saved by remember(key) { mutableStateOf(!isNew) }
     var pinned by remember(key) { mutableStateOf(existing?.isPinned == true) }
-    val strokes = remember(key) { mutableStateListOf<InkStrokeData>() }
+    val pages = remember(key) { mutableStateListOf<MutableList<InkStrokeData>>().apply { add(mutableListOf()) } }
+    var pageIndex by remember(key) { mutableStateOf(0) }
+    val strokes = pages.getOrElse(pageIndex) { pages[0] }
+    var ocrText by remember { mutableStateOf<String?>(null) }
+    var zoom by remember(key) { mutableStateOf(1f) }
     val currentPath = remember(key) { Path() }
     var redraw by remember(key) { mutableStateOf(0) }
     var canvasSize by remember(key) { mutableStateOf(0f to 0f) }
@@ -210,8 +232,8 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavController, key: String) {
     // 笔迹存取
     if (!inkLoaded && canvasSize.first > 0f) {
         inkLoaded = true
-        loadInk(context, key, strokes) { canvasSize }
-        inkCount = strokes.size
+        loadInk(context, key, pages) { canvasSize }
+        inkCount = pages.sumOf { it.size }
         redraw++
     }
 
@@ -227,7 +249,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavController, key: String) {
             )
             vm.store.saveNote(key, note)
             saved = true
-            if (canvasSize.first > 0f) withContext(Dispatchers.IO) { saveInk(context, key, strokes.toList(), canvasSize.first, canvasSize.second) }
+            if (canvasSize.first > 0f) withContext(Dispatchers.IO) { saveInk(context, key, pages.map { it.toList() }, canvasSize.first, canvasSize.second) }
         }
     }
 
@@ -278,15 +300,64 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavController, key: String) {
                     }
                     if (!corrected.isNullOrBlank()) finalText = corrected
                 }
-                content = (content + (if (content.isBlank()) "" else "\n") + finalText).trim()
-                vm.store.showToast("已识别并插入文字")
-                persist()
+                ocrText = finalText
             } else {
                 vm.store.showToast("手写识别失败")
             }
         }
     }
 
+    val pdfLauncher = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        if (uri != null) {
+            runCatching {
+                val doc = android.graphics.pdf.PdfDocument()
+                val pw = 595; val ph = 842
+                var pno = 1
+                var page = doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(pw, ph, pno).create())
+                var cv = page.canvas
+                var y = 56f
+                val tp = Paint().apply { isAntiAlias = true; textSize = 22f; typeface = Typeface.DEFAULT_BOLD; color = android.graphics.Color.BLACK }
+                cv.drawText(title.ifBlank { existing?.displayTitle ?: "笔记" }, 40f, y, tp); y += 30f
+                val bp = Paint().apply { isAntiAlias = true; textSize = 13f; color = android.graphics.Color.DKGRAY }
+                val maxW = pw - 80f
+                fun newPageIfNeeded(need: Float) {
+                    if (y + need > ph - 50f) { doc.finishPage(page); pno++; page = doc.startPage(android.graphics.pdf.PdfDocument.PageInfo.Builder(pw, ph, pno).create()); cv = page.canvas; y = 56f }
+                }
+                content.split("\n").forEach { line ->
+                    var rest = line
+                    if (rest.isEmpty()) { newPageIfNeeded(20f); y += 20f }
+                    while (rest.isNotEmpty()) {
+                        val n = bp.breakText(rest, true, maxW, null).coerceAtLeast(1)
+                        newPageIfNeeded(20f); cv.drawText(rest.substring(0, n), 40f, y, bp); y += 19f; rest = rest.substring(n)
+                    }
+                }
+                // 手写页
+                val inkPaint = Paint().apply { isAntiAlias = true; style = Paint.Style.STROKE; strokeWidth = 2.2f; strokeCap = Paint.Cap.ROUND; color = android.graphics.Color.BLACK }
+                pages.forEachIndexed { _, pg ->
+                    if (pg.isNotEmpty()) {
+                        newPageIfNeeded(280f)
+                        val cw = canvasSize.first.takeIf { it > 0f } ?: 1080f
+                        val ch = canvasSize.second.takeIf { it > 0f } ?: 300f
+                        val k = (pw - 80f) / cw
+                        y += 12f
+                        pg.forEach { st ->
+                            if (st.points.size == 1) { val p = st.points[0]; cv.drawCircle(40f + p.first * k, y + p.second * k, 1.8f, inkPaint) }
+                            else if (st.points.size > 1) {
+                                val path = android.graphics.Path()
+                                st.points.forEachIndexed { i, p -> if (i == 0) path.moveTo(40f + p.first * k, y + p.second * k) else path.lineTo(40f + p.first * k, y + p.second * k) }
+                                cv.drawPath(path, inkPaint)
+                            }
+                        }
+                        y += ch * k + 12f
+                    }
+                }
+                doc.finishPage(page)
+                context.contentResolver.openOutputStream(uri)?.use { doc.writeTo(it) }
+                doc.close()
+                vm.store.showToast("已导出 PDF")
+            }.onFailure { vm.store.showToast("导出 PDF 失败") }
+        }
+    }
     ScreenBackground {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -316,6 +387,9 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavController, key: String) {
                             context.startActivity(android.content.Intent.createChooser(send, "分享 Markdown"))
                         }.onFailure { vm.store.showToast("无法分享") }
                     }.padding(6.dp))
+                    Text("导出 PDF", style = AppType.footnote, color = palette.accent, modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable {
+                        runCatching { pdfLauncher.launch((title.ifBlank { "笔记" }) + ".pdf") }.onFailure { vm.store.showToast("无法导出 PDF") }
+                    }.padding(6.dp))
                 }
                 // 手写画板
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -326,9 +400,25 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavController, key: String) {
                         Text("清空手写", style = AppType.footnote, color = if (strokes.isEmpty()) palette.tertiaryText else palette.secondaryText,
                             modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = strokes.isNotEmpty()) { showClearInk = true }.padding(6.dp))
                     }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("上一页", style = AppType.footnote, color = if (pageIndex > 0) palette.accent else palette.tertiaryText,
+                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = pageIndex > 0) { pageIndex--; redraw++ }.padding(6.dp))
+                        Text("第 ${pageIndex + 1} / ${pages.size} 页", style = AppType.footnote, color = palette.secondaryText)
+                        Text("下一页", style = AppType.footnote, color = if (pageIndex < pages.size - 1) palette.accent else palette.tertiaryText,
+                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = pageIndex < pages.size - 1) { pageIndex++; redraw++ }.padding(6.dp))
+                        Text("添加一页", style = AppType.footnote, color = palette.accent,
+                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { pages.add(mutableListOf()); pageIndex = pages.size - 1; redraw++ }.padding(6.dp))
+                        Spacer(Modifier.weight(1f))
+                        Text("缩小", style = AppType.footnote, color = if (zoom > 1f) palette.accent else palette.tertiaryText,
+                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = zoom > 1f) { zoom = (zoom - 0.25f).coerceAtLeast(1f); redraw++ }.padding(4.dp))
+                        Text("还原", style = AppType.footnote, color = if (zoom != 1f) palette.accent else palette.tertiaryText,
+                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = zoom != 1f) { zoom = 1f; redraw++ }.padding(4.dp))
+                        Text("放大", style = AppType.footnote, color = if (zoom < 2f) palette.accent else palette.tertiaryText,
+                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = zoom < 2f) { zoom = (zoom + 0.25f).coerceAtMost(2f); redraw++ }.padding(4.dp))
+                    }
                     val onSurface = androidx.compose.material3.LocalContentColor.current
                     Box(Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(14.dp)).background(palette.card).border(1.dp, palette.separator, RoundedCornerShape(14.dp))) {
-                        Canvas(Modifier.fillMaxSize().pointerInput(key) {
+                        Canvas(Modifier.fillMaxSize().graphicsLayer(scaleX = zoom, scaleY = zoom).pointerInput(key) {
                             detectDragGestures(
                                 onDragStart = { off ->
                                     val st = InkStrokeData(); st.points.add(off.x to off.y); strokes.add(st)
@@ -339,7 +429,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavController, key: String) {
                                     strokes.lastOrNull()?.points?.add(p.x to p.y)
                                     currentPath.lineTo(p.x, p.y); redraw++
                                 },
-                                onDragEnd = { inkCount = strokes.size },
+                                onDragEnd = { inkCount = pages.sumOf { it.size } },
                             )
                         }) {
                             canvasSize = size.width to size.height
@@ -390,16 +480,30 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavController, key: String) {
         }
     }
 
-    if (showClearInk) {
+    if (ocrText != null) {
         AlertDialog(
+            onDismissRequest = { ocrText = null }, title = { Text("手写识别结果") }, text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("可先校正识别文字，再插入正文", style = AppType.footnote, color = palette.secondaryText)
+                    OutlinedTextField(value = ocrText ?: "", onValueChange = { ocrText = it }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(10.dp))
+                }
+            }, confirmButton = { Text("插入正文", color = palette.accent, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
+                val t = ocrText?.trim().orEmpty()
+                if (t.isNotEmpty()) {
+                    content = (content + (if (content.isBlank()) "" else "\n") + t).trim()
+                    saved = false; ocrText = null; vm.store.showToast("已插入正文"); persist()
+                }
+            }.padding(8.dp)) }, dismissButton = { Text("取消", color = palette.secondaryText, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { ocrText = null }.padding(8.dp)) }
+        )
+    }
+    if (showClearInk) AlertDialog(
             onDismissRequest = { showClearInk = false }, title = { Text("清空手写") }, text = { Text("将清除这条笔记里的全部手写笔迹，文字不受影响。") },
             confirmButton = { Text("清空", color = Color(0xFFE53935), modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
-                showClearInk = false; strokes.clear(); inkCount = 0; redraw++
+                showClearInk = false; pages.clear(); pages.add(mutableListOf()); pageIndex = 0; inkCount = 0; redraw++
                 runCatching { inkFile(context, key).delete() }
             }.padding(8.dp)) },
             dismissButton = { Text("取消", modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { showClearInk = false }.padding(8.dp)) },
         )
-    }
     if (showDelete) {
         AlertDialog(
             onDismissRequest = { showDelete = false }, title = { Text("删除笔记") }, text = { Text("删除后不可恢复。") },
