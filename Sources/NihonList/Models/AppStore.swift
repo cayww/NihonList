@@ -654,7 +654,7 @@ final class AppStore: ObservableObject {
         handwritingPageCount: Int? = nil,
         handwritingPageHeight: Double? = nil
     ) {
-        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanTitle = UserNote.normalizedTitle(title)
         let cleanContent = content.trimmingCharacters(in: .whitespacesAndNewlines)
         let ink = (inkData?.isEmpty ?? true) ? nil : inkData
         let cleanTags = Self.normalizedNoteTags(tags)

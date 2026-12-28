@@ -45,6 +45,7 @@ struct NoteEditorView: View {
     @State private var showHandwritingCorrection = false
     @State private var showTagEditor = false
     @State private var isDeleted = false
+    @FocusState private var titleFocused: Bool
     /// 是否有尚未保存到 AppStore 的本地修改，用于防抖自动保存与避免覆盖远端新内容。
     @State private var hasLocalEdits = false
     @State private var lastSavedText: String
@@ -204,13 +205,40 @@ struct NoteEditorView: View {
 
     private var displayTitle: String {
         if isCustomNote {
-            if !cleanCustomTitle.isEmpty { return cleanCustomTitle }
-            return UserNote.derivedTitle(from: text)
+            let clean = UserNote.normalizedTitle(customTitle)
+            if !clean.isEmpty { return clean }
+            return autoTitle
         }
         if let ctx = questionContext {
             return ctx.questionNumber.map { "\(ctx.examTitle) · 第 \($0) 题" } ?? ctx.examTitle
         }
         return title
+    }
+
+    /// 标题为空时实际显示的自动标题：正文首行 → 手写识别文本首行 →「手写笔记 · 月日」→「未命名笔记」。
+    private var autoTitle: String {
+        let stored = store.state.notes?[noteKey]
+        return UserNote.autoTitle(
+            content: text,
+            handwritingOCRText: stored?.handwritingOCRText,
+            hasInk: stored?.hasInk == true || !ink.isEmpty,
+            createdAt: stored?.createdAt ?? Date()
+        )
+    }
+
+    /// 可写进标题的自动标题候选（正文首行或手写识别首行）；只有「未命名笔记」这类兜底时返回 nil。
+    private var autoTitleCandidate: String? {
+        if let fromContent = UserNote.derivedTitleCandidate(from: text) { return fromContent }
+        if let ocr = store.state.notes?[noteKey]?.handwritingOCRText,
+           let fromOCR = UserNote.derivedTitleCandidate(from: ocr) {
+            return fromOCR
+        }
+        return nil
+    }
+
+    private var titlePlaceholder: String {
+        if let candidate = autoTitleCandidate { return "自动标题：\(candidate)" }
+        return "标题（可选）"
     }
 
     /// 非随记的单词笔记：按 `word:<id>` 从任一内置词库取回完整词条。
@@ -586,131 +614,28 @@ struct NoteEditorView: View {
 
     private var editorHeader: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 12) {
-                if isCustomNote && isEditing {
-                    TextField("标题（可选）", text: $customTitle)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundColor(.primary)
-                        .textFieldStyle(.plain)
-                        .submitLabel(.done)
-                        .lineLimit(1)
-                        .accessibilityLabel("笔记标题")
-                } else {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 5) {
-                            if isCustomNote && isPinned {
-                                Image(systemName: "pin.fill")
-                                    .font(.system(size: 11))
-                                    .foregroundColor(.brandAccent)
-                                    .accessibilityLabel("已置顶")
-                            }
-                            Text(displayTitle)
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundColor(.primary)
-                                .lineLimit(1)
-                        }
-                        if let subtitle = displaySubtitle, !subtitle.isEmpty {
-                            Text(subtitle)
-                                .font(.system(size: 13))
-                                .foregroundColor(.secondary)
-                                .lineLimit(2)
-                        }
-                    }
-                }
-                Spacer(minLength: 8)
-                if isEditing {
-                    Picker("编辑方式", selection: $editMode) {
-                        ForEach(NoteEditMode.allCases) { item in
-                            Text(item.title).tag(item)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(width: 124)
-                } else {
-                    Text("Markdown 预览")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(.secondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Capsule().fill(Color.softFill))
-                        .accessibilityLabel("Markdown 排版预览，只读")
-                }
+            if isCustomNote && isEditing {
+                customTitleRow
+            } else {
+                displayHeaderRow
             }
-            if isEditing && (isCustomNote || editMode == .ink) {
+            if isEditing && isCustomNote {
                 HStack(spacing: 8) {
-                    if isCustomNote {
-                        tagField
-                    }
+                    tagField
                     Spacer(minLength: 8)
-                    if editMode == .ink {
-                        if !ink.isEmpty {
-                            Button {
-                                showHandwritingSearch.toggle()
-                                if !showHandwritingSearch {
-                                    handwritingSearchQuery = ""
-                                }
-                                ToolHaptic.tap()
-                            } label: {
-                                Image(systemName: showHandwritingSearch ? "magnifyingglass.circle.fill" : "magnifyingglass")
-                                    .font(.system(size: 15, weight: .medium))
-                                    .foregroundColor(showHandwritingSearch ? .brandAccent : .primary)
-                                    .frame(width: Self.headerControlHeight, height: Self.headerControlHeight)
-                                    .background(Circle().fill(Color.softFill))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("搜索手写内容")
-                            .accessibilityHint("在当前笔记的手写识别文本中查找并定位")
-                        }
-                        paperStyleMenu
-                    }
-                    if editMode == .ink {
-                        Menu {
-                            ForEach(1...max(ink.totalPages, 1), id: \.self) { page in
-                                Button {
-                                    ink.goToPage(page)
-                                    ToolHaptic.tap()
-                                } label: {
-                                    if page == ink.currentPage {
-                                        Label("第 \(page) 页", systemImage: "checkmark")
-                                    } else {
-                                        Text("第 \(page) 页")
-                                    }
-                                }
-                            }
-                            Button {
-                                ink.resetZoom()
-                                ToolHaptic.tap()
-                            } label: {
-                                Label("还原缩放", systemImage: "arrow.counterclockwise")
-                            }
-                        } label: {
-                            Text("\(ink.currentPage)/\(ink.totalPages) 页")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundColor(.primary)
-                                .padding(.horizontal, 8)
-                                .frame(height: Self.headerControlHeight)
-                                .background(Capsule().fill(Color.softFill))
-                        }
-                        .accessibilityLabel("第 \(ink.currentPage) 页，共 \(ink.totalPages) 页")
-                        .accessibilityHint("可跳转页面或还原缩放")
-
-                        Button {
-                            ink.addPage()
-                            ToolHaptic.tap()
-                        } label: {
-                            Label("加一页", systemImage: "plus")
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundColor(.brandAccent)
-                                .padding(.horizontal, 8)
-                                .frame(height: Self.headerControlHeight)
-                                .background(
-                                    Capsule().fill(Color.brandAccent.opacity(0.12))
-                                )
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("加一页手写画布")
-                        .accessibilityHint("在下方追加一页并滚动过去")
-                    }
+                    editModePicker
+                }
+            } else if isEditing && editMode == .ink {
+                HStack(spacing: 8) {
+                    Spacer(minLength: 8)
+                    inkTools
+                }
+                .frame(height: Self.headerControlHeight)
+            }
+            if isCustomNote && isEditing && editMode == .ink {
+                HStack(spacing: 8) {
+                    Spacer(minLength: 8)
+                    inkTools
                 }
                 .frame(height: Self.headerControlHeight)
             }
@@ -722,6 +647,211 @@ struct NoteEditorView: View {
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(AppBackground())
+    }
+
+    /// 非编辑态或关联笔记的标题行：显示标题（+ 标签副标题），右侧为编辑方式或预览标记。
+    private var displayHeaderRow: some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 5) {
+                    if isCustomNote && isPinned {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 11))
+                            .foregroundColor(.brandAccent)
+                            .accessibilityLabel("已置顶")
+                    }
+                    Text(displayTitle)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                }
+                if let subtitle = displaySubtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 13))
+                        .foregroundColor(.secondary)
+                        .lineLimit(2)
+                }
+            }
+            Spacer(minLength: 8)
+            if isEditing {
+                editModePicker
+            } else {
+                Text("Markdown 预览")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(Color.softFill))
+                    .accessibilityLabel("Markdown 排版预览，只读")
+            }
+        }
+    }
+
+    /// 随记编辑态的标题行：独占一整行；占位提示显示自动标题，非空时可一键清空，空标题且正文有内容时可一键填入首行。
+    private var customTitleRow: some View {
+        HStack(alignment: .center, spacing: 8) {
+            TextField(titlePlaceholder, text: $customTitle)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundColor(.primary)
+                .textFieldStyle(.plain)
+                .submitLabel(.done)
+                .lineLimit(1)
+                .focused($titleFocused)
+                .onSubmit { commitTitleEditing() }
+                .onChange(of: customTitle) { _, newValue in
+                    handleTitleChange(newValue)
+                }
+                .accessibilityLabel("笔记标题")
+                .accessibilityHint("留空时自动使用正文首行作标题")
+            if !customTitle.isEmpty {
+                Button {
+                    customTitle = ""
+                    titleFocused = true
+                    ToolHaptic.tap()
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 15))
+                        .foregroundColor(.secondary)
+                        .frame(width: 28, height: 28)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("清空标题")
+                .accessibilityHint("清空后使用自动标题")
+            } else if UserNote.derivedTitleCandidate(from: text) != nil {
+                Button {
+                    adoptFirstLineTitle()
+                } label: {
+                    Text("用首行")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(.brandAccent)
+                        .padding(.horizontal, 9)
+                        .frame(height: Self.headerControlHeight)
+                        .background(Capsule().fill(Color.brandAccent.opacity(0.12)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("用正文首行作标题")
+                .accessibilityHint("把正文第一行填入标题输入框，之后仍可修改")
+            }
+        }
+        .frame(minHeight: Self.headerControlHeight)
+        .onChange(of: titleFocused) { _, focused in
+            if !focused { commitTitleEditing() }
+        }
+    }
+
+    private var editModePicker: some View {
+        Picker("编辑方式", selection: $editMode) {
+            ForEach(NoteEditMode.allCases) { item in
+                Text(item.title).tag(item)
+            }
+        }
+        .pickerStyle(.segmented)
+        .frame(width: 124)
+    }
+
+    /// 手写模式工具：搜索手写内容、纸张样式、翻页与加页。
+    @ViewBuilder
+    private var inkTools: some View {
+        if !ink.isEmpty {
+            Button {
+                showHandwritingSearch.toggle()
+                if !showHandwritingSearch {
+                    handwritingSearchQuery = ""
+                }
+                ToolHaptic.tap()
+            } label: {
+                Image(systemName: showHandwritingSearch ? "magnifyingglass.circle.fill" : "magnifyingglass")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(showHandwritingSearch ? .brandAccent : .primary)
+                    .frame(width: Self.headerControlHeight, height: Self.headerControlHeight)
+                    .background(Circle().fill(Color.softFill))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("搜索手写内容")
+            .accessibilityHint("在当前笔记的手写识别文本中查找并定位")
+        }
+        paperStyleMenu
+        Menu {
+            ForEach(1...max(ink.totalPages, 1), id: \.self) { page in
+                Button {
+                    ink.goToPage(page)
+                    ToolHaptic.tap()
+                } label: {
+                    if page == ink.currentPage {
+                        Label("第 \(page) 页", systemImage: "checkmark")
+                    } else {
+                        Text("第 \(page) 页")
+                    }
+                }
+            }
+            Button {
+                ink.resetZoom()
+                ToolHaptic.tap()
+            } label: {
+                Label("还原缩放", systemImage: "arrow.counterclockwise")
+            }
+        } label: {
+            Text("\(ink.currentPage)/\(ink.totalPages) 页")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(.primary)
+                .padding(.horizontal, 8)
+                .frame(height: Self.headerControlHeight)
+                .background(Capsule().fill(Color.softFill))
+        }
+        .accessibilityLabel("第 \(ink.currentPage) 页，共 \(ink.totalPages) 页")
+        .accessibilityHint("可跳转页面或还原缩放")
+
+        Button {
+            ink.addPage()
+            ToolHaptic.tap()
+        } label: {
+            Label("加一页", systemImage: "plus")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(.brandAccent)
+                .padding(.horizontal, 8)
+                .frame(height: Self.headerControlHeight)
+                .background(
+                    Capsule().fill(Color.brandAccent.opacity(0.12))
+                )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("加一页手写画布")
+        .accessibilityHint("在下方追加一页并滚动过去")
+    }
+
+    /// 输入时的轻量规范化：折叠换行、按统一上限截断；不在这里去首尾空白，避免打断正在输入的词间空格。
+    private func handleTitleChange(_ value: String) {
+        var cleaned = value
+        if cleaned.contains("\n") || cleaned.contains("\r") {
+            cleaned = cleaned
+                .replacingOccurrences(of: "\r\n", with: " ")
+                .replacingOccurrences(of: "\n", with: " ")
+                .replacingOccurrences(of: "\r", with: " ")
+        }
+        if cleaned.count > UserNote.titleMaxLength {
+            cleaned = String(cleaned.prefix(UserNote.titleMaxLength))
+        }
+        if cleaned != customTitle {
+            customTitle = cleaned
+        }
+    }
+
+    /// 回车或失焦时统一清洗标题（空白折叠、去首尾空白、截断）并收起键盘。
+    private func commitTitleEditing() {
+        let cleaned = UserNote.normalizedTitle(customTitle)
+        if cleaned != customTitle {
+            customTitle = cleaned
+        }
+        if titleFocused {
+            titleFocused = false
+        }
+    }
+
+    private func adoptFirstLineTitle() {
+        guard let line = UserNote.derivedTitleCandidate(from: text) else { return }
+        customTitle = line
+        titleFocused = true
+        ToolHaptic.tap()
     }
 
     private var handwritingSearchBar: some View {

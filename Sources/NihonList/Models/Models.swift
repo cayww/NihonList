@@ -690,15 +690,29 @@ struct UserNote: Codable, Hashable {
             .filter { !$0.isEmpty }
     }
 
-    /// 列表与搜索展示用标题：优先自定义标题，其次正文第一行去掉 Markdown 标记后的纯文本，最后回退为「未命名笔记」。
+    /// 列表与搜索展示用标题：优先自定义标题，其次正文首行，再次手写识别文本首行，最后按手写/空白回退。
     var displayTitle: String {
-        let cleanTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let cleanTitle = Self.normalizedTitle(title ?? "")
         if !cleanTitle.isEmpty { return cleanTitle }
-        return Self.derivedTitle(from: content)
+        return Self.autoTitle(
+            content: content,
+            handwritingOCRText: handwritingOCRText,
+            hasInk: hasInk,
+            createdAt: createdAt
+        )
     }
 
-    /// 从 Markdown 正文派生纯文本标题：剥掉标题井号、引用、列表、任务框与行内标记，再截取前 30 个字符。
-    static func derivedTitle(from content: String, fallback: String = "未命名笔记") -> String {
+    /// 单行标题长度上限：手工标题与派生标题共用。
+    static let titleMaxLength = 40
+
+    /// 单行标题规范化：空白与换行折叠为单个空格、去首尾空白，并按统一上限截断。
+    static func normalizedTitle(_ raw: String) -> String {
+        let words = raw.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }
+        return String(words.joined(separator: " ").prefix(titleMaxLength))
+    }
+
+    /// 正文派生的自动标题候选：第一条非空 Markdown 行去掉块级/行内标记后的纯文本；没有可用文本时返回 nil。
+    static func derivedTitleCandidate(from content: String) -> String? {
         for rawLine in normalizedLines(content) {
             let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { continue }
@@ -706,10 +720,36 @@ struct UserNote: Codable, Hashable {
             guard !stripped.isEmpty else { continue }
             let plain = inlinePlainText(stripped).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !plain.isEmpty else { continue }
-            return String(plain.prefix(30))
+            let normalized = normalizedTitle(plain)
+            return normalized.isEmpty ? nil : normalized
         }
-        return fallback
+        return nil
     }
+
+    /// 从 Markdown 正文派生纯文本标题：剥掉标题井号、引用、列表、任务框与行内标记。
+    static func derivedTitle(from content: String, fallback: String = "未命名笔记") -> String {
+        derivedTitleCandidate(from: content) ?? fallback
+    }
+
+    /// 无自定义标题时的自动标题：正文首行 → 手写识别文本首行 →「手写笔记 · 月日」→「未命名笔记」。
+    static func autoTitle(
+        content: String,
+        handwritingOCRText: String?,
+        hasInk: Bool,
+        createdAt: Date
+    ) -> String {
+        if let fromContent = derivedTitleCandidate(from: content) { return fromContent }
+        if let ocr = handwritingOCRText, let fromOCR = derivedTitleCandidate(from: ocr) { return fromOCR }
+        if hasInk { return "手写笔记 · \(handwritingFallbackDateFormatter.string(from: createdAt))" }
+        return "未命名笔记"
+    }
+
+    private static let handwritingFallbackDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "M月d日"
+        return formatter
+    }()
 
     /// 列表摘要用的 Markdown 纯文本：去掉块级标记与行内标记，保留可读内容。
     static func plainText(from content: String, limit: Int? = nil) -> String {

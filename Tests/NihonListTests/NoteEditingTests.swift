@@ -13,6 +13,31 @@ final class NoteEditingTests: XCTestCase {
         )
     }
 
+    func testNormalizedTitleCollapsesWhitespaceAndTruncates() {
+        XCTAssertEqual(UserNote.normalizedTitle("  语法\n  复习   笔记 "), "语法 复习 笔记")
+        XCTAssertEqual(UserNote.normalizedTitle(String(repeating: "あ", count: 60)).count, UserNote.titleMaxLength)
+    }
+
+    func testAutoTitleFallsBackFromContentToHandwritingThenDate() {
+        let date = Date(timeIntervalSince1970: 0)
+        XCTAssertEqual(
+            UserNote.autoTitle(content: "## 标题\n正文", handwritingOCRText: "手写", hasInk: true, createdAt: date),
+            "标题"
+        )
+        XCTAssertEqual(
+            UserNote.autoTitle(content: "", handwritingOCRText: "手写第一行\n第二行", hasInk: true, createdAt: date),
+            "手写第一行"
+        )
+        XCTAssertTrue(
+            UserNote.autoTitle(content: "", handwritingOCRText: nil, hasInk: true, createdAt: date)
+                .hasPrefix("手写笔记 · ")
+        )
+        XCTAssertEqual(
+            UserNote.autoTitle(content: "", handwritingOCRText: nil, hasInk: false, createdAt: date),
+            "未命名笔记"
+        )
+    }
+
     @MainActor
     func testSetNotePersistsPageCountAndClearsWithoutInk() throws {
         let store = AppStore(initialLoadStarter: { _ in })
