@@ -26,7 +26,11 @@ class MainActivity : ComponentActivity() {
         // 这样采样源不包含玻璃自身（避免 RenderNode 自引用），玻璃也能盖在滚动内容之上。
         val root = FrameLayout(this)
         val composeView = ComposeView(this)
-        val overlay = FrameLayout(this)
+        // overlay 只负责显示玻璃，不能消费真实触摸（玻璃按压效果由 Compose 侧转发合成事件触发）
+        val overlay = object : FrameLayout(this) {
+            override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean = false
+            override fun onInterceptTouchEvent(ev: android.view.MotionEvent?): Boolean = false
+        }
         root.addView(composeView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
