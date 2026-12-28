@@ -49,9 +49,9 @@ class BubbleLensView(
         private const val BAND_PRESS_DP = 12f    // 彩色边缘只出现在紧贴玻璃边缘的窄带内，图标主体保持清晰
         private const val VERTICAL_BAND_DP = 16f        // 上下边缘折射带宽度（放大内收区域，让边缘弯曲段连到内收部分）
         private const val VERTICAL_STRENGTH_SCALE = 1.8f  // 上下向内收缩位移强度倍率（加大内收幅度）
-        private const val VERTICAL_CHROMA_SCALE = 2.4f    // 上下边缘色散（彩虹彩边）增强
+        private const val VERTICAL_CHROMA_SCALE = 3.0f    // 上下边缘色散（彩虹彩边）增强
         private const val CHROMA_REST_DP = 1.5f
-        private const val CHROMA_PRESS_DP = 3.5f
+        private const val CHROMA_PRESS_DP = 5.0f
         // 静止态模糊按 dp 换算（16dp，与静止透镜 GlassBackdrop blurRadius=16f 一致，双方同步调低更通透）；
         // 按压/飞行态气泡完全不加模糊（BLUR_PRESS_DP=0），玻璃清透、图标文字锐利。
         private const val BLUR_REST_DP = 16f

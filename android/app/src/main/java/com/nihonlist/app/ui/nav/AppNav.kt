@@ -494,13 +494,13 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
         TabBarChrome.route = currentRoute
         TabBarChrome.onSelect = onSelect
         TabBarChrome.bubbleLens?.let { b ->
-            // iOS 实测：静止透镜 = 约 46% 灰底(#D2D2D6) + 大模糊；按压时灰底退到 2% 变清透气泡
-            val t = if (palette.isDark) Color.White else Color(0xFFD2D2D6)
+            // 浅色：静止透镜 = 约 38% 灰底(#D2D2D6)；深色：黑色 45% 把药丸压深一点（与更白的导航栏拉开层次）；按压时退到 ~2% 变清透气泡
+            val t = if (palette.isDark) Color.Black else Color(0xFFD2D2D6)
             b.tintR = t.red
             b.tintG = t.green
             b.tintB = t.blue
-            b.tintAlphaBase = if (palette.isDark) 0.08f else 0.38f
-            b.tintAlphaPressed = if (palette.isDark) 0.04f else 0.02f
+            b.tintAlphaBase = if (palette.isDark) 0.45f else 0.38f
+            b.tintAlphaPressed = if (palette.isDark) 0.03f else 0.02f
         }
     }
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -566,14 +566,17 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                     bubble.sampleBar = false
                     sloshT.snapTo(0f)
                     val sloshJob = launch {
-                        sloshT.animateTo(1f, androidx.compose.animation.core.tween(durationMillis = 250, easing = androidx.compose.animation.core.LinearEasing))
+                        // 先等气泡->灰按钮淡入接管完成再起急刹形变，从 0 平滑过渡到峰值再回落，
+                        // 避免灰按钮一出现就顶着 17% 的鼓高再缩回去（之前看起来像“往上抽搐一下”）
+                        kotlinx.coroutines.delay(70L)
+                        sloshT.animateTo(1f, androidx.compose.animation.core.tween(durationMillis = 200, easing = androidx.compose.animation.core.LinearEasing))
                     }
                     // 落地灰按钮（静止透镜）继承气泡的当前形状/大小与弹簧急刹形变：气泡 90ms 淡出、透镜同步淡入，
                     // 两者共用同一 slosh 形变（气泡 stretchX/Y / 透镜 graphicsLayer），交接期间形状大小完全一致
                     val lensView = TabBarChrome.lensGlass
                     landingFadeAnim?.cancel()
                     landingFadeAnim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-                        duration = 90L
+                        duration = 70L
                         interpolator = android.view.animation.DecelerateInterpolator()
                         addUpdateListener { a ->
                             val v = a.animatedValue as Float
@@ -597,7 +600,7 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
         // 飞行拉伸与到位急刹进度（气泡与落地灰按钮共用同一组形变，交接时形状/大小/弹簧状态完全继承）
         val flightNow = kotlin.math.sin(Math.PI * moveTv).toFloat()
         val sloshNow = if (sloshTv > 0f && sloshTv < 1f) {
-            kotlin.math.sin(Math.PI * Math.pow(sloshTv.toDouble(), 0.55).toFloat()).toFloat()
+            kotlin.math.sin(Math.PI * sloshTv).toFloat()
         } else 0f
         SideEffect {
             TabBarChrome.lensX = pillX
@@ -635,7 +638,7 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
             Modifier.matchParentSize(),
             cornerRadius = null,
             tintColor = if (palette.isDark) Color.White else Color(0xFFF6F6F8),
-            tintAlpha = if (palette.isDark) 0.08f else 0.78f,
+            tintAlpha = if (palette.isDark) 0.15f else 0.78f,
             refractionHeight = 12.dp,
             refractionOffset = 10.dp,
             dispersion = 0.05f,
@@ -658,8 +661,8 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
             GlassBackdrop(
                 Modifier.matchParentSize(),
                 cornerRadius = TAB_LENS_HEIGHT / 2,
-                tintColor = if (palette.isDark) Color.White else Color(0xFFD2D2D6),
-                tintAlpha = if (palette.isDark) 0.08f else 0.38f,
+                tintColor = if (palette.isDark) Color.Black else Color(0xFFD2D2D6),
+                tintAlpha = if (palette.isDark) 0.45f else 0.38f,
                 refractionHeight = 12.dp,
                 refractionOffset = 10.dp,
                 dispersion = 0.05f,
