@@ -7,6 +7,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
+import com.nihonlist.app.ui.components.GlassBackdrop
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.layout.offset
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -305,27 +310,47 @@ private fun LeftGlassRail(currentRoute: String?, onSelect: (String) -> Unit, bac
 private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit, backdrop: MochiBackdrop?) {
     val palette = LocalPalette.current
     val unselected = if (palette.isDark) Color.White else Color.Black
-    GlassCapsule(
-        backdrop = backdrop,
-        modifier = Modifier.fillMaxWidth().height(62.dp).widthIn(max = 520.dp),
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().height(62.dp).widthIn(max = 520.dp)
+            .shadow(10.dp, RoundedCornerShape(31.dp), clip = false),
     ) {
-        TABS.forEach { tab ->
-            val selected = tab.route == currentRoute
-            Column(
-                modifier = Modifier.padding(4.dp).weight(1f).fillMaxHeight().clip(RoundedCornerShape(27.dp))
-                    .background(if (selected) palette.softFill else Color.Transparent)
-                    .clickable { onSelect(tab.route) },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Icon(tab.icon, contentDescription = tab.title, tint = if (selected) palette.accent else unselected, modifier = Modifier.size(22.dp))
-                Text(
-                    tab.title,
-                    fontSize = 11.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (selected) palette.accent else unselected,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
+        val tabWidth = maxWidth / TABS.size
+        val selectedIndex = TABS.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
+        // 选中标签的液态玻璃透镜：切换时在标签间滑动（对应 iOS 26 标签栏选中玻璃）
+        val pillX by animateDpAsState(
+            targetValue = tabWidth * selectedIndex + 4.dp,
+            animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
+            label = "tabPillX",
+        )
+        // 整条胶囊玻璃
+        GlassBackdrop(Modifier.matchParentSize(), cornerRadius = null, refractionOffset = 10.dp)
+        // 选中玻璃透镜
+        Box(Modifier.offset(x = pillX, y = 4.dp).width(tabWidth - 8.dp).height(54.dp)) {
+            GlassBackdrop(
+                Modifier.matchParentSize(),
+                cornerRadius = 27.dp,
+                tintAlpha = if (palette.isDark) 0.55f else 0.5f,
+                refractionOffset = 12.dp,
+                dispersion = 0.3f,
+            )
+        }
+        Row(Modifier.matchParentSize().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            TABS.forEach { tab ->
+                val selected = tab.route == currentRoute
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(27.dp)).clickable { onSelect(tab.route) },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(tab.icon, contentDescription = tab.title, tint = if (selected) palette.accent else unselected, modifier = Modifier.size(22.dp))
+                    Text(
+                        tab.title,
+                        fontSize = 11.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (selected) palette.accent else unselected,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
             }
         }
     }

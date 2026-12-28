@@ -1,9 +1,13 @@
 package com.nihonlist.app.ui.components
 
 import android.os.Build
+import android.os.SystemClock
+import android.view.MotionEvent
 import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -19,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -46,6 +51,7 @@ fun GlassBackdrop(
     refractionHeight: Dp = 12.dp,
     refractionOffset: Dp = 8.dp,
     dispersion: Float = 0.22f,
+    interactive: Boolean = true,
 ) {
     val palette = LocalPalette.current
     val shape = RoundedCornerShape(cornerRadius ?: 50.dp)
@@ -80,6 +86,8 @@ fun GlassBackdrop(
     val tint = if (palette.isDark) Color(0xFF161618) else Color.White
     val alpha = tintAlpha ?: if (palette.isDark) 0.42f else 0.30f
     SideEffect {
+        // 交互式液态玻璃（对应 iOS .glassEffect(.regular.interactive())）：按下时玻璃放大并出现跟随高光
+        view.setTouchEffectEnabled(interactive)
         view.setTintColorRed(tint.red)
         view.setTintColorGreen(tint.green)
         view.setTintColorBlue(tint.blue)
@@ -91,8 +99,29 @@ fun GlassBackdrop(
         tuneRefraction(view, with(density) { refractionHeight.toPx() }, with(density) { refractionOffset.toPx() })
     }
 
+    // 把 Compose 侧的按压/拖动转发给 overlay 里的玻璃 View，触发库自带的按压高光与缩放（不拦截 Compose 点击）
+    val pressModifier = if (interactive && Build.VERSION.SDK_INT >= 33) Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val t0 = SystemClock.uptimeMillis()
+            val e1 = MotionEvent.obtain(t0, t0, MotionEvent.ACTION_DOWN, down.position.x, down.position.y, 0)
+            view.dispatchTouchEvent(e1); e1.recycle()
+            var upX = down.position.x
+            var upY = down.position.y
+            while (true) {
+                val ev = awaitPointerEvent()
+                val change = ev.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) { upX = change.position.x; upY = change.position.y; break }
+                val mv = MotionEvent.obtain(t0, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, change.position.x, change.position.y, 0)
+                view.dispatchTouchEvent(mv); mv.recycle()
+            }
+            val e2 = MotionEvent.obtain(t0, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, upX, upY, 0)
+            view.dispatchTouchEvent(e2); e2.recycle()
+        }
+    } else Modifier
+
     Box(
-        modifier.onGloballyPositioned { coords ->
+        modifier.then(pressModifier).onGloballyPositioned { coords ->
             val w = coords.size.width
             val h = coords.size.height
             if (w <= 0 || h <= 0) return@onGloballyPositioned
