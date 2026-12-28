@@ -58,8 +58,10 @@ fun GlassBackdrop(
     shadowElevation: Dp = 0.dp,
     /** 投影浓度（0–1），Android 默认 elevation 阴影比 iOS 重，按需调淡。 */
     shadowAlpha: Float = 1f,
-    /** 玻璃边缘 1px 内描边（iOS 玻璃胶囊/透镜边缘有一圈很淡的深色细线）。 */
+    /** 玻璃边缘内描边颜色。 */
     borderColor: Color = Color.Transparent,
+    /** 描边宽度（dp）。 */
+    borderWidth: Dp = 0.5.dp,
     refractionHeight: Dp = 12.dp,
     refractionOffset: Dp = 8.dp,
     dispersion: Float = 0.22f,
@@ -97,7 +99,7 @@ fun GlassBackdrop(
         host.overlay.addView(view, FrameLayout.LayoutParams(0, 0))
         if (borderColor.alpha > 0f) {
             borderView.paint.color = borderColor.toArgb()
-            borderView.strokePx = with(density) { 0.5.dp.toPx() }
+            borderView.strokePx = with(density) { borderWidth.toPx() }
             view.addView(borderView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
         if (shadowElevation > 0.dp) {

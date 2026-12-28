@@ -482,7 +482,6 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
             b.tintB = t.blue
             b.tintAlphaBase = if (palette.isDark) 0.10f else 0.075f
             b.tintAlphaPressed = if (palette.isDark) 0.04f else 0.02f
-            b.borderAlpha = if (palette.isDark) 0.10f else 0.07f
         }
     }
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -567,10 +566,12 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                 refractionHeight = 12.dp,
                 refractionOffset = 10.dp,
                 dispersion = 0.05f,
-                blurRadius = 9f,
+                blurRadius = with(density) { 1.2.dp.toPx() },
+                // 保留 7dp elevation 仅用于 Z 序（高于胶囊 6dp），shadowAlpha=0 使其不投影（pack：不加阴影）
                 shadowElevation = 7.dp,
-                shadowAlpha = 0.08f,
-                borderColor = if (palette.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.07f),
+                shadowAlpha = 0f,
+                borderColor = Color.White.copy(alpha = 0.85f),
+                borderWidth = 1.5.dp,
                 interactive = false,
                 onView = { TabBarChrome.lensGlass = it },
             )
@@ -686,13 +687,14 @@ fun TabBarChromeLayer() {
                             verticalArrangement = Arrangement.Center,
                         ) {
                             val highlighted = tabIndex == activeIndex
-                            Icon(tab.icon, contentDescription = tab.title, tint = if (highlighted) palette.accent else unselected, modifier = Modifier.size(23.dp))
+                            Icon(tab.icon, contentDescription = tab.title, tint = if (highlighted) palette.accent else unselected, modifier = Modifier.size(24.dp))
                             Text(
                                 tab.title,
-                                fontSize = 11.sp,
+                                fontSize = 9.sp,
+                                lineHeight = 10.sp,
                                 fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
                                 color = if (highlighted) palette.accent else unselected,
-                                modifier = Modifier.padding(top = 2.dp),
+                                modifier = Modifier.padding(top = 0.dp),
                             )
                         }
                     }

@@ -14,11 +14,16 @@ import androidx.annotation.RequiresApi
 /**
  * 标签栏按压气泡玻璃（对齐 iOS 26 交互式液态玻璃的按压气泡）。
  *
- * 与库里的 LiquidGlassView 不同，这个 View 把“膨胀 / 放大 / 折射 / 色散 / 染色”全部放在着色器里做：
- *  - 视图布局矩形固定为最大气泡尺寸（居中于透镜），不缩放视图本身，所以采样对齐始终正确；
- *  - `press` 动画值驱动：气泡形状横向 1.52x / 纵向 1.26x 膨胀（可过冲），内容整体光学放大（zoom），
- *    边缘带折射位移与色散彩虹，染色随按压变浅。
- * 采样源为“舞台”（页面 ComposeView + 标签前景副本），所以图标、文字和页面内容会一起被折射放大。
+ * 着色器公式参考《LiquidGlass-Pack v2.0》的 WebGL 片元着色器并移植为 AGSL：
+ *  - SDF 圆角矩形 + 中心差分梯度；折射带 t=clamp(-d/band,0,1)，k=(1-t^0.30)^2（位移高度集中在边缘，中心不变）
+ *  - 折射采样偏移 -g*k*strength；色散 R/G/B 三通道分别沿 ±g*k*chroma 偏移
+ *  - 内部 5 点十字平均（≈1.2dp 轻微模糊，不做毛玻璃）
+ *  - 外圈 1.5dp 细白边（0.85）+ 方向性边缘光；不加阴影；冷白提亮与顶部内阴影随 press 渐入
+ *  - 静止态（press=0）退化为：清晰背景 + 7.5% 染色 + 细白边，与静止透镜一致，便于单透镜即时交接
+ *
+ * 视图布局矩形固定为最大气泡尺寸（居中于透镜），不缩放视图本身，采样对齐始终正确；
+ * `press` 动画值驱动：气泡形状横向 1.52x / 纵向 1.26x 膨胀（可过冲），折射/色散/白边光效随之增强。
+ * 采样源为“舞台”（页面 ComposeView + 胶囊玻璃 + 标签前景副本），图标、文字和页面内容会一起被折射。
  */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 class BubbleLensView(context: Context, private val source: ViewGroup) : View(context) {
@@ -29,88 +34,94 @@ class BubbleLensView(context: Context, private val source: ViewGroup) : View(con
         const val MAX_SCALE_Y = 1.42f
         private const val EXPAND_X = 0.52f
         private const val EXPAND_Y = 0.26f
+
+        // 参考 LiquidGlass-Pack v2.0 参数表（dp ≈ CSS px）；因气泡采样包含图标/文字（pack 里图标在 canvas 之上不参与折射），
+        // 按压时的 strength/chroma 相对 pack 默认（40/12）按比例收敛，避免图标被撕裂
+        private const val STRENGTH_REST_DP = 10f   // 静止：与静止透镜 10dp 偏移一致
+        private const val STRENGTH_PRESS_DP = 22f
+        private const val BAND_REST_DP = 12f
+        private const val BAND_PRESS_DP = 16f      // 折射带收窄，弯折只发生在最外缘几 dp，图标/文字主体保持清晰
+        private const val CHROMA_REST_DP = 1.5f
+        private const val CHROMA_PRESS_DP = 4f
+        private const val BLUR_DP = 1.2f           // pack blur 1.2（>3 会变毛玻璃）
+        private const val EDGE_WIDTH_DP = 1.5f
+        private const val EDGE_OPACITY = 0.85f
+        private const val LIGHT_ANGLE = -2.2f
+        private const val LIGHT_STRENGTH = 0.35f
+
         private val SHADER = """
             uniform shader content;
             uniform float2 viewSize;
             uniform float2 centerOffset;
             uniform float2 shapeSize;
             uniform float cornerRadius;
-            uniform float refractionHeight;
-            uniform float refractionAmount;
-            uniform float chromaticAberration;
+            uniform float strength;
+            uniform float band;
+            uniform float chroma;
+            uniform float blurPx;
+            uniform float edgeW;
+            uniform float edgeOp;
+            uniform float lightAng;
+            uniform float light;
+            uniform float grade;
             uniform float3 tintColor;
             uniform float tintAlpha;
-            uniform float borderAlpha;
 
-            float sdRoundedRect(float2 p, float2 halfSize, float radius) {
-                float2 q = abs(p) - (halfSize - float2(radius));
-                return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
+            float sdRB(float2 p, float2 b, float r) {
+                r = min(r, min(b.x, b.y));
+                float2 q = abs(p) - b + float2(r);
+                return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
             }
 
-            float safeSign(float v) { return v < 0.0 ? -1.0 : 1.0; }
-
-            float2 gradSd(float2 p, float2 halfSize, float radius) {
-                float2 q = abs(p) - (halfSize - float2(radius));
-                if (q.x >= 0.0 || q.y >= 0.0) {
-                    float2 outside = max(q, 0.0);
-                    float l = length(outside);
-                    if (l > 0.001) return float2(safeSign(p.x), safeSign(p.y)) * (outside / l);
-                    float useX = step(q.y, q.x);
-                    return float2(useX * safeSign(p.x), (1.0 - useX) * safeSign(p.y));
-                }
-                float gx = step(q.y, q.x);
-                return float2(safeSign(p.x) * gx, safeSign(p.y) * (1.0 - gx));
+            half3 tapAt(float2 px, float2 ca) {
+                half4 cr = content.eval(px + ca);
+                half4 cg = content.eval(px);
+                half4 cb = content.eval(px - ca);
+                return half3(cr.r, cg.g, cb.b);
             }
-
-            float circleMap(float x) { return 1.0 - sqrt(1.0 - x * x); }
 
             half4 main(float2 coord) {
                 float2 center = viewSize * 0.5 + centerOffset;
                 float2 p = coord - center;
-                float2 halfSize = shapeSize * 0.5;
-                float sd = sdRoundedRect(p, halfSize, cornerRadius);
-                if (sd > 0.0) return half4(0.0);
-                float aa = clamp(-sd, 0.0, 1.0);
+                float2 b = shapeSize * 0.5;
+                float d = sdRB(p, b, cornerRadius);
+                if (d > 3.0) return half4(0.0);
 
-                // iOS 实测：玻璃中心（距边缘 >= 折射带宽度）完全平坦不折射，只有靠近边缘才弯折
-                float2 baseCoord = coord;
-                half4 color;
-                if (-sd >= refractionHeight) {
-                    color = content.eval(baseCoord);
-                } else {
-                    float d = circleMap(1.0 - (-sd) / refractionHeight) * refractionAmount;
-                    float2 grad = gradSd(p, halfSize, cornerRadius);
-                    float2 refracted = baseCoord + d * grad;
-                    float disp = chromaticAberration * ((p.x * p.y) / max(halfSize.x * halfSize.y, 1.0));
-                    float2 dcoord = d * grad * disp;
-                    color = half4(0.0);
-                    half4 c;
-                    c = content.eval(refracted + dcoord);
-                    color.r += c.r / 3.5; color.a += c.a / 7.0;
-                    c = content.eval(refracted + dcoord * (2.0 / 3.0));
-                    color.r += c.r / 3.5; color.g += c.g / 7.0; color.a += c.a / 7.0;
-                    c = content.eval(refracted + dcoord * (1.0 / 3.0));
-                    color.r += c.r / 3.5; color.g += c.g / 3.5; color.a += c.a / 7.0;
-                    c = content.eval(refracted);
-                    color.g += c.g / 3.5; color.a += c.a / 7.0;
-                    c = content.eval(refracted - dcoord * (1.0 / 3.0));
-                    color.g += c.g / 3.5; color.b += c.b / 3.0; color.a += c.a / 7.0;
-                    c = content.eval(refracted - dcoord * (2.0 / 3.0));
-                    color.b += c.b / 3.0; color.a += c.a / 7.0;
-                    c = content.eval(refracted - dcoord);
-                    color.r += c.r / 7.0; color.b += c.b / 3.0; color.a += c.a / 7.0;
-                }
-                color.rgb = mix(color.rgb, tintColor, tintAlpha);
-                // 边缘高光：受光斜面的叠加式白光（iOS 实测没有内侧暗线，高光在浅色白底上会自然消失）
-                float hl = clamp(1.0 - (-sd) / (6.0 * max(1.0, halfSize.y / 91.0)), 0.0, 1.0);
-                hl = hl * hl;
-                float topness = clamp(0.5 - p.y / max(halfSize.y, 1.0), 0.0, 1.0);
-                color.rgb = mix(color.rgb, float3(1.0), hl * topness * 0.30);
-                // 静止态边缘细描边（与静止透镜描边一致，收拢到 press=0 时两者外观对齐）
-                float bl = clamp(1.0 - (-sd) / 1.8, 0.0, 1.0);
-                color.rgb = mix(color.rgb, tintColor, bl * borderAlpha);
-                // 边缘 1px 抗锯齿（预乘 alpha 输出）
-                return half4(color.rgb * aa, color.a * aa);
+                float e = 1.5;
+                float2 g = normalize(float2(
+                    sdRB(p + float2(e, 0.0), b, cornerRadius) - sdRB(p - float2(e, 0.0), b, cornerRadius),
+                    sdRB(p + float2(0.0, e), b, cornerRadius) - sdRB(p - float2(0.0, e), b, cornerRadius)
+                ) + 1e-6);
+
+                float t = clamp(-d / max(band, 1.0), 0.0, 1.0);
+                float k = pow(1.0 - pow(t, 0.30), 2.0);
+                float2 refr = -g * k * strength;
+                float2 ca = -g * k * chroma;
+                float2 bp = coord + refr;
+                float bs = blurPx;
+                half3 s = tapAt(bp, ca)
+                    + tapAt(bp + float2(bs, 0.0), ca) + tapAt(bp - float2(bs, 0.0), ca)
+                    + tapAt(bp + float2(0.0, bs), ca) + tapAt(bp - float2(0.0, bs), ca);
+                s /= 5.0;
+
+                // 冷白提亮 + 顶部内阴影（随 press 渐入，静止时与静止透镜一致）
+                half3 col = mix(s, s * 1.06 + half3(0.015, 0.025, 0.048), grade);
+                col += smoothstep(b.y * 0.35, -b.y * 1.1, p.y) * half3(0.055, 0.075, 0.105) * grade;
+                col = mix(col, tintColor, tintAlpha);
+
+                // 方向性边缘光
+                float2 Ld = float2(cos(lightAng), sin(lightAng));
+                float rim = 1.0 - smoothstep(0.0, 7.0, -d);
+                col += light * rim * pow(max(dot(g, Ld), 0.0), 2.0);
+                col += light * 0.45 * rim * pow(max(dot(g, -Ld), 0.0), 3.0);
+
+                // 外圈细白边
+                float line = 1.0 - smoothstep(0.0, edgeW, abs(d));
+                col = mix(col, half3(1.0), line * edgeOp);
+
+                float inside = 1.0 - smoothstep(-0.8, 0.8, d);
+                float a = max(inside, line * edgeOp);
+                return half4(col * a, a);
             }
         """.trimIndent()
     }
@@ -139,8 +150,6 @@ class BubbleLensView(context: Context, private val source: ViewGroup) : View(con
     var tintB = 0f
     var tintAlphaBase = 0.075f
     var tintAlphaPressed = 0.02f
-    /** 静止态边缘细描边透明度（与静止透镜的描边一致，使气泡 morph 回静止透镜时无缝）。 */
-    var borderAlpha = 0.07f
 
     private val preDraw = ViewTreeObserver.OnPreDrawListener {
         // 静止（alpha=0）时不采样，避免白白每帧录制整页
@@ -180,25 +189,27 @@ class BubbleLensView(context: Context, private val source: ViewGroup) : View(con
 
         val density = resources.displayMetrics.density
         val p = press.coerceAtLeast(0f)
-        val pc = p.coerceIn(0f, 1.2f)
-        val pc1 = pc.coerceAtMost(1f)
+        val pc = p.coerceIn(0f, 1f)
         val baseW = w / MAX_SCALE_X
         val baseH = h / MAX_SCALE_Y
         val shapeW = baseW * (1f + EXPAND_X * p)
         val shapeH = baseH * (1f + EXPAND_Y * p)
+
         shader.setFloatUniform("viewSize", floatArrayOf(w.toFloat(), h.toFloat()))
         shader.setFloatUniform("centerOffset", floatArrayOf(shiftX, 0f))
         shader.setFloatUniform("shapeSize", floatArrayOf(shapeW, shapeH))
         shader.setFloatUniform("cornerRadius", shapeH / 2f)
-        // 对齐 iOS 实测：折射只发生在靠近边缘的窄带内（静止时 12dp/10dp 与静止透镜一致），中心区域完全不折射
-        shader.setFloatUniform("refractionHeight", shapeH * (12f / 52f))
-        shader.setFloatUniform("refractionAmount", (10f + 7f * pc1) * density)
-        shader.setFloatUniform("chromaticAberration", 0.05f + 0.75f * pc1)
+        shader.setFloatUniform("strength", (STRENGTH_REST_DP + (STRENGTH_PRESS_DP - STRENGTH_REST_DP) * pc) * density)
+        shader.setFloatUniform("band", (BAND_REST_DP + (BAND_PRESS_DP - BAND_REST_DP) * pc) * density)
+        shader.setFloatUniform("chroma", (CHROMA_REST_DP + (CHROMA_PRESS_DP - CHROMA_REST_DP) * pc) * density)
+        shader.setFloatUniform("blurPx", BLUR_DP * density)
+        shader.setFloatUniform("edgeW", EDGE_WIDTH_DP * density)
+        shader.setFloatUniform("edgeOp", EDGE_OPACITY)
+        shader.setFloatUniform("lightAng", LIGHT_ANGLE)
+        shader.setFloatUniform("light", LIGHT_STRENGTH * pc)
+        shader.setFloatUniform("grade", pc)
         shader.setFloatUniform("tintColor", floatArrayOf(tintR, tintG, tintB))
-        shader.setFloatUniform("tintAlpha", tintAlphaBase + (tintAlphaPressed - tintAlphaBase) * pc1)
-        shader.setFloatUniform("borderAlpha", borderAlpha)
-        // 气泡从膨胀到收拢全程清晰（不叠加模糊）；收拢到 press=0 时形状/尺寸/染色/描边/折射参数与静止透镜一致，
-        // 由外部直接切换成静止透镜（不交叉淡入，避免两枚透镜同时出现）
+        shader.setFloatUniform("tintAlpha", tintAlphaBase + (tintAlphaPressed - tintAlphaBase) * pc)
         node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"))
     }
 
