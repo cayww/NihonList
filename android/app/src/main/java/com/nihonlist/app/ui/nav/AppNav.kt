@@ -21,6 +21,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitEachGesture
 import com.nihonlist.app.ui.components.GlassBackdrop
 import com.nihonlist.app.ui.components.glassClickable
+import com.nihonlist.app.ui.components.glassPressForward
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.offset
 import androidx.compose.animation.core.spring
@@ -48,6 +49,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -178,6 +181,21 @@ private val TABS = listOf(
     Tab(Routes.EXAM, "真题", Icons.Filled.Description),
 )
 
+/**
+ * 底部标签栏前景（图标/文字/手势）与玻璃层分属两个 ComposeView：
+ * 玻璃层仍在内容 ComposeView 里（实际渲染到 overlay 层），前景层放在最上方的透明 ComposeView 中。
+ * 这样强折射参数只作用于玻璃背后的页面内容，不会把标签文字和图标一起折射出重影（对应 iOS 26 标签栏的层级）。
+ */
+object TabBarChrome {
+    var visible by mutableStateOf(false)
+    var route by mutableStateOf<String?>(null)
+    var onSelect: (String) -> Unit = {}
+    var dragX by mutableStateOf<Dp?>(null)
+    /** 透镜当前水平位置（相对标签栏左边缘，含弹簧动画），供前景层转发按压高光时换算坐标。 */
+    var lensX: Dp = 4.dp
+    var lensGlass: com.qmdeve.liquidglass.widget.LiquidGlassView? = null
+}
+
 @Composable
 fun NihonListApp() {
     val vm: AppViewModel = viewModel()
@@ -206,6 +224,12 @@ fun NihonListApp() {
         // 整个界面作为毛玻璃来源，玻璃组件（顶栏按钮 / 底部导航 / 卡片）作为其兄弟节点读取同一 backdrop
         BoxWithConstraints(Modifier.fillMaxSize().mochiBackdropSource(backdrop)) {
             val isWideScreen = maxWidth >= 600.dp
+            val showTabBar = isTab && !isWideScreen
+            // 前景标签栏由独立的顶层 ComposeView 渲染（见 MainActivity），这里同步显隐
+            DisposableEffect(showTabBar) {
+                TabBarChrome.visible = showTabBar
+                onDispose { TabBarChrome.visible = false }
+            }
             CompositionLocalProvider(LocalMochiBackdrop provides backdrop) {
                 Row(Modifier.fillMaxSize()) {
                     if (isWideScreen && isTab) {
@@ -286,7 +310,7 @@ fun NihonListApp() {
 
                 if (isTab && !isWideScreen) {
                     Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 18.dp, vertical = 10.dp)) {
-                        BottomGlassBar(currentRoute = currentRoute, onSelect = { route -> navController.switchTab(route) }, backdrop = backdrop)
+                        BottomGlassBar(currentRoute = currentRoute, onSelect = { route -> navController.switchTab(route) })
                     }
                 }
             }
@@ -319,10 +343,14 @@ private fun LeftGlassRail(currentRoute: String?, onSelect: (String) -> Unit, bac
     }
 }
 
+/** 玻璃层（内容 ComposeView 内）：只负责整条胶囊玻璃与选中透镜的折射渲染。 */
 @Composable
-private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit, backdrop: MochiBackdrop?) {
+private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
     val palette = LocalPalette.current
-    val unselected = if (palette.isDark) Color.White else Color.Black
+    SideEffect {
+        TabBarChrome.route = currentRoute
+        TabBarChrome.onSelect = onSelect
+    }
     BoxWithConstraints(
         Modifier.fillMaxWidth().height(62.dp).widthIn(max = 520.dp)
             .shadow(10.dp, RoundedCornerShape(31.dp), clip = false),
@@ -330,90 +358,121 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit, ba
         val tabWidth = maxWidth / TABS.size
         val selectedIndex = TABS.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
         // 选中标签的液态玻璃透镜：点击切换时弹簧滑动；按住拖动时透镜跟随手指（对应 iOS 26 标签栏交互玻璃）
-        val density = androidx.compose.ui.platform.LocalDensity.current
-        val scope = rememberCoroutineScope()
+        val dragX = TabBarChrome.dragX
         val pillAnim = remember(tabWidth) { androidx.compose.animation.core.Animatable(tabWidth * selectedIndex + 4.dp, Dp.VectorConverter) }
-        var dragX by remember { mutableStateOf<Dp?>(null) }
         val targetPillX = tabWidth * selectedIndex + 4.dp
-        androidx.compose.runtime.LaunchedEffect(targetPillX, tabWidth) {
+        // 拖动时动画值紧跟手指；松手后 dragX 归空，从松手位置平滑收拢到目标标签
+        LaunchedEffect(dragX) { if (dragX != null) pillAnim.snapTo(dragX) }
+        LaunchedEffect(targetPillX, tabWidth, dragX == null) {
             if (dragX == null && pillAnim.value != targetPillX) {
                 pillAnim.animateTo(targetPillX, spring(dampingRatio = 0.72f, stiffness = 520f))
             }
         }
         val pillX = dragX ?: pillAnim.value
+        SideEffect { TabBarChrome.lensX = pillX }
         val lensScale by androidx.compose.animation.core.animateFloatAsState(if (dragX != null) 1.06f else 1f, label = "lensScale")
-        // 拖动过程中透镜下方经过的标签高亮
-        val activeIndex = dragX?.let { x -> (((x - 4.dp) / tabWidth) + 0.5f).toInt().coerceIn(0, TABS.lastIndex) } ?: selectedIndex
-        // 整条胶囊玻璃
-        GlassBackdrop(Modifier.matchParentSize(), cornerRadius = null, refractionOffset = 10.dp)
-        // 选中玻璃透镜
+        // 整条胶囊玻璃：按 demo 默认值（折射高度 20dp / 偏移 70dp / 色散 0.5）按控件高度比例收敛，玻璃背后是滚动内容
+        GlassBackdrop(
+            Modifier.matchParentSize(),
+            cornerRadius = null,
+            tintAlpha = if (palette.isDark) 0.42f else 0.30f,
+            refractionHeight = 18.dp,
+            refractionOffset = 16.dp,
+            dispersion = 0.4f,
+            blurRadius = 10f,
+            interactive = false,
+        )
+        // 选中玻璃透镜（透镜本身的按压高光由前景层转发事件触发）
         Box(Modifier.offset(x = pillX, y = 4.dp).width(tabWidth - 8.dp).height(54.dp)
             .graphicsLayer { scaleX = lensScale; scaleY = lensScale }) {
             GlassBackdrop(
                 Modifier.matchParentSize(),
                 cornerRadius = 27.dp,
-                tintAlpha = if (palette.isDark) 0.55f else 0.5f,
-                refractionOffset = 12.dp,
-                dispersion = 0.3f,
+                tintAlpha = if (palette.isDark) 0.5f else 0.38f,
+                refractionHeight = 20.dp,
+                refractionOffset = 30.dp,
+                dispersion = 0.5f,
+                blurRadius = 6f,
+                interactive = true,
+                pressSelf = false,
+                onView = { TabBarChrome.lensGlass = it },
             )
         }
-        Row(
-            Modifier.matchParentSize().padding(horizontal = 4.dp)
-                .pointerInput(tabWidth) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val slop = viewConfiguration.touchSlop
-                        var dragging = false
-                        var acc = 0f
-                        var startX = down.position.x
-                        while (true) {
-                            val ev = awaitPointerEvent()
-                            val change = ev.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) break
-                            val dx = change.positionChange().x
-                            acc += dx
-                            if (!dragging && kotlin.math.abs(acc) > slop) {
-                                dragging = true
-                                startX = change.position.x - acc
-                                dragX = (startX.toDp() - tabWidth / 2 + 4.dp).coerceIn(4.dp, tabWidth * TABS.size - tabWidth + 4.dp)
+    }
+}
+
+/** 前景层（最顶层透明 ComposeView 内）：标签图标/文字与点击、拖拽手势，画在玻璃之上保持清晰。 */
+@Composable
+fun TabBarChromeLayer() {
+    if (!TabBarChrome.visible) return
+    val palette = LocalPalette.current
+    val unselected = if (palette.isDark) Color.White else Color.Black
+    val currentRoute = TabBarChrome.route
+    val dragX = TabBarChrome.dragX
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        Box(Modifier.navigationBarsPadding().padding(horizontal = 18.dp, vertical = 10.dp)) {
+            BoxWithConstraints(Modifier.fillMaxWidth().height(62.dp).widthIn(max = 520.dp)) {
+                val tabWidth = maxWidth / TABS.size
+                val selectedIndex = TABS.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
+                // 拖动过程中透镜下方经过的标签高亮
+                val activeIndex = dragX?.let { x -> (((x - 4.dp) / tabWidth) + 0.5f).toInt().coerceIn(0, TABS.lastIndex) } ?: selectedIndex
+                Row(
+                    Modifier.matchParentSize().padding(horizontal = 4.dp)
+                        .glassPressForward(
+                            viewProvider = { TabBarChrome.lensGlass },
+                            xOffsetPx = { with(density) { (TabBarChrome.lensX - 4.dp).toPx() } },
+                        )
+                        .pointerInput(tabWidth) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val slop = viewConfiguration.touchSlop
+                                var dragging = false
+                                var acc = 0f
+                                var startX = down.position.x
+                                while (true) {
+                                    val ev = awaitPointerEvent()
+                                    val change = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                    if (!change.pressed) break
+                                    val dx = change.positionChange().x
+                                    acc += dx
+                                    if (!dragging && kotlin.math.abs(acc) > slop) {
+                                        dragging = true
+                                        startX = change.position.x - acc
+                                        TabBarChrome.dragX = (startX.toDp() - tabWidth / 2 + 4.dp).coerceIn(4.dp, tabWidth * TABS.size - tabWidth + 4.dp)
+                                    }
+                                    if (dragging) {
+                                        TabBarChrome.dragX = ((TabBarChrome.dragX ?: 4.dp) + dx.toDp()).coerceIn(4.dp, tabWidth * TABS.size - tabWidth + 4.dp)
+                                        change.consume()
+                                    }
+                                }
+                                if (dragging) {
+                                    val idx = ((((TabBarChrome.dragX ?: 4.dp) - 4.dp) / tabWidth) + 0.5f).toInt().coerceIn(0, TABS.lastIndex)
+                                    // 先清空拖动位置（玻璃层从松手点平滑收拢），再切换标签
+                                    TabBarChrome.dragX = null
+                                    TabBarChrome.onSelect(TABS[idx].route)
+                                }
                             }
-                            if (dragging) {
-                                dragX = ((dragX ?: 4.dp) + dx.toDp()).coerceIn(4.dp, tabWidth * TABS.size - tabWidth + 4.dp)
-                                change.consume()
-                            }
-                        }
-                        if (dragging) {
-                            val idx = ((((dragX ?: 4.dp) - 4.dp) / tabWidth) + 0.5f).toInt().coerceIn(0, TABS.lastIndex)
-                            val from = dragX ?: 4.dp
-                            val target = tabWidth * idx + 4.dp
-                            dragX = null
-                            // 从松手位置平滑收拢到目标标签，避免先弹回旧位置再滑动
-                            scope.launch {
-                                pillAnim.snapTo(from)
-                                pillAnim.animateTo(target, spring(dampingRatio = 0.72f, stiffness = 520f))
-                            }
-                            onSelect(TABS[idx].route)
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TABS.forEach { tab ->
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(27.dp)).glassClickable { TabBarChrome.onSelect(tab.route) },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            val highlighted = TABS.indexOf(tab) == activeIndex
+                            Icon(tab.icon, contentDescription = tab.title, tint = if (highlighted) palette.accent else unselected, modifier = Modifier.size(22.dp))
+                            Text(
+                                tab.title,
+                                fontSize = 11.sp,
+                                fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (highlighted) palette.accent else unselected,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
                         }
                     }
-                },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            TABS.forEach { tab ->
-                val selected = tab.route == currentRoute
-                Column(
-                    modifier = Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(27.dp)).glassClickable { onSelect(tab.route) },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    val highlighted = TABS.indexOf(tab) == activeIndex
-                    Icon(tab.icon, contentDescription = tab.title, tint = if (highlighted) palette.accent else unselected, modifier = Modifier.size(22.dp))
-                    Text(
-                        tab.title,
-                        fontSize = 11.sp,
-                        fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (highlighted) palette.accent else unselected,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
                 }
             }
         }

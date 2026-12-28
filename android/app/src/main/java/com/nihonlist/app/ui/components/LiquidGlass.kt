@@ -18,6 +18,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -53,7 +54,11 @@ fun GlassBackdrop(
     refractionHeight: Dp = 12.dp,
     refractionOffset: Dp = 8.dp,
     dispersion: Float = 0.22f,
+    blurRadius: Float = 0.01f,
     interactive: Boolean = true,
+    /** 是否由本层自己把 Compose 触摸转发给玻璃 View；玻璃层与前景层分离时由前景层转发，这里设为 false。 */
+    pressSelf: Boolean = true,
+    onView: ((LiquidGlassView) -> Unit)? = null,
 ) {
     val palette = LocalPalette.current
     val shape = RoundedCornerShape(cornerRadius ?: 50.dp)
@@ -80,6 +85,7 @@ fun GlassBackdrop(
     DisposableEffect(host) {
         view.bind(host.source)
         host.overlay.addView(view, FrameLayout.LayoutParams(0, 0))
+        onView?.invoke(view)
         onDispose {
             (view.parent as? android.view.ViewGroup)?.removeView(view)
         }
@@ -94,15 +100,15 @@ fun GlassBackdrop(
         view.setTintColorGreen(tint.green)
         view.setTintColorBlue(tint.blue)
         view.setTintAlpha(alpha)
-        view.setBlurRadius(0.01f)
+        view.setBlurRadius(blurRadius)
         view.setDispersion(dispersion)
-        // 库的 setter 会把折射偏移钳制到 20dp 以上，小尺寸胶囊/圆按钮会在边缘把自身前景文字折射出重影；
-        // 这里通过字段直接设定更克制的折射范围（12dp 高度 / 8dp 偏移），再触发一次 updateConfig 写回。
+        // 库的 setter 会把折射高度钳制在 12–50dp、折射偏移钳制在 20–120dp；小尺寸胶囊/圆按钮若用默认的
+        // 70dp 偏移会在边缘把自身前景文字折射出重影，所以这里按控件尺寸设定折射范围并直接写回字段。
         tuneRefraction(view, with(density) { refractionHeight.toPx() }, with(density) { refractionOffset.toPx() })
     }
 
     // 把 Compose 侧的按压/拖动转发给 overlay 里的玻璃 View，触发库自带的按压高光与缩放（不拦截 Compose 点击）
-    val pressModifier = if (interactive && Build.VERSION.SDK_INT >= 33) Modifier.pointerInput(Unit) {
+    val pressModifier = if (interactive && pressSelf && Build.VERSION.SDK_INT >= 33) Modifier.pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val t0 = SystemClock.uptimeMillis()
@@ -167,3 +173,35 @@ private fun tuneRefraction(view: LiquidGlassView, heightPx: Float, offsetPx: Flo
 @Composable
 fun Modifier.glassClickable(enabled: Boolean = true, onClick: () -> Unit): Modifier =
     clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, enabled = enabled, onClick = onClick)
+
+/**
+ * 把 Compose 侧的按压/拖动转发给 overlay 里的玻璃 View，触发库自带的按压高光与缩放。
+ * 前景层（标签栏图标文字）与玻璃层分属两个 ComposeView 时，由前景层调用并传入玻璃 View。
+ * [xOffsetPx] 为玻璃 View 相对手势节点的水平偏移（透镜在标签栏中的位置）。
+ */
+@Composable
+fun Modifier.glassPressForward(viewProvider: () -> LiquidGlassView?, xOffsetPx: () -> Float): Modifier {
+    val currentView = rememberUpdatedState(viewProvider)
+    val currentOffset = rememberUpdatedState(xOffsetPx)
+    return Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            val view = currentView.value.invoke() ?: return@awaitEachGesture
+            val offX = currentOffset.value.invoke()
+            val t0 = SystemClock.uptimeMillis()
+            val e1 = MotionEvent.obtain(t0, t0, MotionEvent.ACTION_DOWN, down.position.x - offX, down.position.y, 0)
+            view.dispatchTouchEvent(e1); e1.recycle()
+            var upX = down.position.x - offX
+            var upY = down.position.y
+            while (true) {
+                val ev = awaitPointerEvent()
+                val change = ev.changes.firstOrNull { it.id == down.id } ?: break
+                if (!change.pressed) { upX = change.position.x - offX; upY = change.position.y; break }
+                val mv = MotionEvent.obtain(t0, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, change.position.x - offX, change.position.y, 0)
+                view.dispatchTouchEvent(mv); mv.recycle()
+            }
+            val e2 = MotionEvent.obtain(t0, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, upX, upY, 0)
+            view.dispatchTouchEvent(e2); e2.recycle()
+        }
+    }
+}

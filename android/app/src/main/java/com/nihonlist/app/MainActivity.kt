@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.ComposeView
 import com.nihonlist.app.ui.components.GlassHost
 import com.nihonlist.app.ui.components.LocalGlassHost
 import com.nihonlist.app.ui.nav.NihonListApp
+import com.nihonlist.app.ui.nav.TabBarChromeLayer
 import com.nihonlist.app.ui.theme.LocalPalette
 import com.nihonlist.app.ui.theme.NihonListTheme
 
@@ -33,6 +34,9 @@ class MainActivity : ComponentActivity() {
         }
         root.addView(composeView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // 顶层前景 ComposeView：只渲染底部标签栏的图标/文字与手势，画在玻璃之上（玻璃只折射其背后的页面内容）
+        val chromeView = ComposeView(this).apply { setBackgroundColor(android.graphics.Color.TRANSPARENT) }
+        root.addView(chromeView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
         val glassHost = GlassHost(composeView, overlay)
 
@@ -43,6 +47,11 @@ class MainActivity : ComponentActivity() {
                         NihonListApp()
                     }
                 }
+            }
+        }
+        chromeView.setContent {
+            NihonListTheme {
+                TabBarChromeLayer()
             }
         }
     }
