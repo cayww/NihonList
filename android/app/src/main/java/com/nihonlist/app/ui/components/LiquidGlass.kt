@@ -187,7 +187,7 @@ fun GlassBackdrop(
     )
 }
 
-private fun tuneRefraction(view: LiquidGlassView, heightPx: Float, offsetPx: Float) {
+internal fun tuneRefraction(view: LiquidGlassView, heightPx: Float, offsetPx: Float, dispersion: Float = Float.NaN) {
     try {
         val cls = LiquidGlassView::class.java
         val fh = cls.getDeclaredField("refractionHeight").apply { isAccessible = true }
@@ -195,11 +195,12 @@ private fun tuneRefraction(view: LiquidGlassView, heightPx: Float, offsetPx: Flo
         val fd = cls.getDeclaredField("dispersion").apply { isAccessible = true }
         fh.setFloat(view, heightPx)
         fo.setFloat(view, -offsetPx)
-        view.setDispersion(fd.getFloat(view))
+        view.setDispersion(if (dispersion.isNaN()) fd.getFloat(view) else dispersion)
     } catch (_: Throwable) {
         // 反射失败时退回库默认折射参数（20dp / 12dp），不影响玻璃基本效果
         view.setRefractionHeight(heightPx)
         view.setRefractionOffset(offsetPx)
+        if (!dispersion.isNaN()) view.setDispersion(dispersion)
     }
 }
 
