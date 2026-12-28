@@ -168,13 +168,17 @@ fun GlassBackdrop(
             val left = pos.x.roundToInt()
             val top = pos.y.roundToInt()
             val lp = (view.layoutParams as? FrameLayout.LayoutParams) ?: FrameLayout.LayoutParams(w, h)
-            if (lp.width != w || lp.height != h || lp.leftMargin != left || lp.topMargin != top) {
+            // 只在尺寸变化时改 layoutParams（会触发 requestLayout）；位置用 translation（x/y，纯绘制、不触发重新布局）。
+            // 透镜滑动/按压动画每帧都会改变位置，若每帧改 leftMargin，会在布局期间触发 requestLayout → 第二次布局扫描。
+            if (lp.width != w || lp.height != h) {
                 lp.width = w
                 lp.height = h
-                lp.leftMargin = left
-                lp.topMargin = top
+                lp.leftMargin = 0
+                lp.topMargin = 0
                 view.layoutParams = lp
             }
+            if (view.x != left.toFloat()) view.x = left.toFloat()
+            if (view.y != top.toFloat()) view.y = top.toFloat()
             val radius = cornerRadius?.let { with(density) { it.toPx() } } ?: (h / 2f)
             if (appliedRadius != radius) {
                 appliedRadius = radius

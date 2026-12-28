@@ -28,8 +28,8 @@ class MainActivity : ComponentActivity() {
         // 层级（自下而上）：
         //   stage（采样舞台）：页面 ComposeView → overlay（常驻玻璃：底栏胶囊 / 静止透镜 / 顶栏按钮，采样页面）
         //   chromeView（真实标签图标/文字/手势）
-        //   bubbleOverlay（按压气泡玻璃，位于最上层；采样 = 页面 + overlay 底栏胶囊玻璃 + chromeView 真实前景，
-        //                  即整条底部导航栏作为同一幅画面进入气泡，由气泡统一做折射/形变，不再单独采样图标副本）
+        //   bubbleOverlay（按压气泡玻璃，位于最上层；清透态采样 = 页面 + chromeView 真实前景图标/文字。
+        //                  不采样 overlay：否则气泡内会再叠出底栏胶囊玻璃与静止透镜的第二层灰影/重影）
         val root = FrameLayout(this)
         val stage = FrameLayout(this)
         val composeView = ComposeView(this)
@@ -47,15 +47,15 @@ class MainActivity : ComponentActivity() {
         }
         root.addView(stage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(chromeView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        // 气泡玻璃在最上层（高于真实前景层）：气泡内绘制它自己采样并经着色器折射后的整幅底栏画面
+        // 气泡玻璃在最上层（高于真实前景层）：气泡内绘制它自己采样并经着色器折射后的清透玻璃画面
         root.addView(bubbleOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
         val glassHost = GlassHost(composeView, overlay)
-        // 按压气泡：自研着色器玻璃——页面通道采样「页面 + overlay 底栏胶囊玻璃 + 真实前景图标/文字」，
-        // 即把底部导航栏整体纳入采样；图标通道仍用于落地/静止阶段以 1:1 清晰叠加前景
+        // 按压气泡：自研着色器玻璃——清透态页面通道采样「页面 + 真实前景图标/文字」（不含 overlay 的底栏玻璃），
+        // 气泡里看到的是被折射的页面内容与前景标签；图标通道在气泡可见期间以 1:1 清晰叠加前景
         if (android.os.Build.VERSION.SDK_INT >= 33) {
-            // 清透态=页面+底栏合成采样；落地/松手态自动退回纯页面采样
-            val bubbleLens = BubbleLensView(this, listOf(composeView), listOf(overlay, chromeView), chromeView).apply { alpha = 0f }
+            // 清透态=页面+前景图标/文字采样（不采样 overlay 底栏玻璃）；落地/松手态自动退回纯页面采样
+            val bubbleLens = BubbleLensView(this, listOf(composeView), listOf(chromeView), chromeView).apply { alpha = 0f }
             bubbleOverlay.addView(bubbleLens, FrameLayout.LayoutParams(0, 0))
             TabBarChrome.bubbleLens = bubbleLens
         }

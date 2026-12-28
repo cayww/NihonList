@@ -700,13 +700,17 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                 val left = (cx - bw / 2f).roundToInt()
                 val top = (cy - bh / 2f).roundToInt()
                 val lp = (view.layoutParams as? FrameLayout.LayoutParams) ?: FrameLayout.LayoutParams(bw, bh)
-                if (lp.width != bw || lp.height != bh || lp.leftMargin != left || lp.topMargin != top) {
+                // 尺寸固定为最大气泡矩形，只在尺寸变化时改 layoutParams（触发 requestLayout）；
+                // 位置每帧都在变（飞行/急刹/按压），用 translation 移动（纯绘制，不触发整棵树重新布局）
+                if (lp.width != bw || lp.height != bh) {
                     lp.width = bw
                     lp.height = bh
-                    lp.leftMargin = left
-                    lp.topMargin = top
+                    lp.leftMargin = 0
+                    lp.topMargin = 0
                     view.layoutParams = lp
                 }
+                if (view.x != left.toFloat()) view.x = left.toFloat()
+                if (view.y != top.toFloat()) view.y = top.toFloat()
             })
         }
     }
