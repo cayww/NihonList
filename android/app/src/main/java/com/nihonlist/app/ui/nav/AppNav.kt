@@ -219,7 +219,30 @@ private const val BAR_PRESS_SCALE_X = 0.017f
 private const val BAR_PRESS_SCALE_Y = 0.010f
 
 private var lensPressAnim: android.animation.ValueAnimator? = null
+private var lensFadeAnim: android.animation.ValueAnimator? = null
 private var lensPressAmount = 0f
+
+/** 气泡收拢到静止尺寸后，与静止透镜做一次短交叉淡入淡出（此时两者模糊/染色/折射参数已一致），避免瞬间跳变。 */
+private fun fadeBubbleToRest() {
+    val bubble = TabBarChrome.bubbleLens ?: return
+    lensFadeAnim?.cancel()
+    val fade = android.animation.ValueAnimator.ofFloat(1f, 0f)
+    fade.duration = 150L
+    fade.addUpdateListener { a ->
+        val v = a.animatedValue as Float
+        bubble.alpha = v
+        TabBarChrome.lensGlass?.alpha = 1f - v
+    }
+    fade.addListener(object : android.animation.AnimatorListenerAdapter() {
+        override fun onAnimationEnd(animation: android.animation.Animator) {
+            bubble.alpha = 0f
+            TabBarChrome.lensGlass?.alpha = 1f
+            TabBarChrome.sampleChrome?.alpha = 0f
+        }
+    })
+    fade.start()
+    lensFadeAnim = fade
+}
 
 /**
  * 按压标签栏时透镜膨胀成“液态放大镜”（对应 iOS 26 标签栏按压效果）：
@@ -242,16 +265,15 @@ private fun animateLensPress(pressed: Boolean) {
     }
     anim.addListener(object : android.animation.AnimatorListenerAdapter() {
         override fun onAnimationEnd(animation: android.animation.Animator) {
-            // 松手回弹结束后再切回静止透镜（气泡已随 pillX 滑到新标签位置）
+            // 松手回弹收拢到静止尺寸后，再与静止透镜交叉淡入淡出
             if (!pressed && lensPressAmount <= 0.001f) {
                 TabBarChrome.pressAmount = 0f
-                TabBarChrome.bubbleLens?.alpha = 0f
-                TabBarChrome.lensGlass?.alpha = 1f
-                TabBarChrome.sampleChrome?.alpha = 0f
+                fadeBubbleToRest()
             }
         }
     })
     if (pressed) {
+        lensFadeAnim?.cancel()
         TabBarChrome.lensGlass?.alpha = 0f
         TabBarChrome.sampleChrome?.alpha = 1f
         bubble.alpha = 1f
@@ -281,9 +303,7 @@ private fun popBubbleSettle() {
         override fun onAnimationEnd(animation: android.animation.Animator) {
             if (lensPressAmount <= 0.001f) {
                 TabBarChrome.pressAmount = 0f
-                TabBarChrome.bubbleLens?.alpha = 0f
-                TabBarChrome.lensGlass?.alpha = 1f
-                TabBarChrome.sampleChrome?.alpha = 0f
+                fadeBubbleToRest()
             }
         }
     })

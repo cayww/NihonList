@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.RuntimeShader
+import android.graphics.Shader
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
@@ -113,6 +114,8 @@ class BubbleLensView(context: Context, private val source: ViewGroup) : View(con
 
     private val node = RenderNode("BubbleLens")
     private val shader = RuntimeShader(SHADER)
+    private var cachedBlurSigma = -1f
+    private var cachedBlur: RenderEffect? = null
     private val locH = IntArray(2)
     private val locT = IntArray(2)
 
@@ -186,11 +189,22 @@ class BubbleLensView(context: Context, private val source: ViewGroup) : View(con
         shader.setFloatUniform("cornerRadius", shapeH / 2f)
         // 对齐 iOS 实测：折射只发生在靠近边缘的窄带内，中心区域（含居中的图标）完全不折射
         shader.setFloatUniform("refractionHeight", shapeH * 0.22f)
-        shader.setFloatUniform("refractionAmount", (9f + 8f * pc1) * density)
+        shader.setFloatUniform("refractionAmount", (10f + 7f * pc1) * density)
         shader.setFloatUniform("chromaticAberration", 0.05f + 0.75f * pc1)
         shader.setFloatUniform("tintColor", floatArrayOf(tintR, tintG, tintB))
         shader.setFloatUniform("tintAlpha", tintAlphaBase + (tintAlphaPressed - tintAlphaBase) * pc1)
-        node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"))
+        val shaderEffect = RenderEffect.createRuntimeShaderEffect(shader, "content")
+        // 收起时模糊度从 0 平滑升到静止透镜的 9px，使气泡与静止透镜外观衔接（避免收拢瞬间“变清晰/变模糊”跳变）
+        val blur = 9f * (1f - p.coerceIn(0f, 1f))
+        val effect = if (blur > 0.4f) {
+            val q = kotlin.math.round(blur * 2f) / 2f
+            if (q != cachedBlurSigma) {
+                cachedBlurSigma = q
+                cachedBlur = RenderEffect.createBlurEffect(q, q, Shader.TileMode.CLAMP)
+            }
+            RenderEffect.createChainEffect(shaderEffect, cachedBlur ?: shaderEffect)
+        } else shaderEffect
+        node.setRenderEffect(effect)
     }
 
     override fun onDraw(canvas: Canvas) {
