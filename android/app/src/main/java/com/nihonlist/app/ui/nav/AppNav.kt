@@ -10,6 +10,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.animation.core.VectorConverter
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -327,13 +331,16 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit, ba
         val selectedIndex = TABS.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
         // 选中标签的液态玻璃透镜：点击切换时弹簧滑动；按住拖动时透镜跟随手指（对应 iOS 26 标签栏交互玻璃）
         val density = androidx.compose.ui.platform.LocalDensity.current
-        val animatedX by animateDpAsState(
-            targetValue = tabWidth * selectedIndex + 4.dp,
-            animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
-            label = "tabPillX",
-        )
+        val scope = rememberCoroutineScope()
+        val pillAnim = remember(tabWidth) { androidx.compose.animation.core.Animatable(tabWidth * selectedIndex + 4.dp, Dp.VectorConverter) }
         var dragX by remember { mutableStateOf<Dp?>(null) }
-        val pillX = dragX ?: animatedX
+        val targetPillX = tabWidth * selectedIndex + 4.dp
+        androidx.compose.runtime.LaunchedEffect(targetPillX, tabWidth) {
+            if (dragX == null && pillAnim.value != targetPillX) {
+                pillAnim.animateTo(targetPillX, spring(dampingRatio = 0.72f, stiffness = 520f))
+            }
+        }
+        val pillX = dragX ?: pillAnim.value
         val lensScale by androidx.compose.animation.core.animateFloatAsState(if (dragX != null) 1.06f else 1f, label = "lensScale")
         // 拖动过程中透镜下方经过的标签高亮
         val activeIndex = dragX?.let { x -> (((x - 4.dp) / tabWidth) + 0.5f).toInt().coerceIn(0, TABS.lastIndex) } ?: selectedIndex
@@ -377,8 +384,15 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit, ba
                         }
                         if (dragging) {
                             val idx = ((((dragX ?: 4.dp) - 4.dp) / tabWidth) + 0.5f).toInt().coerceIn(0, TABS.lastIndex)
+                            val from = dragX ?: 4.dp
+                            val target = tabWidth * idx + 4.dp
                             dragX = null
-                            if (TABS[idx].route != currentRoute) onSelect(TABS[idx].route)
+                            // 从松手位置平滑收拢到目标标签，避免先弹回旧位置再滑动
+                            scope.launch {
+                                pillAnim.snapTo(from)
+                                pillAnim.animateTo(target, spring(dampingRatio = 0.72f, stiffness = 520f))
+                            }
+                            onSelect(TABS[idx].route)
                         }
                     }
                 },
