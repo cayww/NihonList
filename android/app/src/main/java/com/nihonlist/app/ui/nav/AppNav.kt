@@ -202,6 +202,13 @@ object TabBarChrome {
     var pressAmount by mutableStateOf(0f)
     /** 当前手指按住的标签下标（-1 表示未按住），按压时该标签图标也随气泡放大。 */
     var pressedIndex by mutableStateOf(-1)
+    /** 页面 ComposeView（静止玻璃采样源）/ 采样舞台（气泡采样源：页面 + 标签前景副本）。 */
+    var restSource: android.view.ViewGroup? = null
+    var bubbleSource: android.view.ViewGroup? = null
+    /** 只在按压时显示的前景副本 ComposeView（供气泡采样图标/文字）。 */
+    var sampleChrome: android.view.View? = null
+    /** 按压气泡玻璃 View（位于顶层 bubbleOverlay）。 */
+    var bubbleGlass: com.qmdeve.liquidglass.widget.LiquidGlassView? = null
 }
 
 private var lensPressAnim: android.animation.ValueAnimator? = null
@@ -209,14 +216,14 @@ private var lensPressAmount = 0f
 
 /**
  * 按压标签栏时透镜膨胀成“液态放大镜”（对应 iOS 26 标签栏按压效果）：
- * 透镜放大到约 1.3 倍并溢出胶囊，同时增强折射与色散（边缘出现彩虹），染色变浅；松手带过冲回弹。
+ * 静止透镜（采样页面）隐藏，气泡玻璃（采样 页面 + 标签前景副本）显示并横向 1.52x / 纵向 1.26x 过冲膨胀，
+ * 图标/文字与页面内容一起被折射、边缘出现彩虹；松手从当前位置回弹收拢，结束后切回静止透镜。
  */
 private fun animateLensPress(pressed: Boolean) {
-    val view = TabBarChrome.lensGlass ?: return
+    val bubble = TabBarChrome.bubbleGlass ?: return
     lensPressAnim?.cancel()
     val from = lensPressAmount
     val to = if (pressed) 1f else 0f
-    val density = view.resources.displayMetrics.density
     val anim = android.animation.ValueAnimator.ofFloat(from, to)
     anim.duration = if (pressed) 300L else 260L
     anim.interpolator = android.view.animation.OvershootInterpolator(if (pressed) 2.2f else 1.6f)
@@ -225,21 +232,26 @@ private fun animateLensPress(pressed: Boolean) {
         lensPressAmount = v
         TabBarChrome.pressAmount = v.coerceIn(0f, 1.3f)
         // 横向拉伸比纵向更大，形成 iOS 那种横跨约 1.5 格、略微鼓出胶囊的液态气泡
-        view.scaleX = (1f + 0.52f * v).coerceAtLeast(0.8f)
-        view.scaleY = (1f + 0.26f * v).coerceAtLeast(0.8f)
+        bubble.scaleX = (1f + 0.52f * v).coerceAtLeast(0.8f)
+        bubble.scaleY = (1f + 0.26f * v).coerceAtLeast(0.8f)
+    }
+    anim.addListener(object : android.animation.AnimatorListenerAdapter() {
+        override fun onAnimationEnd(animation: android.animation.Animator) {
+            // 松手回弹结束后再切回静止透镜（气泡已随 pillX 滑到新标签位置）
+            if (!pressed && lensPressAmount <= 0.001f) {
+                TabBarChrome.bubbleGlass?.alpha = 0f
+                TabBarChrome.lensGlass?.alpha = 1f
+                TabBarChrome.sampleChrome?.alpha = 0f
+            }
+        }
+    })
+    if (pressed) {
+        TabBarChrome.lensGlass?.alpha = 0f
+        TabBarChrome.sampleChrome?.alpha = 1f
+        bubble.alpha = 1f
     }
     anim.start()
     lensPressAnim = anim
-    if (pressed) {
-        // 按压时变成“透明放大镜”：几乎不模糊/不染色，折射与色散拉满，边缘出现彩虹
-        view.setBlurRadius(1f)
-        view.setTintAlpha(TabBarChrome.lensTintPressed)
-        tuneRefraction(view, 24f * density, 30f * density, 1.0f)
-    } else {
-        view.setBlurRadius(20f)
-        view.setTintAlpha(TabBarChrome.lensTintBase)
-        tuneRefraction(view, 12f * density, 10f * density, 0.05f)
-    }
 }
 
 @Composable
@@ -450,6 +462,7 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
         // 选中玻璃透镜：对齐 iOS —— 浅色下是中性灰（黑底低透明 7.5%）+ 模糊，深色下是浅灰白（白底 10%）
         Box(Modifier.offset(x = pillX, y = TAB_LENS_TOP).width(lensWidth).height(TAB_LENS_HEIGHT)
             .graphicsLayer { scaleX = lensScale; scaleY = lensScale }) {
+            // 静止透镜：采样页面（不含标签前景），图标/文字在它上层保持清晰
             GlassBackdrop(
                 Modifier.matchParentSize(),
                 cornerRadius = TAB_LENS_HEIGHT / 2,
@@ -464,6 +477,22 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                 borderColor = if (palette.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.07f),
                 interactive = false,
                 onView = { TabBarChrome.lensGlass = it },
+            )
+            // 按压气泡（静止时 alpha=0）：采样“页面 + 标签前景副本”，图标/文字与页面内容一起进入折射
+            GlassBackdrop(
+                Modifier.matchParentSize(),
+                cornerRadius = TAB_LENS_HEIGHT / 2,
+                tintColor = if (palette.isDark) Color.White else Color.Black,
+                tintAlpha = if (palette.isDark) 0.04f else 0.02f,
+                refractionHeight = 20.dp,
+                refractionOffset = 20.dp,
+                dispersion = 0.9f,
+                blurRadius = 1f,
+                shadowElevation = 0.dp,
+                borderColor = if (palette.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.07f),
+                interactive = false,
+                bubbleLayer = true,
+                onView = { v -> v.alpha = 0f; TabBarChrome.bubbleGlass = v },
             )
         }
     }

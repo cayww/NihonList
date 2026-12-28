@@ -42,7 +42,14 @@ import kotlin.math.roundToInt
  * 对应 iOS 26 的 `.glassEffect(.regular)`：Android 13+ 由 AndroidLiquidGlassView 做真实折射/色散，
  * Android 12/12L 退化为半透明渐变 + 高光描边。
  */
-class GlassHost(val source: android.view.ViewGroup, val overlay: FrameLayout)
+class GlassHost(
+    val source: android.view.ViewGroup,
+    val overlay: FrameLayout,
+    /** 按压气泡玻璃的采样源（页面 + 标签栏前景副本），使其能折射标签图标/文字。 */
+    val bubbleSource: android.view.ViewGroup? = null,
+    /** 按压气泡玻璃所在的顶层 overlay（位于标签前景之上）。 */
+    val bubbleOverlay: FrameLayout? = null,
+)
 
 val LocalGlassHost = staticCompositionLocalOf<GlassHost?> { null }
 
@@ -67,6 +74,8 @@ fun GlassBackdrop(
     interactive: Boolean = true,
     /** 是否由本层自己把 Compose 触摸转发给玻璃 View；玻璃层与前景层分离时由前景层转发，这里设为 false。 */
     pressSelf: Boolean = true,
+    /** 渲染到顶层 bubbleOverlay 并采样 bubbleSource（包含标签图标/文字），用于按压气泡。 */
+    bubbleLayer: Boolean = false,
     onView: ((LiquidGlassView) -> Unit)? = null,
 ) {
     val palette = LocalPalette.current
@@ -91,10 +100,11 @@ fun GlassBackdrop(
     val view = remember { LiquidGlassView(context) }
     val borderView = remember { GlassBorderView(context) }
     var appliedRadius by remember { mutableFloatStateOf(-1f) }
+    val useBubble = bubbleLayer && host.bubbleOverlay != null && host.bubbleSource != null
 
     DisposableEffect(host) {
-        view.bind(host.source)
-        host.overlay.addView(view, FrameLayout.LayoutParams(0, 0))
+        view.bind(if (useBubble) host.bubbleSource!! else host.source)
+        (if (useBubble) host.bubbleOverlay!! else host.overlay).addView(view, FrameLayout.LayoutParams(0, 0))
         if (borderColor.alpha > 0f) {
             borderView.paint.color = borderColor.toArgb()
             borderView.strokePx = with(density) { 0.5.dp.toPx() }
