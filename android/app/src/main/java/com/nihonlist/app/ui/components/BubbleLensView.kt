@@ -47,10 +47,7 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
         // 只有 ~7dp，落地灰药丸会透出扭曲文字纹理，切回静止透镜时出现纹理跳变。
         private const val BLUR_REST_DP = 24f
         private const val BLUR_PRESS_PX = 6f
-        private const val EDGE_WIDTH_DP = 1.5f
-        // 静止/落地退霜灰药丸没有白边（iOS 实测），白边只在按压/飞行清透态随 press 渐入
-        private const val EDGE_OPACITY_REST = 0f
-        private const val EDGE_OPACITY_PRESS = 0.85f
+        // 任何状态（静止/按压/飞行/落地）都不画白色描边线：浅色下白边本就不明显，深色下会变成一圈突兀的亮边
         private const val LIGHT_ANGLE = -2.2f
         private const val LIGHT_STRENGTH = 0.35f
 
@@ -72,11 +69,9 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
             }
         """
 
-        /** 页面通道：模糊（由前置 RenderEffect 高斯模糊完成）+ 色散 + 染色 + 边缘光/白边。 */
+        /** 页面通道：模糊（由前置 RenderEffect 高斯模糊完成）+ 色散 + 染色 + 方向性边缘光（无白色描边线）。 */
         private val SHADER = (COMMON + """
             uniform shader content;
-            uniform float edgeW;
-            uniform float edgeOp;
             uniform float lightAng;
             uniform float light;
             uniform float grade;
@@ -119,13 +114,8 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
                 col += light * rim * pow(max(dot(g, Ld), 0.0), 2.0);
                 col += light * 0.45 * rim * pow(max(dot(g, -Ld), 0.0), 3.0);
 
-                // 外圈细白边
-                float line = 1.0 - smoothstep(0.0, edgeW, abs(d));
-                col = mix(col, half3(1.0), line * edgeOp);
-
                 float inside = 1.0 - smoothstep(-0.8, 0.8, d);
-                float a = max(inside, line * edgeOp);
-                return half4(col * a, a);
+                return half4(col * inside, inside);
             }
         """).trimIndent()
 
@@ -278,8 +268,6 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
         val restBlurPx = BLUR_REST_DP * density
         val defrost = 1f - pc
         val blurPx = BLUR_PRESS_PX + (restBlurPx - BLUR_PRESS_PX) * defrost * defrost * defrost
-        shader.setFloatUniform("edgeW", EDGE_WIDTH_DP * density)
-        shader.setFloatUniform("edgeOp", EDGE_OPACITY_REST + (EDGE_OPACITY_PRESS - EDGE_OPACITY_REST) * pc)
         shader.setFloatUniform("lightAng", LIGHT_ANGLE)
         shader.setFloatUniform("light", LIGHT_STRENGTH * pc)
         shader.setFloatUniform("grade", pc)
