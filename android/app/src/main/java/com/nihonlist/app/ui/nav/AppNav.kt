@@ -223,11 +223,15 @@ private const val BAR_PRESS_SCALE_Y = 0.010f
 
 private var lensPressAnim: android.animation.ValueAnimator? = null
 private var lensFadeAnim: android.animation.ValueAnimator? = null
+/** 落地交接淡入淡出：气泡淡出、静止透镜（落地灰按钮）继承形变淡入。 */
+private var landingFadeAnim: android.animation.ValueAnimator? = null
 private var lensPressAmount = 0f
 
 /** 气泡收拢到 press=0（外观已与静止透镜一致）后直接切换成静止透镜：不交叉淡入，任何时刻都只有一枚透镜存在。 */
 private fun finishBubbleToRest() {
     lensFadeAnim?.cancel()
+    landingFadeAnim?.cancel()
+    landingFadeAnim = null
     TabBarChrome.bubbleLens?.let {
         it.alpha = 0f
         it.stretchX = 1f
@@ -276,6 +280,8 @@ private fun animateLensPress(pressed: Boolean) {
     if (pressed) {
         // 静止透镜 → 气泡：press=0 时气泡外观与静止透镜一致，直接切换后由 press 动画拉伸成气泡（单一形状 morph，不叠加两枚透镜）
         lensFadeAnim?.cancel()
+        landingFadeAnim?.cancel()
+        landingFadeAnim = null
         TabBarChrome.lensGlass?.alpha = 0f
         TabBarChrome.coverActive = true
         bubble.alpha = 1f
@@ -524,6 +530,8 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
         LaunchedEffect(targetPillX, tabWidth, dragX == null, pressedIndexNow) {
             if (dragX != null || pressedIndexNow >= 0) {
                 // 清掉被打断的飞行拉伸/急刹进度，避免残留形变叠加到按压态
+                landingFadeAnim?.cancel()
+                landingFadeAnim = null
                 moveT.snapTo(0f)
                 sloshT.snapTo(0f)
                 return@LaunchedEffect
@@ -560,9 +568,23 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                     val sloshJob = launch {
                         sloshT.animateTo(1f, androidx.compose.animation.core.tween(durationMillis = 250, easing = androidx.compose.animation.core.LinearEasing))
                     }
+                    // 落地灰按钮（静止透镜）继承气泡的当前形状/大小与弹簧急刹形变：气泡 90ms 淡出、透镜同步淡入，
+                    // 两者共用同一 slosh 形变（气泡 stretchX/Y / 透镜 graphicsLayer），交接期间形状大小完全一致
+                    val lensView = TabBarChrome.lensGlass
+                    landingFadeAnim?.cancel()
+                    landingFadeAnim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+                        duration = 90L
+                        interpolator = android.view.animation.DecelerateInterpolator()
+                        addUpdateListener { a ->
+                            val v = a.animatedValue as Float
+                            bubble.alpha = 1f - v
+                            lensView?.alpha = v
+                        }
+                        start()
+                    }
                     animatePressTo(bubble, lensPressAmount, 0f, 80L, android.view.animation.DecelerateInterpolator())
                     sloshJob.join()
-                    // 4) 形状已还原为静止尺寸 → 切回静止透镜（单一透镜即时交接）
+                    // 4) 急刹弹簧回落完成 → 形状还原为静止尺寸，切回静止透镜（此时透镜已完全接管）
                     finishBubbleToRest()
                 } else {
                     pillAnim.animateTo(targetPillX, spring(dampingRatio = 0.82f, stiffness = 420f))
@@ -572,6 +594,11 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
         val pillX = (dragX ?: pillAnim.value).coerceIn(minLensX, maxLensX)
         val moveTv = moveT.value
         val sloshTv = sloshT.value
+        // 飞行拉伸与到位急刹进度（气泡与落地灰按钮共用同一组形变，交接时形状/大小/弹簧状态完全继承）
+        val flightNow = kotlin.math.sin(Math.PI * moveTv).toFloat()
+        val sloshNow = if (sloshTv > 0f && sloshTv < 1f) {
+            kotlin.math.sin(Math.PI * Math.pow(sloshTv.toDouble(), 0.55).toFloat()).toFloat()
+        } else 0f
         SideEffect {
             TabBarChrome.lensX = pillX
             // 整条胶囊随按压轻微放大；气泡中心跟着缩放到新位置
@@ -584,12 +611,8 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
             TabBarChrome.bubbleLens?.let { b ->
                 b.shiftX = with(density) { shiftDp.toPx() }
                 // 飞行：沿移动方向拉长（sin 曲线，峰值 1.34）；到位急刹：宽度收窄 8% + 高度鼓出 17% 再阻尼回落
-                val flight = kotlin.math.sin(Math.PI * moveTv).toFloat()
-                val slosh = if (sloshTv > 0f && sloshTv < 1f) {
-                    kotlin.math.sin(Math.PI * Math.pow(sloshTv.toDouble(), 0.55).toFloat()).toFloat()
-                } else 0f
-                b.stretchX = 1f + 0.34f * flight - 0.08f * slosh
-                b.stretchY = 1f + 0.17f * slosh
+                b.stretchX = 1f + 0.34f * flightNow - 0.08f * sloshNow
+                b.stretchY = 1f + 0.17f * sloshNow
             }
             // 图标高亮跟随气泡覆盖（iOS 实测）：被气泡盖住的标签变强调色；旧标签离开气泡后立即变黑（图标/文字本身不再放大）
             TabBarChrome.coverMask = if (!TabBarChrome.coverActive) FloatArray(TABS.size) else {
@@ -626,7 +649,11 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
         // 选中玻璃透镜（iOS 真机实测取样）：静止时是均匀浅灰药丸——约 38% 灰底 #D2D2D6（白底 254→234、淡紫底 241→227）
         // 叠加 16dp 模糊把背后文字溶解（比 24dp 更通透，与气泡落地灰药丸的 BLUR_REST_DP=16 一致）；无描边。按压时由气泡接管变清透玻璃。
         Box(Modifier.offset(x = pillX, y = TAB_LENS_TOP).width(lensWidth).height(TAB_LENS_HEIGHT)
-            .graphicsLayer { scaleX = lensScale; scaleY = lensScale }) {
+            // 静止透镜继承气泡消失时的形变与弹簧状态：到位急刹的收窄/鼓出与回落同样作用在落地灰按钮上
+            .graphicsLayer {
+                scaleX = lensScale * (1f - 0.08f * sloshNow)
+                scaleY = lensScale * (1f + 0.17f * sloshNow)
+            }) {
             // 静止透镜：采样页面（不含标签前景），图标/文字在它上层保持清晰
             GlassBackdrop(
                 Modifier.matchParentSize(),
