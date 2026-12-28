@@ -11,6 +11,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
+import com.nihonlist.app.ui.components.BubbleLensView
 import com.nihonlist.app.ui.components.GlassHost
 import com.nihonlist.app.ui.components.LocalGlassHost
 import com.nihonlist.app.ui.nav.NihonListApp
@@ -54,10 +55,14 @@ class MainActivity : ComponentActivity() {
         root.addView(chromeView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(bubbleOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
-        val glassHost = GlassHost(composeView, overlay, bubbleSource = stage, bubbleOverlay = bubbleOverlay)
-        TabBarChrome.restSource = composeView
-        TabBarChrome.bubbleSource = stage
+        val glassHost = GlassHost(composeView, overlay)
         TabBarChrome.sampleChrome = sampleChrome
+        // 按压气泡：自研着色器玻璃（采样 stage = 页面 + 标签前景副本），布局由 Compose 侧定位
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            val bubbleLens = BubbleLensView(this, stage).apply { alpha = 0f }
+            bubbleOverlay.addView(bubbleLens, FrameLayout.LayoutParams(0, 0))
+            TabBarChrome.bubbleLens = bubbleLens
+        }
 
         composeView.setContent {
             CompositionLocalProvider(LocalGlassHost provides glassHost) {

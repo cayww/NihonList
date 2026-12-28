@@ -15,6 +15,10 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import kotlin.math.roundToInt
+import android.widget.FrameLayout
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -22,6 +26,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import com.nihonlist.app.ui.components.GlassBackdrop
 import com.nihonlist.app.ui.components.glassClickable
 import com.nihonlist.app.ui.components.glassPressForward
+import com.nihonlist.app.ui.components.BubbleLensView
 import com.nihonlist.app.ui.components.tuneRefraction
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.offset
@@ -195,20 +200,10 @@ object TabBarChrome {
     /** 透镜当前水平位置（相对标签栏左边缘，含弹簧动画），供前景层转发按压高光时换算坐标。 */
     var lensX: Dp = 4.dp
     var lensGlass: com.qmdeve.liquidglass.widget.LiquidGlassView? = null
-    /** 透镜基础 / 按压膨胀时的染色透明度。 */
-    var lensTintBase = 0.075f
-    var lensTintPressed = 0.02f
-    /** 按压膨胀进度（带过冲），前景层据此放大当前选中标签的图标/文字。 */
-    var pressAmount by mutableStateOf(0f)
-    /** 当前手指按住的标签下标（-1 表示未按住），按压时该标签图标也随气泡放大。 */
-    var pressedIndex by mutableStateOf(-1)
-    /** 页面 ComposeView（静止玻璃采样源）/ 采样舞台（气泡采样源：页面 + 标签前景副本）。 */
-    var restSource: android.view.ViewGroup? = null
-    var bubbleSource: android.view.ViewGroup? = null
     /** 只在按压时显示的前景副本 ComposeView（供气泡采样图标/文字）。 */
     var sampleChrome: android.view.View? = null
-    /** 按压气泡玻璃 View（位于顶层 bubbleOverlay）。 */
-    var bubbleGlass: com.qmdeve.liquidglass.widget.LiquidGlassView? = null
+    /** 按压气泡玻璃（自研着色器 View，位于顶层 bubbleOverlay）。 */
+    var bubbleLens: com.nihonlist.app.ui.components.BubbleLensView? = null
 }
 
 private var lensPressAnim: android.animation.ValueAnimator? = null
@@ -217,29 +212,26 @@ private var lensPressAmount = 0f
 /**
  * 按压标签栏时透镜膨胀成“液态放大镜”（对应 iOS 26 标签栏按压效果）：
  * 静止透镜（采样页面）隐藏，气泡玻璃（采样 页面 + 标签前景副本）显示并横向 1.52x / 纵向 1.26x 过冲膨胀，
- * 图标/文字与页面内容一起被折射、边缘出现彩虹；松手从当前位置回弹收拢，结束后切回静止透镜。
+ * 气泡内整体光学放大（zoom）+ 边缘折射色散，图标/文字/页面内容一起被折射；松手从当前位置回弹收拢后切回静止透镜。
  */
 private fun animateLensPress(pressed: Boolean) {
-    val bubble = TabBarChrome.bubbleGlass ?: return
+    val bubble = TabBarChrome.bubbleLens ?: return
     lensPressAnim?.cancel()
     val from = lensPressAmount
     val to = if (pressed) 1f else 0f
     val anim = android.animation.ValueAnimator.ofFloat(from, to)
-    anim.duration = if (pressed) 300L else 260L
+    anim.duration = if (pressed) 320L else 280L
     anim.interpolator = android.view.animation.OvershootInterpolator(if (pressed) 2.2f else 1.6f)
     anim.addUpdateListener { a ->
         val v = a.animatedValue as Float
         lensPressAmount = v
-        TabBarChrome.pressAmount = v.coerceIn(0f, 1.3f)
-        // 横向拉伸比纵向更大，形成 iOS 那种横跨约 1.5 格、略微鼓出胶囊的液态气泡
-        bubble.scaleX = (1f + 0.52f * v).coerceAtLeast(0.8f)
-        bubble.scaleY = (1f + 0.26f * v).coerceAtLeast(0.8f)
+        bubble.press = v
     }
     anim.addListener(object : android.animation.AnimatorListenerAdapter() {
         override fun onAnimationEnd(animation: android.animation.Animator) {
             // 松手回弹结束后再切回静止透镜（气泡已随 pillX 滑到新标签位置）
             if (!pressed && lensPressAmount <= 0.001f) {
-                TabBarChrome.bubbleGlass?.alpha = 0f
+                TabBarChrome.bubbleLens?.alpha = 0f
                 TabBarChrome.lensGlass?.alpha = 1f
                 TabBarChrome.sampleChrome?.alpha = 0f
             }
@@ -420,8 +412,14 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
     SideEffect {
         TabBarChrome.route = currentRoute
         TabBarChrome.onSelect = onSelect
-        TabBarChrome.lensTintBase = if (palette.isDark) 0.10f else 0.075f
-        TabBarChrome.lensTintPressed = if (palette.isDark) 0.04f else 0.02f
+        TabBarChrome.bubbleLens?.let { b ->
+            val t = if (palette.isDark) Color.White else Color.Black
+            b.tintR = t.red
+            b.tintG = t.green
+            b.tintB = t.blue
+            b.tintAlphaBase = if (palette.isDark) 0.10f else 0.075f
+            b.tintAlphaPressed = if (palette.isDark) 0.04f else 0.02f
+        }
     }
     BoxWithConstraints(
         Modifier.fillMaxWidth().height(TAB_BAR_HEIGHT).widthIn(max = 520.dp),
@@ -478,22 +476,28 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                 interactive = false,
                 onView = { TabBarChrome.lensGlass = it },
             )
-            // 按压气泡（静止时 alpha=0）：采样“页面 + 标签前景副本”，图标/文字与页面内容一起进入折射
-            GlassBackdrop(
-                Modifier.matchParentSize(),
-                cornerRadius = TAB_LENS_HEIGHT / 2,
-                tintColor = if (palette.isDark) Color.White else Color.Black,
-                tintAlpha = if (palette.isDark) 0.04f else 0.02f,
-                refractionHeight = 20.dp,
-                refractionOffset = 20.dp,
-                dispersion = 0.9f,
-                blurRadius = 1f,
-                shadowElevation = 0.dp,
-                borderColor = if (palette.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.07f),
-                interactive = false,
-                bubbleLayer = true,
-                onView = { v -> v.alpha = 0f; TabBarChrome.bubbleGlass = v },
-            )
+            // 按压气泡（自研着色器玻璃，静止时 alpha=0）：布局为最大气泡矩形，居中于透镜
+            Box(Modifier.matchParentSize().onGloballyPositioned { coords ->
+                val view = TabBarChrome.bubbleLens ?: return@onGloballyPositioned
+                val w = coords.size.width
+                val h = coords.size.height
+                if (w <= 0 || h <= 0) return@onGloballyPositioned
+                val pos = coords.positionInRoot()
+                val cx = pos.x + w / 2f
+                val cy = pos.y + h / 2f
+                val bw = (w * BubbleLensView.MAX_SCALE_X).roundToInt()
+                val bh = (h * BubbleLensView.MAX_SCALE_Y).roundToInt()
+                val left = (cx - bw / 2f).roundToInt()
+                val top = (cy - bh / 2f).roundToInt()
+                val lp = (view.layoutParams as? FrameLayout.LayoutParams) ?: FrameLayout.LayoutParams(bw, bh)
+                if (lp.width != bw || lp.height != bh || lp.leftMargin != left || lp.topMargin != top) {
+                    lp.width = bw
+                    lp.height = bh
+                    lp.leftMargin = left
+                    lp.topMargin = top
+                    view.layoutParams = lp
+                }
+            })
         }
     }
 }
@@ -521,7 +525,6 @@ fun TabBarChromeLayer() {
                         .pointerInput(tabWidth) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
-                                TabBarChrome.pressedIndex = ((down.position.x.toDp() + TAB_ROW_PADDING) / tabWidth).toInt().coerceIn(0, TABS.lastIndex)
                                 animateLensPress(true)
                                 try {
                                     val slop = viewConfiguration.touchSlop
@@ -553,27 +556,16 @@ fun TabBarChromeLayer() {
                                         TabBarChrome.onSelect(TABS[idx].route)
                                     }
                                 } finally {
-                                    TabBarChrome.pressedIndex = -1
                                     animateLensPress(false)
                                 }
                             }
                         },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val pressAmount = TabBarChrome.pressAmount
-                    val pressedIndex = TabBarChrome.pressedIndex
                     TABS.forEach { tab ->
                         val tabIndex = TABS.indexOf(tab)
-                        // 按压膨胀时选中标签与按住的标签图标/文字随气泡一起放大（对应 iOS 按压时气泡内的图标被放大）
-                        val contentScale = when {
-                            pressAmount == 0f -> 1f
-                            tabIndex == selectedIndex -> 1f + 0.28f * pressAmount
-                            tabIndex == pressedIndex -> 1f + 0.18f * pressAmount
-                            else -> 1f
-                        }
                         Column(
                             modifier = Modifier.weight(1f).fillMaxHeight()
-                                .graphicsLayer { scaleX = contentScale; scaleY = contentScale }
                                 .clip(RoundedCornerShape(TAB_LENS_HEIGHT / 2)).glassClickable { TabBarChrome.onSelect(tab.route) },
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
