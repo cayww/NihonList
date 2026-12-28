@@ -73,6 +73,8 @@ struct QuizView: View {
     @State private var scope: QuizScope
     @State private var selectedBookIDs: Set<String>
     @State private var autoRemoveCorrect: Bool
+    /// 答完自动发音开关（拼词 / 拼句 / 强化测试共用，可在各练习设置页关闭）。
+    @AppStorage("practiceAutoSpeak") private var autoSpeak = true
     @State private var showFilter = false
     @State private var mode: QuizMode = .wordToMeaning
     @State private var questions: [QuizQuestion] = []
@@ -193,8 +195,9 @@ struct QuizView: View {
                 }
             }
 
-            if bookOnly {
-                Section("正确作答后") {
+            Section(bookOnly ? "正确作答后" : "答题后") {
+                Toggle("答完自动发音", isOn: $autoSpeak)
+                if bookOnly {
                     Toggle("自动移出生词本", isOn: $autoRemoveCorrect)
                 }
             }
@@ -322,20 +325,31 @@ struct QuizView: View {
                         .font(.system(size: 16))
                         .foregroundColor(.secondary)
                 }
+                if selected != nil {
+                    PracticeSpeakerButton { play(q.word) }
+                        .padding(.top, 2)
+                }
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
 
         case .meaningToWord:
-            Text(store.meaning(for: q.word))
-                .font(.system(size: 20, weight: .medium))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 16)
+            VStack(spacing: 8) {
+                Text(store.meaning(for: q.word))
+                    .font(.system(size: 20, weight: .medium))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                if selected != nil {
+                    PracticeSpeakerButton { play(q.word) }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 16)
 
         case .listening:
+            // 听音选义的喇叭是题面本身（答题前必须可播放），不随答完状态隐藏；
+            // 其余题型在答完前不显示喇叭，也不自动发音。
             VStack(spacing: 10) {
                 Button {
                     play(q.word)
@@ -580,6 +594,7 @@ struct QuizView: View {
         if correct && bookOnly && autoRemoveCorrect {
             store.unstar(q.word)
         }
+        if autoSpeak { play(q.word) }
     }
 
     private func advance() {

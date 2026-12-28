@@ -25,6 +25,8 @@ struct GrammarSpellingView: View {
     @Namespace private var tileNamespace
     @AppStorage("grammarSpellingInputMode") private var inputModeRaw = SpellingInputMode.tiles.rawValue
     @AppStorage("grammarSpellingForm") private var formRaw = SpellingForm.kana.rawValue
+    /// 答完自动发音开关（拼词 / 拼句 / 强化测试共用，可在各练习设置页关闭）。
+    @AppStorage("practiceAutoSpeak") private var autoSpeak = true
     @FocusState private var answerFocused: Bool
 
     private var motionAllowed: Bool { appAnimationsEnabled && !reduceMotion }
@@ -222,6 +224,7 @@ struct GrammarSpellingView: View {
                 Text(spellingForm.explanation)
                     .font(.system(size: 13))
                     .foregroundColor(.secondary)
+                Toggle("答完自动发音", isOn: $autoSpeak)
             } header: {
                 Text("拼句设置")
             } footer: {
@@ -491,11 +494,14 @@ struct GrammarSpellingView: View {
     private func answerFeedback(_ item: GrammarSpellingItem) -> some View {
         if solved {
             VStack(spacing: 8) {
-                Text("✓ 正确：\(answerDisplayText(item))")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(.doneGreen)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 20)
+                HStack(spacing: 4) {
+                    Text("✓ 正确：\(answerDisplayText(item))")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(.doneGreen)
+                        .multilineTextAlignment(.center)
+                    PracticeSpeakerButton { playGrammar(item) }
+                }
+                .padding(.horizontal, 20)
 
                 if let point = GrammarStore.shared.point(id: item.id) {
                     let connections = grammarConnections(for: point)
@@ -779,6 +785,32 @@ struct GrammarSpellingView: View {
         }
     }
 
+    private func grammarPoint(for item: GrammarSpellingItem) -> GrammarPoint? {
+        GrammarStore.shared.point(id: item.id)
+            ?? GrammarStore.shared.allItemsAcrossLibraries.first { $0.id == item.id }
+    }
+
+    /// 朗读答对题目的语法句型；题库条目找不到对应语法点时退回朗读答案本身。
+    private func playGrammar(_ item: GrammarSpellingItem) {
+        let raw: String
+        let speech: String
+        if let point = grammarPoint(for: item), let text = GrammarSpeech.patternText(point.pattern) {
+            raw = point.pattern
+            speech = text
+        } else if let text = GrammarSpeech.patternText(item.answer) {
+            raw = item.answer
+            speech = text
+        } else {
+            return
+        }
+        SpeechService.shared.speakExample(
+            rawText: raw,
+            fallbackSpeech: speech,
+            kind: .grammar,
+            rate: Float(store.settings.speechRate)
+        )
+    }
+
     private func saveCurrent() {
         guard current != nil else { return }
         savedStates[index] = SavedGrammarSpellState(
@@ -805,6 +837,7 @@ struct GrammarSpellingView: View {
                 registerCorrect(item)
             }
             ToolHaptic.success()
+            if autoSpeak { playGrammar(item) }
         } else {
             wrongCount += 1
             ToolHaptic.warning()
@@ -838,6 +871,7 @@ struct GrammarSpellingView: View {
             ToolHaptic.tap()
             if picked.count == chars.count {
                 ToolHaptic.success()
+                if autoSpeak { playGrammar(item) }
             }
         } else {
             wrongCount += 1

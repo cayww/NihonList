@@ -68,6 +68,8 @@ struct GrammarQuizView: View {
     @State private var scope: GrammarQuizScope
     @State private var selectedBookIDs: Set<String>
     @State private var autoRemoveCorrect: Bool
+    /// 答完自动发音开关（拼词 / 拼句 / 强化测试共用，可在各练习设置页关闭）。
+    @AppStorage("practiceAutoSpeak") private var autoSpeak = true
     @State private var showFilter = false
     @State private var mode: GrammarQuizMode = .patternToMeaning
     @State private var questions: [GrammarQuizQuestion] = []
@@ -191,8 +193,9 @@ struct GrammarQuizView: View {
                 }
             }
 
-            if bookOnly {
-                Section("正确作答后") {
+            Section(bookOnly ? "正确作答后" : "答题后") {
+                Toggle("答完自动发音", isOn: $autoSpeak)
+                if bookOnly {
                     Toggle("自动移出语法本", isOn: $autoRemoveCorrect)
                 }
             }
@@ -317,18 +320,26 @@ struct GrammarQuizView: View {
                 Text(promptSubtitle(q.point))
                     .font(.system(size: 15))
                     .foregroundColor(.secondary)
+                if selected != nil {
+                    PracticeSpeakerButton { playGrammar(q.point) }
+                }
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
 
         case .meaningToPattern:
-            Text(meaningText(q.point))
-                .font(.system(size: 20, weight: .medium))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 16)
+            VStack(spacing: 8) {
+                Text(meaningText(q.point))
+                    .font(.system(size: 20, weight: .medium))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                if selected != nil {
+                    PracticeSpeakerButton { playGrammar(q.point) }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 16)
         }
     }
 
@@ -561,6 +572,17 @@ struct GrammarQuizView: View {
         if correct && bookOnly && autoRemoveCorrect {
             store.unstarGrammar(q.point.id)
         }
+        if autoSpeak { playGrammar(q.point) }
+    }
+
+    private func playGrammar(_ point: GrammarPoint) {
+        guard let speech = GrammarSpeech.patternText(point.pattern) else { return }
+        SpeechService.shared.speakExample(
+            rawText: point.pattern,
+            fallbackSpeech: speech,
+            kind: .grammar,
+            rate: Float(store.settings.speechRate)
+        )
     }
 
     private func advance() {

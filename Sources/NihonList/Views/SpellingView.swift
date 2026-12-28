@@ -24,6 +24,8 @@ struct SpellingView: View {
     @Namespace private var tileNamespace
     @AppStorage("spellingInputMode") private var inputModeRaw = SpellingInputMode.tiles.rawValue
     @AppStorage("spellingForm") private var formRaw = SpellingForm.kana.rawValue
+    /// 答完自动发音开关（拼词 / 拼句 / 强化测试共用，可在各练习设置页关闭）。
+    @AppStorage("practiceAutoSpeak") private var autoSpeak = true
     @FocusState private var answerFocused: Bool
 
     private var motionAllowed: Bool { appAnimationsEnabled && !reduceMotion }
@@ -196,6 +198,7 @@ struct SpellingView: View {
                 Text(spellingForm.explanation)
                     .font(.system(size: 13))
                     .foregroundColor(.secondary)
+                Toggle("答完自动发音", isOn: $autoSpeak)
             } header: {
                 Text("拼词设置")
             } footer: {
@@ -498,9 +501,12 @@ struct SpellingView: View {
         let hasKanjiForm = w.w != w.k
         let accent = w.a?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return VStack(spacing: 6) {
-            Text("✓ 正确")
-                .font(.system(size: 16, weight: .medium))
-                .foregroundColor(.doneGreen)
+            HStack(spacing: 4) {
+                Text("✓ 正确")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundColor(.doneGreen)
+                PracticeSpeakerButton { playWord(w) }
+            }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 if hasKanjiForm {
                     Text(w.w)
@@ -642,6 +648,10 @@ struct SpellingView: View {
         }
     }
 
+    private func playWord(_ word: VocabWord) {
+        SpeechService.shared.speak(word: word, rate: store.settings.speechRate)
+    }
+
     private func saveCurrent() {
         guard current != nil else { return }
         savedStates[index] = SavedSpellState(
@@ -668,6 +678,7 @@ struct SpellingView: View {
                 registerCorrect(word)
             }
             ToolHaptic.success()
+            if autoSpeak { playWord(word) }
         } else {
             wrongCount += 1
             ToolHaptic.warning()
@@ -701,6 +712,7 @@ struct SpellingView: View {
             ToolHaptic.tap()
             if picked.count == chars.count {
                 ToolHaptic.success()
+                if autoSpeak { playWord(word) }
             }
         } else {
             wrongCount += 1
