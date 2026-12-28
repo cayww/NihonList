@@ -242,11 +242,13 @@ private fun finishBubbleToRest() {
 /**
  * 按压标签栏时透镜膨胀成“液态放大镜”（对应 iOS 26 标签栏按压效果）：
  * 静止透镜（采样页面）隐藏，气泡玻璃（采样 页面 + 底栏胶囊玻璃 + 真实前景图标/文字）显示并横向 1.52x / 纵向 1.26x 过冲膨胀，
- * 气泡内整体光学放大（zoom）+ 边缘折射色散，图标/文字/页面内容一起被折射；松手从当前位置回弹收拢后切回静止透镜。
+ * 气泡内统一两端折射色散（图标/文字/胶囊不单独放大）；松手从当前位置回弹收拢后切回静止透镜。
  */
 private fun animateLensPress(pressed: Boolean) {
     if (pressed) TabBarChrome.pressActive = true
     val bubble = TabBarChrome.bubbleLens ?: return
+    // 按压清透态采样整条底栏；松手回缩时退回纯页面采样（页面磨砂+清晰前景），不会把底栏胶囊也糊进蒙版里
+    bubble.sampleBar = pressed
     lensPressAnim?.cancel()
     val from = lensPressAmount
     val to = if (pressed) 1f else 0f
@@ -537,6 +539,7 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                     TabBarChrome.lensGlass?.alpha = 0f
                     TabBarChrome.coverActive = true
                     bubble.alpha = 1f
+                    bubble.sampleBar = true
                     bubble.stretchX = 1f
                     bubble.stretchY = 1f
                     // 复位上一次可能被中途打断的急刹进度，避免残留的鼓出/收窄叠加到新的飞行上
@@ -550,6 +553,9 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                     pillAnim.animateTo(targetPillX, androidx.compose.animation.core.tween(durationMillis = 170, easing = androidx.compose.animation.core.FastOutSlowInEasing))
                     moveJob.join()
                     // 3) 到位急刹（像车厢里的水）：宽度收窄 + 高度鼓出再阻尼回落（约 250ms），同时退霜成灰药丸
+                    // 退霜阶段改用纯页面采样（叠加清晰前景）：若继续采样底栏合成图，会把胶囊+图标一起模糊成一块
+                    // 随后再消失的“模糊蒙版”；纯页面磨砂+清晰前景 = 静止透镜的样子，交接无蒙版
+                    bubble.sampleBar = false
                     sloshT.snapTo(0f)
                     val sloshJob = launch {
                         sloshT.animateTo(1f, androidx.compose.animation.core.tween(durationMillis = 250, easing = androidx.compose.animation.core.LinearEasing))

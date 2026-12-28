@@ -54,7 +54,8 @@ class MainActivity : ComponentActivity() {
         // 按压气泡：自研着色器玻璃——页面通道采样「页面 + overlay 底栏胶囊玻璃 + 真实前景图标/文字」，
         // 即把底部导航栏整体纳入采样；图标通道仍用于落地/静止阶段以 1:1 清晰叠加前景
         if (android.os.Build.VERSION.SDK_INT >= 33) {
-            val bubbleLens = BubbleLensView(this, listOf(composeView, overlay, chromeView), chromeView).apply { alpha = 0f }
+            // 清透态=页面+底栏合成采样；落地/松手态自动退回纯页面采样
+            val bubbleLens = BubbleLensView(this, listOf(composeView), listOf(overlay, chromeView), chromeView).apply { alpha = 0f }
             bubbleOverlay.addView(bubbleLens, FrameLayout.LayoutParams(0, 0))
             TabBarChrome.bubbleLens = bubbleLens
         }

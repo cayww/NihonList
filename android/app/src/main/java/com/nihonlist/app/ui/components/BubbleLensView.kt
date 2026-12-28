@@ -28,7 +28,13 @@ import androidx.annotation.RequiresApi
  *  - 到位急刹（slosh）：宽度略收窄（-8%）的同时高度鼓出（+17%），再阻尼回落还原——像车厢里的水。
  */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-class BubbleLensView(context: Context, private val pageSources: List<View>, private val chromeSource: View? = null) : View(context) {
+class BubbleLensView(
+    context: Context,
+    private val pageSources: List<View>,
+    /** 叠在页面之上的底栏采样源（overlay 胶囊玻璃 + 真实前景图标/文字），仅清透按压/飞行阶段参与采样。 */
+    private val barSources: List<View> = emptyList(),
+    private val chromeSource: View? = null,
+) : View(context) {
 
     companion object {
         /** 视图布局相对静止透镜的最大倍率（需覆盖膨胀、拉伸与急刹鼓出）。 */
@@ -108,9 +114,9 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
                 half4 cb = content.eval(bp - ca);
                 half3 s = half3(cr.r, cg.g, cb.b);
 
-                // 冷白提亮 + 顶部内阴影（随 press 渐入，静止时与静止透镜一致）
-                half3 col = mix(s, s * 1.06 + half3(0.015, 0.025, 0.048), grade);
-                col += smoothstep(b.y * 0.35, -b.y * 1.1, p.y) * half3(0.055, 0.075, 0.105) * grade;
+                // 中性提亮 + 顶部内阴影（不带蓝色偏：三个通道同值；随 press 渐入，静止时与静止透镜一致）
+                half3 col = mix(s, s * 1.04 + half3(0.015), grade);
+                col += smoothstep(b.y * 0.35, -b.y * 1.1, p.y) * half3(0.055) * grade;
                 col = mix(col, tintColor, tintAlpha);
 
                 // 方向性边缘光
@@ -195,6 +201,13 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
             invalidate()
         }
 
+    /**
+     * true（按压/飞行清透态）：页面通道采样「页面 + overlay 底栏玻璃 + 真实前景」，整条底栏进入气泡；
+     * false（松手/落地退霜/淡出态）：只采样页面，避免把底栏胶囊与图标一起糊成一块模糊蒙版
+     * （落地灰药丸应由 页面磨砂 + 顶部 1:1 清晰前景 组成，与静止透镜一致）。
+     */
+    var sampleBar = true
+
     var tintR = 0f
     var tintG = 0f
     var tintB = 0f
@@ -255,7 +268,9 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
         val w = width
         val h = height
         if (w == 0 || h == 0) return
-        recordInto(node, pageSources, w, h)
+        // 清透态采样整条底栏；松手/落地/淡出态只采样页面（灰药丸=页面磨砂+清晰前景，不出现模糊蒙版）
+        val sources = if (sampleBar && barSources.isNotEmpty()) pageSources + barSources else pageSources
+        recordInto(node, sources, w, h)
 
         val density = resources.displayMetrics.density
         val p = press.coerceAtLeast(0f)
