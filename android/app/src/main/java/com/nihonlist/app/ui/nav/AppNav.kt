@@ -625,6 +625,7 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
         val pillX = (dragX ?: pillAnim.value).coerceIn(minLensX, maxLensX)
         val moveTv = moveT.value
         val sloshTv = sloshT.value
+        val lensScale by androidx.compose.animation.core.animateFloatAsState(if (dragX != null) 1.04f else 1f, label = "lensScale")
         SideEffect {
             TabBarChrome.lensX = pillX
             // 整条胶囊随按压轻微放大；气泡中心跟着缩放到新位置
@@ -632,6 +633,18 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
             TabBarChrome.barGlass?.let { bg ->
                 bg.scaleX = 1f + BAR_PRESS_SCALE_X * p
                 bg.scaleY = 1f + BAR_PRESS_SCALE_Y * p
+            }
+            // 静止透镜本体的缩放（直接改 View 的 scaleX/scaleY，纯渲染变换，不影响 Compose 坐标/气泡定位）：
+            //  - 拖动时 1.04x；按压交接区间与点按落地收拢随 pressAmount：(1+0.37p, 1+0.26p)；
+            //  - 落地急刹 sloshT：宽度收窄 8% + 高度鼓出 17%。公式与气泡形状一致，交接时尺寸严丝合缝。
+            run {
+                val sloshCurve = if (sloshTv > 0f && sloshTv < 1f) {
+                    kotlin.math.sin(Math.PI * Math.pow(sloshTv.toDouble(), 0.55).toFloat()).toFloat()
+                } else 0f
+                TabBarChrome.lensGlass?.let { lg ->
+                    lg.scaleX = lensScale * (1f + 0.37f * p) * (1f - 0.08f * sloshCurve)
+                    lg.scaleY = lensScale * (1f + 0.26f * p) * (1f + 0.17f * sloshCurve)
+                }
             }
             val shiftDp = (pillX + lensWidth / 2f - barWidth / 2f) * BAR_PRESS_SCALE_X * p
             TabBarChrome.bubbleLens?.let { b ->
@@ -659,7 +672,6 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                 }
             }
         }
-        val lensScale by androidx.compose.animation.core.animateFloatAsState(if (dragX != null) 1.04f else 1f, label = "lensScale")
         // 整条胶囊玻璃（iOS 真机实测取样）：浅色下 ≈ 78% 浅灰白 #F6F6F8 + 模糊（白底 254→248、淡紫底 241→245），
         // 背后文字只剩很淡的虚影；深色下白 8%。底部柔和投影 + 细描边。模糊半径按反馈先 16→8dp、再调低到 5dp，背后内容更通透
         GlassBackdrop(
@@ -679,17 +691,7 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
         )
         // 选中玻璃透镜（iOS 真机实测取样）：静止时是均匀浅灰药丸——约 38% 灰底 #D2D2D6（白底 254→234、淡紫底 241→227）
         // 叠加 16dp 模糊把背后文字溶解（比 24dp 更通透，与气泡落地灰药丸的 BLUR_REST_DP=16 一致）；无描边。按压时由气泡接管变清透玻璃。
-        Box(Modifier.offset(x = pillX, y = TAB_LENS_TOP).width(lensWidth).height(TAB_LENS_HEIGHT)
-            .graphicsLayer {
-                // 静止透镜同时承担两段形变（与气泡形状公式一致）：
-                //  - 按压交接区间 / 点按落地收拢：pressAmount 驱动的尺寸缩放 (1+0.37p, 1+0.26p)；
-                //  - 落地急刹：宽度收窄 8% + 高度鼓出 17% 再阻尼回落（sloshT）。
-                val sl = sloshT.value
-                val sloshCurve = if (sl > 0f && sl < 1f) kotlin.math.sin(Math.PI * Math.pow(sl.toDouble(), 0.55).toFloat()).toFloat() else 0f
-                val ps = TabBarChrome.pressAmount
-                scaleX = lensScale * (1f + 0.37f * ps) * (1f - 0.08f * sloshCurve)
-                scaleY = lensScale * (1f + 0.26f * ps) * (1f + 0.17f * sloshCurve)
-            }) {
+        Box(Modifier.offset(x = pillX, y = TAB_LENS_TOP).width(lensWidth).height(TAB_LENS_HEIGHT)) {
             // 静止透镜：采样页面（不含标签前景），图标/文字在它上层保持清晰
             GlassBackdrop(
                 Modifier.matchParentSize(),
