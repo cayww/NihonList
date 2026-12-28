@@ -11,6 +11,7 @@ struct PracticeSpeakerButton: View {
                 .font(.system(size: 15, weight: .medium))
                 .foregroundColor(.brandAccent)
                 .frame(width: 34, height: 34)
+                .frame(width: 44, height: 44) // 视觉保持 34，触控区满足 44pt 最小点击尺寸
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

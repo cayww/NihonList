@@ -786,8 +786,7 @@ struct GrammarSpellingView: View {
     }
 
     private func grammarPoint(for item: GrammarSpellingItem) -> GrammarPoint? {
-        GrammarStore.shared.point(id: item.id)
-            ?? GrammarStore.shared.allItemsAcrossLibraries.first { $0.id == item.id }
+        GrammarStore.shared.pointInAnyLibrary(item.id)
     }
 
     /// 朗读答对题目的语法句型；题库条目找不到对应语法点时退回朗读答案本身。

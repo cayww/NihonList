@@ -925,6 +925,8 @@ struct BackupArchive: Codable {
     var examAnswers: [String: [String: Int]] = [:]
     var examSessions: [String: ExamSessionSnapshot]
     var settings: AppSettingsSnapshot
+    /// 五十音练习错题计数（仅本机数据，随备份导出/导入；旧备份缺失时为 nil）。
+    var kanaMistakes: [String: Int]? = nil
 }
 
 // MARK: - Learning tasks

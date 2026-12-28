@@ -13,7 +13,7 @@ struct KanaPracticeView: View {
     @AppStorage("practiceAutoSpeak") private var autoSpeak = true
 
     @State private var scope: KanaPracticeScope = .seion
-    @State private var scriptChoice: KanaPracticeScript = .hiragana
+    @State private var scriptChoice: KanaScriptKind = .hiragana
     @State private var mode: KanaPracticeMode = .mixed
     @State private var onlyMistakes = false
     @State private var questions: [KanaQuestion] = []
@@ -29,6 +29,7 @@ struct KanaPracticeView: View {
     @State private var remainingTiles: [KanaTile] = []
     @State private var pickedTiles: [String] = []
     @State private var wrongTileID: String?
+    @State private var wrongTileResetTask: Task<Void, Never>?
     @State private var shakeCounts: [String: Int] = [:]
     @State private var spellingSolved = false
     @State private var showHint = false
@@ -100,7 +101,7 @@ struct KanaPracticeView: View {
 
             Section("假名") {
                 Picker("假名", selection: $scriptChoice) {
-                    ForEach(KanaPracticeScript.allCases) { option in
+                    ForEach(KanaScriptKind.allCases) { option in
                         Text(option.title).tag(option)
                     }
                 }
@@ -460,7 +461,7 @@ struct KanaPracticeView: View {
                             Button {
                                 detailStroke = KanaStrokeItem(
                                     hira: item.hira,
-                                    display: item.display(scriptChoice.script),
+                                    display: item.display(scriptChoice),
                                     romaji: item.romaji
                                 )
                             } label: {
@@ -534,19 +535,13 @@ struct KanaPracticeView: View {
     }
 
     private func makeQuestion(for item: KanaItem) -> KanaQuestion {
-        let resolved: KanaPracticeMode
+        let resolved: KanaDrillKind
         if mode == .mixed {
-            resolved = [
-                KanaPracticeMode.kanaToRomaji,
-                .romajiToKana,
-                .listenToKana,
-                .hiraKataSwap,
-                .spelling,
-            ].randomElement() ?? .kanaToRomaji
+            resolved = KanaDrillKind.allCases.randomElement() ?? .kanaToRomaji
         } else {
-            resolved = mode
+            resolved = mode.drill ?? .kanaToRomaji
         }
-        let script = scriptChoice.script
+        let script = scriptChoice
 
         switch resolved {
         case .kanaToRomaji:
@@ -612,13 +607,7 @@ struct KanaPracticeView: View {
 
         case .spelling:
             let target = Array(item.display(script)).map(String.init)
-            var tiles: [KanaTile] = target.enumerated().map { KanaTile(id: "t\($0.offset)", ch: $0.element) }
-            let allChars = Set(KanaCatalog.allItems.map { $0.display(script) }).filter { $0.count == 1 }
-            let extras = allChars.filter { !target.contains($0) }.shuffled().prefix(max(2, 4 - target.count))
-            for (i, ch) in extras.enumerated() {
-                tiles.append(KanaTile(id: "x\(i)", ch: ch))
-            }
-            tiles.shuffle()
+            let tiles = KanaCatalog.spellingTiles(answer: item.display(script), script: script)
             return KanaQuestion(
                 item: item,
                 mode: resolved,
@@ -631,43 +620,20 @@ struct KanaPracticeView: View {
                 targetChars: target
             )
 
-        case .mixed:
-            return makeQuestion(for: item)
         }
     }
 
     private func romajiOptions(correct: String, item: KanaItem) -> [String] {
-        var values: [String] = []
-        let sameGroup = scopeItems.filter { $0.romaji != correct }.shuffled()
-        let others = KanaCatalog.allItems.filter { $0.romaji != correct }.shuffled()
-        for candidate in sameGroup + others {
-            if !values.contains(candidate.romaji) {
-                values.append(candidate.romaji)
-                if values.count == 3 { break }
-            }
-        }
-        var options = [correct] + values
-        options.shuffle()
-        return options
+        KanaCatalog.romajiOptions(correct: correct, item: item, pool: scopeItems)
     }
 
     private func kanaOptions(correct: String, script: KanaScriptKind, item: KanaItem) -> [String] {
-        var values: [String] = []
-        let sameGroup = scopeItems.filter { $0.hira != item.hira && $0.romaji != item.romaji }.shuffled()
-        let others = KanaCatalog.allItems.filter { $0.hira != item.hira && $0.romaji != item.romaji }.shuffled()
-        for candidate in sameGroup + others {
-            let display = candidate.display(script)
-            if display != correct && !values.contains(display) {
-                values.append(display)
-                if values.count == 3 { break }
-            }
-        }
-        var options = [correct] + values
-        options.shuffle()
-        return options
+        KanaCatalog.kanaOptions(correct: correct, script: script, item: item, pool: scopeItems)
     }
 
     private func resetForNewQuestion() {
+        wrongTileResetTask?.cancel()
+        wrongTileResetTask = nil
         selected = nil
         spellingSolved = false
         pickedTiles = []
@@ -719,10 +685,17 @@ struct KanaPracticeView: View {
             } else {
                 wrongTileID = tile.id
             }
-            let tid = tile.id
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                if wrongTileID == tid { wrongTileID = nil }
-            }
+            scheduleWrongTileReset(tile.id)
+        }
+    }
+
+    /// 错误卡片高亮 0.35 秒后自动清除；用可取消 Task，切题或再次点错时取消旧任务。
+    private func scheduleWrongTileReset(_ tileID: String) {
+        wrongTileResetTask?.cancel()
+        wrongTileResetTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard !Task.isCancelled, wrongTileID == tileID else { return }
+            wrongTileID = nil
         }
     }
 
@@ -746,15 +719,20 @@ struct KanaPracticeView: View {
             correctCount += 1
             if let count = mistakes[item.hira], count > 0 {
                 mistakes[item.hira] = count - 1
-                KanaMistakeStore.shared.save(mistakes)
+                persistMistakes()
             }
         } else {
             mistakes[item.hira, default: 0] += 1
             if !wrongItems.contains(where: { $0.hira == item.hira }) {
                 wrongItems.append(item)
             }
-            KanaMistakeStore.shared.save(mistakes)
+            persistMistakes()
         }
+    }
+
+    private func persistMistakes() {
+        KanaMistakeStore.shared.save(mistakes)
+        store.kanaMistakesDidChange()
     }
 
     private func playListenPromptIfNeeded(_ q: KanaQuestion?) {
@@ -784,41 +762,27 @@ private enum KanaPracticeScope: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var title: String {
+    private var group: KanaGroup? {
         switch self {
-        case .seion: return "清音"
-        case .dakuon: return "浊音 · 半浊音"
-        case .youon: return "拗音"
-        case .all: return "全部"
+        case .seion: return .seion
+        case .dakuon: return .dakuon
+        case .youon: return .youon
+        case .all: return nil
         }
     }
 
-    var groups: Set<KanaGroup> {
-        switch self {
-        case .seion: return [.seion]
-        case .dakuon: return [.dakuon]
-        case .youon: return [.youon]
-        case .all: return Set(KanaGroup.allCases)
-        }
-    }
+    var title: String { group?.title ?? "全部" }
+
+    var groups: Set<KanaGroup> { group.map { [$0] } ?? Set(KanaGroup.allCases) }
 }
 
-private enum KanaPracticeScript: String, CaseIterable, Identifiable {
-    case hiragana
-    case katakana
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .hiragana: return "平假名"
-        case .katakana: return "片假名"
-        }
-    }
-
-    var script: KanaScriptKind {
-        self == .hiragana ? .hiragana : .katakana
-    }
+/// 单题题型（不含「混合」）；题干展示、选项生成与答题交互都按它分支。
+private enum KanaDrillKind: CaseIterable {
+    case kanaToRomaji
+    case romajiToKana
+    case listenToKana
+    case hiraKataSwap
+    case spelling
 }
 
 private enum KanaPracticeMode: String, CaseIterable, Identifiable {
@@ -841,12 +805,23 @@ private enum KanaPracticeMode: String, CaseIterable, Identifiable {
         case .spelling: return "拼假名"
         }
     }
+
+    var drill: KanaDrillKind? {
+        switch self {
+        case .mixed: return nil
+        case .kanaToRomaji: return .kanaToRomaji
+        case .romajiToKana: return .romajiToKana
+        case .listenToKana: return .listenToKana
+        case .hiraKataSwap: return .hiraKataSwap
+        case .spelling: return .spelling
+        }
+    }
 }
 
 private struct KanaQuestion: Identifiable {
     let id = UUID()
     let item: KanaItem
-    let mode: KanaPracticeMode
+    let mode: KanaDrillKind
     let script: KanaScriptKind
     let prompt: String
     let subtitle: String
@@ -856,21 +831,16 @@ private struct KanaQuestion: Identifiable {
     let targetChars: [String]
 }
 
-private struct KanaTile: Identifiable, Equatable {
-    let id: String
-    let ch: String
-}
-
-/// 五十音练习的错题计数（按平假名写法存储，仅保存在本机）。
+/// 五十音练习的错题计数（按平假名写法存储；随备份导出/导入，不参与 iCloud 同步）。
+@MainActor
 final class KanaMistakeStore {
     static let shared = KanaMistakeStore()
-
-    private let key = "kanaPracticeMistakes"
+    static let storageKey = "kanaPracticeMistakes"
 
     private init() {}
 
     var counts: [String: Int] {
-        let raw = UserDefaults.standard.dictionary(forKey: key) ?? [:]
+        let raw = UserDefaults.standard.dictionary(forKey: Self.storageKey) ?? [:]
         var result: [String: Int] = [:]
         for (kana, value) in raw {
             if let count = value as? Int, count > 0 {
@@ -881,6 +851,15 @@ final class KanaMistakeStore {
     }
 
     func save(_ counts: [String: Int]) {
-        UserDefaults.standard.set(counts, forKey: key)
+        let cleaned = counts.filter { $0.value > 0 }
+        UserDefaults.standard.set(cleaned, forKey: Self.storageKey)
+    }
+
+    func replaceAll(_ counts: [String: Int]) {
+        save(counts)
+    }
+
+    func clear() {
+        UserDefaults.standard.removeObject(forKey: Self.storageKey)
     }
 }

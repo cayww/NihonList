@@ -119,12 +119,14 @@ struct NoteTagEditorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") { dismiss() }
+                    Button("完成") { finish() }
                 }
             }
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
+        // 下滑关闭等不经过「完成」按钮的场景，也先提交输入框里的草稿标签。
+        .onDisappear { commitDraft() }
     }
 
     private var selectedSection: some View {
@@ -138,11 +140,7 @@ struct NoteTagEditorView: View {
                     .font(.system(size: 12, weight: .medium).monospacedDigit())
                     .foregroundColor(isFull ? Color.brandAccent : Color.secondary)
             }
-            if tags.isEmpty {
-                Text("还没有标签，输入或从下方选择。")
-                    .font(.system(size: 13))
-                    .foregroundColor(.secondary)
-            } else {
+            if !tags.isEmpty {
                 NoteTagFlowLayout(spacing: 8) {
                     ForEach(tags, id: \.self) { tag in
                         selectedChip(tag)
@@ -229,45 +227,38 @@ struct NoteTagEditorView: View {
     @ViewBuilder
     private var suggestionSection: some View {
         if trimmedDraft.isEmpty {
-            if recent.isEmpty && allSorted.isEmpty {
-                Text("其他随记里还没有用过标签，输入一个就会出现在这里。")
-                    .font(.system(size: 13))
-                    .foregroundColor(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } else {
-                if !recent.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        sectionHeader("最近使用")
-                        NoteTagFlowLayout(spacing: 8) {
-                            ForEach(recent) { suggestion in
-                                Button {
-                                    add(suggestion.name)
-                                } label: {
-                                    suggestionChip(suggestion.name)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("添加 #\(suggestion.name)")
+            if !recent.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    sectionHeader("最近使用")
+                    NoteTagFlowLayout(spacing: 8) {
+                        ForEach(recent) { suggestion in
+                            Button {
+                                add(suggestion.name)
+                            } label: {
+                                suggestionChip(suggestion.name)
                             }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("添加 #\(suggestion.name)")
                         }
                     }
                 }
-                if !allSorted.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        sectionHeader("所有标签")
-                        VStack(spacing: 0) {
-                            ForEach(Array(allSorted.enumerated()), id: \.element.id) { index, suggestion in
-                                if index > 0 {
-                                    Divider().padding(.leading, 2)
-                                }
-                                suggestionRow(suggestion)
+            }
+            if !allSorted.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    sectionHeader("所有标签")
+                    VStack(spacing: 0) {
+                        ForEach(Array(allSorted.enumerated()), id: \.element.id) { index, suggestion in
+                            if index > 0 {
+                                Divider().padding(.leading, 2)
                             }
+                            suggestionRow(suggestion)
                         }
-                        .padding(.horizontal, 12)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(Color.card)
-                        )
                     }
+                    .padding(.horizontal, 12)
+                    .background(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(Color.card)
+                    )
                 }
             }
         } else {
@@ -371,7 +362,7 @@ struct NoteTagEditorView: View {
     }
 
     private var rulesFooter: some View {
-        Text("回车或逗号、顿号可分隔多个标签；单个标签最多 \(AppStore.noteTagLengthLimit) 字，最多 \(AppStore.noteTagLimit) 个。")
+        Text("空格、逗号或顿号分隔多个；最多 \(AppStore.noteTagLimit) 个，每个最多 \(AppStore.noteTagLengthLimit) 字。")
             .font(.system(size: 12))
             .foregroundColor(.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -414,6 +405,12 @@ struct NoteTagEditorView: View {
         tags.append(name)
         notice = nil
         ToolHaptic.tap()
+    }
+
+    /// 点「完成」时先提交输入框草稿再关闭，避免用户输入后直接点完成丢掉标签。
+    private func finish() {
+        commitDraft()
+        dismiss()
     }
 
     private func commitDraft() {

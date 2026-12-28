@@ -191,6 +191,7 @@ final class AppStore: ObservableObject {
         let settingsSnapshot = settings.snapshot
         let examAnswers = ExamProgressStore.shared.answers
         let examSessions = ExamSessionStore.shared.sessions
+        let kanaMistakes = KanaMistakeStore.shared.counts
         // 自动备份关闭时保留该标记，否则本次真题作答 / 考试会话变化会被普通保存静默吞掉，
         // 之后重新打开自动备份也不会立即刷新当日备份。
         let forceExamAnswers = examAnswersBackupPending
@@ -204,7 +205,8 @@ final class AppStore: ObservableObject {
                 state: snapshot,
                 examAnswers: examAnswers,
                 examSessions: examSessions,
-                settings: settingsSnapshot
+                settings: settingsSnapshot,
+                kanaMistakes: kanaMistakes
             )
             if let data = try? JSONEncoder().encode(archive) {
                 AutoBackup.shared.backupIfNeeded(data: data, enabled: autoBackupEnabled, force: forceBackup)
@@ -241,6 +243,11 @@ final class AppStore: ObservableObject {
     func settingsDidChange() {
         objectWillChange.send()
         scheduleSave()
+    }
+
+    /// 五十音错题计数变化后刷新自动备份（仅本机数据，不参与 iCloud 同步）。
+    func kanaMistakesDidChange() {
+        scheduleSave(notifySync: false)
     }
 
     /// 等待已排队的落库与备份全部完成（导出 / 恢复等需要确保落盘的异步场景）。
@@ -956,7 +963,8 @@ final class AppStore: ObservableObject {
             state: state,
             examAnswers: ExamProgressStore.shared.answers,
             examSessions: ExamSessionStore.shared.sessions,
-            settings: settings.snapshot
+            settings: settings.snapshot,
+            kanaMistakes: KanaMistakeStore.shared.counts
         )
         return try? encoder.encode(archive)
     }
@@ -971,6 +979,7 @@ final class AppStore: ObservableObject {
         state = decoded.state
         ExamProgressStore.shared.replaceAll(decoded.examAnswers)
         ExamSessionStore.shared.replaceAll(decoded.examSessions)
+        KanaMistakeStore.shared.replaceAll(decoded.kanaMistakes ?? [:])
         applySettingsSideEffects()
         if let p = plan {
             viewDay = min(max(1, p.currentDay), maxDay(p))
@@ -1580,6 +1589,7 @@ final class AppStore: ObservableObject {
         grammarSelectedTaskID = nil
         ExamProgressStore.shared.resetAll()
         ExamSessionStore.shared.removeAll()
+        KanaMistakeStore.shared.clear()
         UserDefaults.standard.removeObject(forKey: Self.setupSkippedKey)
         UserSettingsDefaults.reset(in: settingsDefaults)
         objectWillChange.send()

@@ -582,9 +582,8 @@ struct NoteEditorView: View {
     }
 
     private var tagSummary: String {
-        guard let first = parsedTags.first else { return "标签" }
-        let rest = parsedTags.count - 1
-        return rest > 0 ? "#\(first) +\(rest)" : "#\(first)"
+        guard !parsedTags.isEmpty else { return "标签" }
+        return parsedTags.map { "#\($0)" }.joined(separator: " ")
     }
 
     private var tagField: some View {
@@ -603,7 +602,7 @@ struct NoteEditorView: View {
                     .truncationMode(.tail)
             }
             .padding(.horizontal, 9)
-            .frame(minWidth: 92, maxWidth: 180, minHeight: Self.headerControlHeight, maxHeight: Self.headerControlHeight, alignment: .leading)
+            .frame(minWidth: 92, maxWidth: 420, minHeight: Self.headerControlHeight, maxHeight: Self.headerControlHeight, alignment: .leading)
             .background(Capsule().fill(Color.softFill))
             .contentShape(Capsule())
         }
@@ -717,11 +716,12 @@ struct NoteEditorView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("清空标题")
                 .accessibilityHint("清空后使用自动标题")
-            } else if UserNote.derivedTitleCandidate(from: text) != nil {
+            } else if let candidate = autoTitleCandidate {
+                let fromContent = UserNote.derivedTitleCandidate(from: text) != nil
                 Button {
-                    adoptFirstLineTitle()
+                    adoptAutoTitle(candidate)
                 } label: {
-                    Text("用首行")
+                    Text(fromContent ? "用首行" : "用识别文本")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundColor(.brandAccent)
                         .padding(.horizontal, 9)
@@ -729,8 +729,8 @@ struct NoteEditorView: View {
                         .background(Capsule().fill(Color.brandAccent.opacity(0.12)))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("用正文首行作标题")
-                .accessibilityHint("把正文第一行填入标题输入框，之后仍可修改")
+                .accessibilityLabel(fromContent ? "用正文首行作标题" : "用手写识别文本作标题")
+                .accessibilityHint("把自动标题填入标题输入框，之后仍可修改")
             }
         }
         .frame(minHeight: Self.headerControlHeight)
@@ -847,9 +847,8 @@ struct NoteEditorView: View {
         }
     }
 
-    private func adoptFirstLineTitle() {
-        guard let line = UserNote.derivedTitleCandidate(from: text) else { return }
-        customTitle = line
+    private func adoptAutoTitle(_ title: String) {
+        customTitle = title
         titleFocused = true
         ToolHaptic.tap()
     }

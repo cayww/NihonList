@@ -194,4 +194,51 @@ enum KanaCatalog {
     static func items(in groups: Set<KanaGroup>) -> [KanaItem] {
         allItems.filter { groups.contains($0.group) }
     }
+
+    /// 看假名选读音的 4 个罗马音选项（含正确答案）；干扰项优先取自 `pool`。
+    static func romajiOptions(correct: String, item: KanaItem, pool: [KanaItem]) -> [String] {
+        var values: [String] = []
+        let sameGroup = pool.filter { $0.romaji != correct }.shuffled()
+        let others = allItems.filter { $0.romaji != correct }.shuffled()
+        for candidate in sameGroup + others {
+            if !values.contains(candidate.romaji) {
+                values.append(candidate.romaji)
+                if values.count == 3 { break }
+            }
+        }
+        return ([correct] + values).shuffled()
+    }
+
+    /// 选假名题的 4 个选项（含正确答案）；干扰项优先取自 `pool`，排除同音假名。
+    static func kanaOptions(correct: String, script: KanaScriptKind, item: KanaItem, pool: [KanaItem]) -> [String] {
+        var values: [String] = []
+        let sameGroup = pool.filter { $0.hira != item.hira && $0.romaji != item.romaji }.shuffled()
+        let others = allItems.filter { $0.hira != item.hira && $0.romaji != item.romaji }.shuffled()
+        for candidate in sameGroup + others {
+            let display = candidate.display(script)
+            if display != correct && !values.contains(display) {
+                values.append(display)
+                if values.count == 3 { break }
+            }
+        }
+        return ([correct] + values).shuffled()
+    }
+
+    /// 拼假名题目的卡片：正确字符加干扰字符，整体打乱。
+    static func spellingTiles(answer: String, script: KanaScriptKind) -> [KanaTile] {
+        let target = Array(answer).map(String.init)
+        var tiles: [KanaTile] = target.enumerated().map { KanaTile(id: "t\($0.offset)", ch: $0.element) }
+        let allChars = Set(allItems.map { $0.display(script) }).filter { $0.count == 1 }
+        let extras = allChars.filter { !target.contains($0) }.shuffled().prefix(max(2, 4 - target.count))
+        for (i, ch) in extras.enumerated() {
+            tiles.append(KanaTile(id: "x\(i)", ch: ch))
+        }
+        return tiles.shuffled()
+    }
+}
+
+/// 拼假名题目的一张字符卡片。
+struct KanaTile: Identifiable, Equatable {
+    let id: String
+    let ch: String
 }
