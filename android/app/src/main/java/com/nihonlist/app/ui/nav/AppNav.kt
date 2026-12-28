@@ -112,6 +112,7 @@ object Routes {
     const val WORDBOOK = "wordbook"
     const val GRAMMARBOOK = "grammarbook"
     const val WRONGBOOK = "wrongbook"
+    const val FAVORITES = "favorites"
     const val KNOWN = "known?list={list}"
     const val STATS = "stats"
     const val SETTINGS = "settings"
@@ -218,6 +219,7 @@ fun NihonListApp() {
                     composable(Routes.WORDBOOK) { WordbookScreen(vm, navController) }
                     composable(Routes.GRAMMARBOOK) { GrammarBookScreen(vm, navController) }
                     composable(Routes.WRONGBOOK) { WrongBookScreen(vm, navController) }
+                    composable(Routes.FAVORITES) { WrongBookScreen(vm, navController, initialTab = "favorite") }
                     composable(Routes.KNOWN, arguments = listOf(navArgument("list") { type = NavType.StringType; nullable = true; defaultValue = null })) { entry ->
                         KnownListScreen(vm, navController, entry.arg("list")?.toIntOrNull())
                     }

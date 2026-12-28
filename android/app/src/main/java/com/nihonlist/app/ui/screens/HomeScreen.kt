@@ -164,7 +164,7 @@ fun HomeScreen(vm: AppViewModel, nav: NavController) {
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 BookTile("错题本", "$wrongCount", Icons.Filled.ErrorOutline, Color(0xFFEF4444), Modifier.weight(1f)) { nav.go(Routes.WRONGBOOK) }
-                BookTile("收藏本", "$favCount", Icons.Filled.Bookmarks, Color(0xFF8B5CF6), Modifier.weight(1f)) { nav.go(Routes.WRONGBOOK) }
+                BookTile("收藏本", "$favCount", Icons.Filled.Bookmarks, Color(0xFF8B5CF6), Modifier.weight(1f)) { nav.go(Routes.FAVORITES) }
             }
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

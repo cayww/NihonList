@@ -354,10 +354,10 @@ fun KnownListScreen(vm: AppViewModel, nav: NavController, listIndex: Int?) {
 
 /** 错题本 / 收藏本（对应 iOS Views/WrongBookView.swift）。 */
 @Composable
-fun WrongBookScreen(vm: AppViewModel, nav: NavController) {
+fun WrongBookScreen(vm: AppViewModel, nav: NavController, initialTab: String = "wrong") {
     val state by vm.state.collectAsStateWithLifecycle()
     val palette = LocalPalette.current
-    var tab by rememberSaveable { mutableStateOf("wrong") }
+    var tab by rememberSaveable { mutableStateOf(initialTab) }
     val entries = state.wrongBook.filter { if (tab == "wrong") !it.isFavorite else it.isFavorite }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         SubPageBar("错题本", onBack = { nav.back() })

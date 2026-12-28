@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -92,8 +93,14 @@ fun NoteListScreen(vm: AppViewModel, nav: NavController) {
     val palette = LocalPalette.current
     val state by vm.store.state.collectAsStateWithLifecycle()
     var query by remember { mutableStateOf("") }
-    val notes = state.notes.entries.sortedByDescending { it.value.updatedAt }
-    val filtered = if (query.isBlank()) notes else notes.filter { (k, n) -> n.displayTitle.contains(query, true) || n.content.contains(query, true) || k.contains(query, true) }
+    var activeTag by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val allTags = state.notes.values.flatMap { it.tags.orEmpty() }.distinct().sorted()
+    val notes = state.notes.entries.sortedWith(compareByDescending<Map.Entry<String, UserNote>> { it.value.isPinned == true }.thenByDescending { it.value.updatedAt })
+    val filtered = notes.filter { (k, n) ->
+        (activeTag == null || n.tags.orEmpty().contains(activeTag)) &&
+            (query.isBlank() || n.displayTitle.contains(query, true) || n.content.contains(query, true) || k.contains(query, true))
+    }
 
     ScreenBackground {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -105,13 +112,24 @@ fun NoteListScreen(vm: AppViewModel, nav: NavController) {
                     Icon(Icons.Filled.Add, contentDescription = "新建随记", tint = palette.accent)
                 }
             }
+            if (allTags.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    com.nihonlist.app.ui.components.SelectChip("全部", activeTag == null) { activeTag = null }
+                    allTags.forEach { t -> com.nihonlist.app.ui.components.SelectChip("#$t", activeTag == t) { activeTag = if (activeTag == t) null else t } }
+                }
+            }
             if (filtered.isEmpty()) {
                 EmptyHint("还没有笔记")
             } else {
                 LazyColumn(Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(filtered, key = { it.key }) { (key, note) ->
                         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(palette.card).clickable { nav.go(Routes.noteEditor(key)) }.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(note.displayTitle, style = AppType.body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (note.isPinned == true) Text("已置顶", style = AppType.caption, color = palette.accent)
+                                Text(note.displayTitle, style = AppType.body.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), modifier = Modifier.weight(1f))
+                                Text(if (note.isPinned == true) "取消置顶" else "置顶", style = AppType.caption, color = palette.accent,
+                                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { scope.launch { vm.store.saveNote(key, note.copy(isPinned = !(note.isPinned == true))) } }.padding(4.dp))
+                            }
                             if (note.content.isNotBlank()) Text(note.content.take(120), style = AppType.footnote, color = palette.secondaryText, maxLines = 2)
                             Text(android.text.format.DateFormat.format("yyyy-MM-dd HH:mm", note.updatedAt).toString(), style = AppType.caption, color = palette.tertiaryText)
                         }
@@ -178,6 +196,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavController, key: String) {
     var tags by remember(key) { mutableStateOf(existing?.tags?.joinToString(" ") { "#$it" }.orEmpty()) }
     var content by remember(key) { mutableStateOf(existing?.content.orEmpty()) }
     var saved by remember(key) { mutableStateOf(!isNew) }
+    var pinned by remember(key) { mutableStateOf(existing?.isPinned == true) }
     val strokes = remember(key) { mutableStateListOf<InkStrokeData>() }
     val currentPath = remember(key) { Path() }
     var redraw by remember(key) { mutableStateOf(0) }
@@ -204,6 +223,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavController, key: String) {
                 updatedAt = System.currentTimeMillis(),
                 title = title.ifBlank { null },
                 tags = tags.split(Regex("[\\s#]+")).filter { it.isNotBlank() }.ifEmpty { null },
+                isPinned = pinned,
             )
             vm.store.saveNote(key, note)
             saved = true
@@ -281,6 +301,22 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavController, key: String) {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(value = title, onValueChange = { title = it }, placeholder = { Text("标题") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp))
                 OutlinedTextField(value = tags, onValueChange = { tags = it }, placeholder = { Text("标签（用空格分隔，如 #语法 #N2）") }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("置顶笔记", style = AppType.body, modifier = Modifier.weight(1f))
+                    androidx.compose.material3.Switch(checked = pinned, onCheckedChange = { pinned = it; saved = false })
+                    Text("分享 Markdown", style = AppType.footnote, color = palette.accent, modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable {
+                        val md = buildString {
+                            append("# ").append(title.ifBlank { existing?.displayTitle ?: "笔记" }).append("\n\n")
+                            append(content)
+                        }
+                        runCatching {
+                            val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                type = "text/markdown"; putExtra(android.content.Intent.EXTRA_SUBJECT, title.ifBlank { "NihonList 笔记" }); putExtra(android.content.Intent.EXTRA_TEXT, md)
+                            }
+                            context.startActivity(android.content.Intent.createChooser(send, "分享 Markdown"))
+                        }.onFailure { vm.store.showToast("无法分享") }
+                    }.padding(6.dp))
+                }
                 // 手写画板
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
