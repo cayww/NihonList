@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import com.nihonlist.app.ui.components.GlassTuning
 import com.nihonlist.app.ui.components.glassClickable
 import com.nihonlist.app.ui.components.HorizontalDividerLine
 import androidx.compose.material.icons.filled.AddCircleOutline
@@ -241,6 +242,15 @@ fun SettingsScreen(vm: AppViewModel, nav: NavController) {
                 item {
                     SectionCard {
                         SettingsRow(Icons.Filled.Info, Color(0xFF6366F1), "关于", "NihonList", { nav.go(Routes.ABOUT) }, false)
+                    }
+                }
+                // 调试：玻璃气泡调参面板（覆盖在上方 70%，底部标签栏仍可操作；收起后右上角保留「玻璃参数」浮标）
+                item {
+                    SectionCard {
+                        SettingsRow(Icons.Filled.Tune, Color(0xFF0EA5E9), "玻璃气泡参数", "调试：实时调整折射 / 形状 / 玻璃参数", {
+                            GlassTuning.panelOpen = true
+                            GlassTuning.chipVisible = true
+                        }, false, hideDetail = true)
                     }
                 }
             }

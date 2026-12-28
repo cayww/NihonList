@@ -30,6 +30,7 @@ import com.nihonlist.app.ui.components.GlassBackdrop
 import com.nihonlist.app.ui.components.glassClickable
 import com.nihonlist.app.ui.components.glassPressForward
 import com.nihonlist.app.ui.components.BubbleLensView
+import com.nihonlist.app.ui.components.GlassTuning
 import com.nihonlist.app.ui.components.tuneRefraction
 import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.layout.offset
@@ -224,11 +225,9 @@ private const val BAR_PRESS_SCALE_X = 0.017f
 private const val BAR_PRESS_SCALE_Y = 0.010f
 // 点按其他 tab 切换时气泡形状放大进度：52dp*(1+0.26*0.44)≈58dp = 与导航栏等高，
 // 不再额外放大；配合飞行横向拉伸（峰值 1.56x）≈ 1.7 个标签宽，对齐 iOS 点按切换中间的扁长玻璃气泡
-private const val SWITCH_EXPAND = 0.44f
 // 按压 press 在 0~该区间内气泡与静止透镜交叉交接：气泡 press≈0 的灰药丸只是页面模糊近似（比真透镜偏白），
 // 直接显示会闪一层淡淡的白透明蒙版；这段区间交给同尺寸缩放的静止透镜（真玻璃）接管，气泡只在清透态出现。
 private const val PRESS_HANDOFF = 0.28f
-private const val FLIGHT_STRETCH_X = 0.56f
 
 private var lensPressAnim: android.animation.ValueAnimator? = null
 private var lensFadeAnim: android.animation.ValueAnimator? = null
@@ -473,6 +472,8 @@ fun NihonListApp() {
         }
 
         ToastHost(ui.toast) { vm.store.clearToast() }
+        // 玻璃气泡调参面板（浮层）：打开时仅覆盖上方约 70%，底部标签栏仍可操作
+        com.nihonlist.app.ui.components.GlassTuneOverlay()
     }
 }
 
@@ -577,7 +578,7 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                     TabBarChrome.coverActive = true
                     bubble.alpha = 1f
                     bubble.sampleBar = true
-                    bubble.expand = if (wasPressed) -1f else SWITCH_EXPAND
+                    bubble.expand = if (wasPressed) -1f else GlassTuning.switchExpand
                     bubble.stretchX = 1f
                     bubble.stretchY = 1f
                     // 复位上一次可能被中途打断的急刹进度，避免残留的鼓出/收窄叠加到新的飞行上
@@ -642,8 +643,8 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                     kotlin.math.sin(Math.PI * Math.pow(sloshTv.toDouble(), 0.55).toFloat()).toFloat()
                 } else 0f
                 TabBarChrome.lensGlass?.let { lg ->
-                    lg.scaleX = lensScale * (1f + 0.37f * p) * (1f - 0.08f * sloshCurve)
-                    lg.scaleY = lensScale * (1f + 0.26f * p) * (1f + 0.17f * sloshCurve)
+                    lg.scaleX = lensScale * (1f + GlassTuning.expandX * p) * (1f - GlassTuning.sloshShorten * sloshCurve)
+                    lg.scaleY = lensScale * (1f + GlassTuning.expandY * p) * (1f + GlassTuning.sloshBulge * sloshCurve)
                 }
             }
             val shiftDp = (pillX + lensWidth / 2f - barWidth / 2f) * BAR_PRESS_SCALE_X * p
@@ -654,15 +655,15 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                 val slosh = if (sloshTv > 0f && sloshTv < 1f) {
                     kotlin.math.sin(Math.PI * Math.pow(sloshTv.toDouble(), 0.55).toFloat()).toFloat()
                 } else 0f
-                b.stretchX = 1f + FLIGHT_STRETCH_X * flight - 0.08f * slosh
-                b.stretchY = 1f + 0.17f * slosh
+                b.stretchX = 1f + GlassTuning.flightStretch * flight - GlassTuning.sloshShorten * slosh
+                b.stretchY = 1f + GlassTuning.sloshBulge * slosh
             }
             // 图标高亮跟随气泡覆盖（iOS 实测）：被气泡盖住的标签变强调色；旧标签离开气泡后立即变黑（图标/文字本身不再放大）
             TabBarChrome.coverMask = if (!TabBarChrome.coverActive) FloatArray(TABS.size) else {
                 val pClamped = p.coerceIn(0f, 1f)
                 val bubbleExp = TabBarChrome.bubbleLens?.let { if (it.expand >= 0f) it.expand else pClamped } ?: pClamped
-                val stretchNow = 1f + FLIGHT_STRETCH_X * kotlin.math.sin(Math.PI * moveTv).toFloat()
-                val half = lensWidth * (1f + 0.37f * bubbleExp) * stretchNow / 2f
+                val stretchNow = 1f + GlassTuning.flightStretch * kotlin.math.sin(Math.PI * moveTv).toFloat()
+                val half = lensWidth * (1f + GlassTuning.expandX * bubbleExp) * stretchNow / 2f
                 val cDp = pillX + lensWidth / 2f
                 FloatArray(TABS.size) { i ->
                     val tabC = TAB_ROW_PADDING + tabWidth * i + tabWidth / 2f
@@ -679,10 +680,10 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
             cornerRadius = null,
             tintColor = if (palette.isDark) Color.White else Color(0xFFF6F6F8),
             tintAlpha = if (palette.isDark) 0.115f else 0.78f,
-            refractionHeight = 12.dp,
-            refractionOffset = 10.dp,
-            dispersion = 0.05f,
-            blurRadius = 5f,
+            refractionHeight = GlassTuning.barRefractionHeight.dp,
+            refractionOffset = GlassTuning.barRefractionOffset.dp,
+            dispersion = GlassTuning.barDispersion,
+            blurRadius = GlassTuning.barBlur,
             shadowElevation = 6.dp,
             shadowAlpha = 0.45f,
             borderColor = if (palette.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f),
@@ -698,10 +699,10 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                 cornerRadius = TAB_LENS_HEIGHT / 2,
                 tintColor = if (palette.isDark) Color.White else Color(0xFFD2D2D6),
                 tintAlpha = if (palette.isDark) 0.08f else 0.38f,
-                refractionHeight = 12.dp,
-                refractionOffset = 10.dp,
-                dispersion = 0.05f,
-                blurRadius = 16f,
+                refractionHeight = GlassTuning.lensRefractionHeight.dp,
+                refractionOffset = GlassTuning.lensRefractionOffset.dp,
+                dispersion = GlassTuning.lensDispersion,
+                blurRadius = GlassTuning.lensBlur,
                 // 保留 7dp elevation 仅用于 Z 序（高于胶囊 6dp），shadowAlpha=0 使其不投影（pack：不加阴影）
                 shadowElevation = 7.dp,
                 shadowAlpha = 0f,

@@ -40,21 +40,8 @@ class BubbleLensView(
         /** 视图布局相对静止透镜的最大倍率（需覆盖膨胀、拉伸与急刹鼓出）。 */
         const val MAX_SCALE_X = 1.85f
         const val MAX_SCALE_Y = 1.65f
-        private const val EXPAND_X = 0.37f
-        private const val EXPAND_Y = 0.26f
-
-        private const val STRENGTH_REST_DP = 10f   // 静止：与静止透镜 10dp 偏移一致
-        private const val STRENGTH_PRESS_DP = 28f
-        private const val BAND_REST_DP = 12f
-        private const val BAND_PRESS_DP = 14f    // 彩色边缘只出现在紧贴玻璃边缘的窄带内，图标主体保持清晰
-        private const val VERTICAL_BAND_DP = 18f        // 上下边缘折射带宽度（放大内收区域，让边缘弯曲段连到内收部分）
-        private const val VERTICAL_STRENGTH_SCALE = 1.8f  // 上下向内收缩位移强度倍率（加大内收幅度）
-        private const val VERTICAL_CHROMA_SCALE = 3.0f    // 上下边缘色散（彩虹彩边）增强
-        private const val CHROMA_REST_DP = 1.5f
-        private const val CHROMA_PRESS_DP = 5.0f
-        // 静止态模糊按 dp 换算（16dp，与静止透镜 GlassBackdrop blurRadius=16f 一致，双方同步调低更通透）；
-        // 按压/飞行态气泡完全不加模糊（BLUR_PRESS_DP=0），玻璃清透、图标文字锐利。
-        private const val BLUR_REST_DP = 16f
+        // 折射/形状/模糊参数统一放到 GlassTuning，供调试面板实时调整（默认值见 GlassTuning）。
+        // 按压/飞行态气泡完全不加模糊（BLUR_PRESS_PX=0），玻璃清透、图标文字锐利。
         private const val BLUR_PRESS_PX = 0f
         // 任何状态（静止/按压/飞行/落地）都不画白色描边线，也不画方向性高光：只保留折射/色散/染色
 
@@ -277,13 +264,16 @@ class BubbleLensView(
         sh.setFloatUniform("centerOffset", floatArrayOf(shiftX, 0f))
         sh.setFloatUniform("shapeSize", floatArrayOf(shapeW, shapeH))
         sh.setFloatUniform("cornerRadius", shapeH / 2f)
-        sh.setFloatUniform("strength", (STRENGTH_REST_DP + (STRENGTH_PRESS_DP - STRENGTH_REST_DP) * pc) * density)
-        sh.setFloatUniform("band", (BAND_REST_DP + (BAND_PRESS_DP - BAND_REST_DP) * pc) * density)
-        sh.setFloatUniform("chroma", (CHROMA_REST_DP + (CHROMA_PRESS_DP - CHROMA_REST_DP) * pc) * density)
+        val t = GlassTuning
+        val strength = t.strengthRest + (t.strengthPress - t.strengthRest) * pc
+        val chroma = t.chromaRest + (t.chromaPress - t.chromaRest) * pc
+        sh.setFloatUniform("strength", strength * density)
+        sh.setFloatUniform("band", (t.bandRest + (t.bandPress - t.bandRest) * pc) * density)
+        sh.setFloatUniform("chroma", chroma * density)
         sh.setFloatUniform("allEdges", allEdges)
-        sh.setFloatUniform("verticalBand", VERTICAL_BAND_DP * density)
-        sh.setFloatUniform("verticalStrength", (STRENGTH_REST_DP + (STRENGTH_PRESS_DP - STRENGTH_REST_DP) * pc) * density * VERTICAL_STRENGTH_SCALE)
-        sh.setFloatUniform("verticalChroma", (CHROMA_REST_DP + (CHROMA_PRESS_DP - CHROMA_REST_DP) * pc) * density * VERTICAL_CHROMA_SCALE)
+        sh.setFloatUniform("verticalBand", t.verticalBand * density)
+        sh.setFloatUniform("verticalStrength", strength * density * t.verticalStrengthScale)
+        sh.setFloatUniform("verticalChroma", chroma * density * t.verticalChromaScale)
     }
 
     private fun recordAndUpdate() {
@@ -301,8 +291,8 @@ class BubbleLensView(
         val baseH = h / MAX_SCALE_Y
         // 形状放大：默认跟随 press；点按其他 tab 切换时 expand=SWITCH_EXPAND（与导航栏等高），只沿切换方向拉伸
         val ex = if (expand >= 0f) expand else p
-        val shapeW = baseW * (1f + EXPAND_X * ex) * stretchX
-        val shapeH = baseH * (1f + EXPAND_Y * ex) * stretchY
+        val shapeW = baseW * (1f + GlassTuning.expandX * ex) * stretchX
+        val shapeH = baseH * (1f + GlassTuning.expandY * ex) * stretchY
 
         // 上下边缘折射只在“放大到超出导航栏”时启用：expand 约 0.78 起渐入（此时气泡高度≈62.5dp > 胶囊 58dp）；
         // 点按其他 tab 切换时 expand=SWITCH_EXPAND（高度=胶囊 58dp），不启用上下折射，不会画出缩小内收的导航栏
@@ -310,7 +300,7 @@ class BubbleLensView(
         applyCommon(shader, w, h, pc, shapeW, shapeH, density, allEdges)
         // 退霜曲线：press 越高越清透；静止态用 16dp 高斯模糊与静止透镜一致（退霜压在 press 后段，不拖慢变清）。
         // 模糊交给 RenderNode 的原生高斯模糊；按压（pc=1）时 blurPx=0，直接只跑着色器，气泡内完全无模糊。
-        val restBlurPx = BLUR_REST_DP * density
+        val restBlurPx = GlassTuning.blurRest * density
         val defrost = 1f - pc
         val blurPx = BLUR_PRESS_PX + (restBlurPx - BLUR_PRESS_PX) * defrost * defrost * defrost
         shader.setFloatUniform("grade", pc)
