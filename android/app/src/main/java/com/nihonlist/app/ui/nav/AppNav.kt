@@ -612,7 +612,7 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
             Modifier.matchParentSize(),
             cornerRadius = null,
             tintColor = if (palette.isDark) Color.White else Color(0xFFF6F6F8),
-            tintAlpha = if (palette.isDark) 0.15f else 0.78f,
+            tintAlpha = if (palette.isDark) 0.115f else 0.78f,
             refractionHeight = 12.dp,
             refractionOffset = 10.dp,
             dispersion = 0.05f,
