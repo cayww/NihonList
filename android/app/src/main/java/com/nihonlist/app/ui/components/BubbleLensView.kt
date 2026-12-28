@@ -16,8 +16,8 @@ import androidx.annotation.RequiresApi
  * 双通道渲染（同一个 View 内两个 RenderNode）：
  *  1) 页面通道（pageSources）：按顺序采样 页面 ComposeView + overlay 底栏玻璃层 + 真实前景图标/文字，
  *     即整条底部导航栏作为同一幅画面进入气泡，做模糊、两端边缘折射色散、染色；1:1 不放大；
- *     - 静止（press=0）：24dp 大模糊 + 38% 灰底 #D2D2D6、无白边 → 均匀浅灰药丸（与静止透镜一致）；
- *     - 按压/飞行（press>0）：底色退到 2%、模糊 24→6px、形状清透放大，只在左右两端窄带弯折出彩色色散。
+ *     - 静止（press=0）：16dp 模糊 + 38% 灰底 #D2D2D6、无白边 → 均匀浅灰药丸（与静止透镜一致）；
+ *     - 按压/飞行（press>0）：底色退到 2%、**无模糊**（清透玻璃）、形状清透放大，只在左右两端窄带弯折出彩色色散。
  *  2) 图标通道（chromeSource=真实前景层，气泡可见期间始终绘制）：以 1:1 清晰前景叠加在玻璃之上（落地/退霜阶段保持图标文字锐利），与页面通道共用同一 SDF/两端折射，
  *     但**不模糊、不染色、也不做任何放大**（1:1 采样）——对齐 iOS：长按放大感来自底栏整体轻微放大 + 两端边缘折射，
  *     图标/文字本身不会在气泡内二次放大，只随气泡覆盖变强调色。
@@ -43,10 +43,10 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
         private const val BAND_PRESS_DP = 12f    // 彩色边缘只出现在紧贴玻璃边缘的窄带内，图标主体保持清晰
         private const val CHROMA_REST_DP = 1.5f
         private const val CHROMA_PRESS_DP = 3.5f
-        // 静止态模糊按 dp 换算（24dp，与静止透镜 GlassBackdrop blurRadius=24f 一致），否则在 560dpi 上
-        // 只有 ~7dp，落地灰药丸会透出扭曲文字纹理，切回静止透镜时出现纹理跳变。
-        private const val BLUR_REST_DP = 24f
-        private const val BLUR_PRESS_PX = 6f
+        // 静止态模糊按 dp 换算（16dp，与静止透镜 GlassBackdrop blurRadius=16f 一致，双方同步调低更通透）；
+        // 按压/飞行态气泡完全不加模糊（BLUR_PRESS_DP=0），玻璃清透、图标文字锐利。
+        private const val BLUR_REST_DP = 16f
+        private const val BLUR_PRESS_PX = 0f
         // 任何状态（静止/按压/飞行/落地）都不画白色描边线：浅色下白边本就不明显，深色下会变成一圈突兀的亮边
         private const val LIGHT_ANGLE = -2.2f
         private const val LIGHT_STRENGTH = 0.35f
@@ -266,9 +266,8 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
         val shapeH = baseH * (1f + EXPAND_Y * p) * stretchY
 
         applyCommon(shader, w, h, pc, shapeW, shapeH, density)
-        // 退霜曲线：press 越高越清透；静止态用 24dp 高斯模糊与静止透镜一致（退霜压在 press 后段，不拖慢变清）。
-        // 模糊交给 RenderNode 的原生高斯模糊（与 Java/Compose 着色器链式组合），比着色器里 9 点采样更平滑，
-        // 高对比文字在落地灰药丸里不会留下鬼影网格，切回静止透镜时没有纹理跳变。
+        // 退霜曲线：press 越高越清透；静止态用 16dp 高斯模糊与静止透镜一致（退霜压在 press 后段，不拖慢变清）。
+        // 模糊交给 RenderNode 的原生高斯模糊；按压（pc=1）时 blurPx=0，直接只跑着色器，气泡内完全无模糊。
         val restBlurPx = BLUR_REST_DP * density
         val defrost = 1f - pc
         val blurPx = BLUR_PRESS_PX + (restBlurPx - BLUR_PRESS_PX) * defrost * defrost * defrost
@@ -277,9 +276,14 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
         shader.setFloatUniform("grade", pc)
         shader.setFloatUniform("tintColor", floatArrayOf(tintR, tintG, tintB))
         shader.setFloatUniform("tintAlpha", tintAlphaBase + (tintAlphaPressed - tintAlphaBase) * pc)
-        val blurEffect = RenderEffect.createBlurEffect(blurPx, blurPx, android.graphics.Shader.TileMode.CLAMP)
+        val shaderEffect = RenderEffect.createRuntimeShaderEffect(shader, "content")
         node.setRenderEffect(
-            RenderEffect.createChainEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"), blurEffect)
+            if (blurPx >= 0.5f) {
+                val blurEffect = RenderEffect.createBlurEffect(blurPx, blurPx, android.graphics.Shader.TileMode.CLAMP)
+                RenderEffect.createChainEffect(shaderEffect, blurEffect)
+            } else {
+                shaderEffect
+            }
         )
 
         // 图标通道在气泡可见的整个周期内都要绘制：气泡位于最上层，页面通道的玻璃（含落地退霜后的灰药丸）

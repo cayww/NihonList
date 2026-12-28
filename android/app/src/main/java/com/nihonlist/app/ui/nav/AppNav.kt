@@ -601,7 +601,7 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
         }
         val lensScale by androidx.compose.animation.core.animateFloatAsState(if (dragX != null) 1.04f else 1f, label = "lensScale")
         // 整条胶囊玻璃（iOS 真机实测取样）：浅色下 ≈ 78% 浅灰白 #F6F6F8 + 模糊（白底 254→248、淡紫底 241→245），
-        // 背后文字只剩很淡的虚影；深色下白 8%。底部柔和投影 + 细描边。模糊半径按反馈调低为 8dp，背后内容更通透
+        // 背后文字只剩很淡的虚影；深色下白 8%。底部柔和投影 + 细描边。模糊半径按反馈先 16→8dp、再调低到 5dp，背后内容更通透
         GlassBackdrop(
             Modifier.matchParentSize(),
             cornerRadius = null,
@@ -610,7 +610,7 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
             refractionHeight = 12.dp,
             refractionOffset = 10.dp,
             dispersion = 0.05f,
-            blurRadius = 8f,
+            blurRadius = 5f,
             shadowElevation = 6.dp,
             shadowAlpha = 0.45f,
             borderColor = if (palette.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f),
@@ -618,7 +618,7 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
             onView = { TabBarChrome.barGlass = it },
         )
         // 选中玻璃透镜（iOS 真机实测取样）：静止时是均匀浅灰药丸——约 38% 灰底 #D2D2D6（白底 254→234、淡紫底 241→227）
-        // 叠加 24px 模糊把背后文字完全溶解（看不到飘字）；无描边（与落地灰药丸一致）。按压时由气泡接管变清透玻璃。
+        // 叠加 16dp 模糊把背后文字溶解（比 24dp 更通透，与气泡落地灰药丸的 BLUR_REST_DP=16 一致）；无描边。按压时由气泡接管变清透玻璃。
         Box(Modifier.offset(x = pillX, y = TAB_LENS_TOP).width(lensWidth).height(TAB_LENS_HEIGHT)
             .graphicsLayer { scaleX = lensScale; scaleY = lensScale }) {
             // 静止透镜：采样页面（不含标签前景），图标/文字在它上层保持清晰
@@ -630,7 +630,7 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                 refractionHeight = 12.dp,
                 refractionOffset = 10.dp,
                 dispersion = 0.05f,
-                blurRadius = 24f,
+                blurRadius = 16f,
                 // 保留 7dp elevation 仅用于 Z 序（高于胶囊 6dp），shadowAlpha=0 使其不投影（pack：不加阴影）
                 shadowElevation = 7.dp,
                 shadowAlpha = 0f,
