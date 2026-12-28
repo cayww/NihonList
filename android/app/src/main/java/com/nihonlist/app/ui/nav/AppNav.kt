@@ -75,6 +75,7 @@ import com.nihonlist.app.ui.screens.SearchScreen
 import com.nihonlist.app.ui.screens.SettingsScreen
 import com.nihonlist.app.ui.screens.SetupScreen
 import com.nihonlist.app.ui.screens.SpellingScreen
+import com.nihonlist.app.ui.screens.SentenceAnalysisScreen
 import com.nihonlist.app.ui.screens.StatsScreen
 import com.nihonlist.app.ui.screens.WordDetailScreen
 import com.nihonlist.app.ui.screens.WordSettingsScreen
@@ -120,6 +121,7 @@ object Routes {
     const val NEW_PLAN = "newPlan/{subject}"
     const val EXAM_OVERVIEW = "examOverview/{examKey}"
     const val EXAM_RECORDS = "examRecords"
+    const val SENTENCE_ANALYSIS = "sentenceAnalysis"
 
     fun quiz(scope: String, mode: String) = "quiz/$scope/$mode"
     fun wordDetail(id: String) = "word/${Uri.encode(id)}"
@@ -219,6 +221,7 @@ fun NihonListApp() {
                         ExamOverviewScreen(vm, navController, Uri.decode(entry.arg("examKey")))
                     }
                     composable(Routes.EXAM_RECORDS) { ExamRecordsScreen(vm, navController) }
+                    composable(Routes.SENTENCE_ANALYSIS) { SentenceAnalysisScreen(vm, navController) }
                 }
 
                 if (isTab) {

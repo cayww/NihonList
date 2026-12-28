@@ -416,6 +416,9 @@ interface MiscDao {
     @Query("DELETE FROM sentence_analyses WHERE sentence = :sentence")
     suspend fun deleteSentenceAnalysis(sentence: String)
 
+    @Query("DELETE FROM sentence_analyses")
+    suspend fun clearSentenceAnalyses()
+
     @Query("SELECT * FROM exam_records ORDER BY finishedAt DESC")
     suspend fun examRecords(): List<ExamRecordEntity>
 

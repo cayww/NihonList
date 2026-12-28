@@ -974,6 +974,26 @@ class AppStore(
         db.miscDao().deleteSentenceAnalysis(sentence)
     }
 
+    /** 句法解析历史（按更新时间倒序，对应 iOS sentenceAnalyses()）。 */
+    fun sentenceAnalyses(): List<SentenceAnalysisRecord> = state.value.sentenceAnalyses.values.sortedByDescending { it.updatedAt }
+
+    fun sentenceAnalysis(sentence: String): SentenceAnalysisRecord? = state.value.sentenceAnalyses[sentence.trim()]
+
+    suspend fun clearSentenceAnalyses() {
+        if (state.value.sentenceAnalyses.isEmpty()) return
+        _state.update { it.copy(sentenceAnalyses = emptyMap()) }
+        db.miscDao().clearSentenceAnalyses()
+    }
+
+    /** AI 释义缓存读取（key 格式 kind:id，对应 iOS cachedAIExplanation）。 */
+    fun cachedAIExplanation(kind: String, id: String): String? = state.value.aiExplanations["$kind:$id"]?.content
+
+    /** 保存 AI 释义缓存（对应 iOS saveAIExplanation）。 */
+    suspend fun saveAIExplanation(kind: String, id: String, content: String) {
+        val s = settings.value
+        putAIExplanation("$kind:$id", kind, id, content, s.aiProvider.name, s.aiModel)
+    }
+
     suspend fun addWrongBookEntry(entry: WrongBookEntry) {
         val next = if (entry.addedAt == 0L) entry.copy(addedAt = System.currentTimeMillis()) else entry
         _state.update { s -> s.copy(wrongBook = listOf(next) + s.wrongBook.filter { it.id != next.id }) }

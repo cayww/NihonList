@@ -507,7 +507,7 @@ fun GrammarDetailScreen(vm: AppViewModel, nav: NavController, pointId: String) {
                             if (!aiLoading) {
                                 aiLoading = true
                                 scope.launch {
-                                    AIService.explain(store.currentSettings, AIService.grammarPrompt(point, meaning))
+                                    AIService.explainGrammar(point, null, store.currentSettings)
                                         .onSuccess { c -> store.putAIExplanation(key, "grammar", point.id, c, store.currentSettings.aiProvider.title, store.currentSettings.aiModel) }
                                         .onFailure { store.showToast(it.message ?: "AI 请求失败") }
                                     aiLoading = false
@@ -535,7 +535,7 @@ fun GrammarDetailScreen(vm: AppViewModel, nav: NavController, pointId: String) {
                                 if (!aiLoading) {
                                     aiLoading = true
                                     scope.launch {
-                                        AIService.explain(store.currentSettings, AIService.grammarPrompt(point, meaning))
+                                        AIService.explainGrammar(point, null, store.currentSettings)
                                             .onSuccess { c -> store.putAIExplanation(key, "grammar", point.id, c, store.currentSettings.aiProvider.title, store.currentSettings.aiModel) }
                                             .onFailure { store.showToast(it.message ?: "AI 请求失败") }
                                         aiLoading = false

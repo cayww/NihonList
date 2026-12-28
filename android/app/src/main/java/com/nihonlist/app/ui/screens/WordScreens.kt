@@ -145,7 +145,7 @@ fun WordDetailScreen(vm: AppViewModel, nav: NavController, wordId: String) {
                             if (!aiLoading) {
                                 aiLoading = true
                                 scope.launch {
-                                    val res = AIService.explain(store.currentSettings, AIService.wordPrompt(word, meaning))
+                                    val res = AIService.explainWord(word, meaning, store.currentSettings)
                                     res.onSuccess { content -> store.putAIExplanation(aiKey, "word", wordId, content, store.currentSettings.aiProvider.title, store.currentSettings.aiModel) }
                                         .onFailure { store.showToast(it.message ?: "AI 请求失败") }
                                     aiLoading = false
@@ -177,7 +177,7 @@ fun WordDetailScreen(vm: AppViewModel, nav: NavController, wordId: String) {
                                 if (!aiLoading) {
                                     aiLoading = true
                                     scope.launch {
-                                        AIService.explain(store.currentSettings, AIService.wordPrompt(word, meaning))
+                                        AIService.explainWord(word, meaning, store.currentSettings)
                                             .onSuccess { c -> store.putAIExplanation(aiKey, "word", wordId, c, store.currentSettings.aiProvider.title, store.currentSettings.aiModel) }
                                             .onFailure { store.showToast(it.message ?: "AI 请求失败") }
                                         aiLoading = false

@@ -184,6 +184,7 @@ fun HomeScreen(vm: AppViewModel, nav: NavController) {
             ToolRow("五十音图", "清音、浊音、拗音与真人发音", Icons.Filled.TextFields) { nav.go(Routes.KANA) }
             ToolRow("学习计划", "全部单词 / 语法计划", Icons.Filled.ListAlt) { nav.go(Routes.PLAN_CENTER) }
             ToolRow("真题记录", "历次真题成绩", Icons.Filled.CreateNewFolder) { nav.go(Routes.EXAM_RECORDS) }
+            ToolRow("句法解析", "AI 拆解日语句子结构与修饰关系", Icons.Filled.ListAlt) { nav.go(Routes.SENTENCE_ANALYSIS) }
         }
 
         Spacer(Modifier.height(110.dp))
