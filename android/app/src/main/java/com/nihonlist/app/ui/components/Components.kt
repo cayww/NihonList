@@ -242,19 +242,20 @@ fun SubPageBar(
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val palette = LocalPalette.current
-    Row(
-        modifier.fillMaxWidth().height(48.dp).padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    val fg = if (palette.isDark) Color.White else Color.Black
+    Box(modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp)) {
         if (onBack != null) {
-            Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = palette.accent, modifier = Modifier.size(22.dp))
+            Box(Modifier.align(Alignment.CenterStart).size(38.dp).clip(CircleShape).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
+                GlassBackdrop(Modifier.matchParentSize(), cornerRadius = 19.dp, refractionOffset = 12.dp)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = fg, modifier = Modifier.size(20.dp))
             }
-        } else {
-            Spacer(Modifier.width(8.dp))
         }
-        Text(title, style = AppType.headline, modifier = Modifier.weight(1f).padding(horizontal = 4.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        actions()
+        Text(
+            title, style = AppType.headline, color = fg,
+            modifier = Modifier.align(Alignment.Center).padding(horizontal = 56.dp),
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically, content = actions)
     }
 }
 

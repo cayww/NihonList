@@ -504,7 +504,6 @@ fun DictionarySettingsScreen(vm: AppViewModel, nav: NavController) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
             item {
                 SectionCard {
-                    Text("单词详情页会按顺序显示已启用的词典入口，点击后跳转系统浏览器查询。", style = AppType.footnote, color = palette.secondaryText)
                     settings.dictionaries.forEach { dict ->
                         ToggleRow(dict.name, dict.enabled, { enabled ->
                             vm.store.updateSettings { s -> s.copy(dictionaries = s.dictionaries.map { if (it.id == dict.id) it.copy(enabled = enabled) else it }) }
