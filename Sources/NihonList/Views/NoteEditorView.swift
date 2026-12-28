@@ -578,7 +578,14 @@ struct NoteEditorView: View {
                 }
                 Spacer(minLength: 8)
                 if isEditing {
-                    Picker("编辑方式", selection: $editMode) {
+                    Picker("编辑方式", selection: Binding(
+                        get: { editMode },
+                        set: { newValue in
+                            withAnimation(motionAllowed ? MotionSpec.state : nil) {
+                                editMode = newValue
+                            }
+                        }
+                    )) {
                         ForEach(NoteEditMode.allCases) { item in
                             Text(item.title).tag(item)
                         }
@@ -1307,6 +1314,7 @@ struct NotesListView: View {
     @Environment(\.appAnimationsEnabled) private var appAnimationsEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Namespace private var tagChipNamespace
     /// 同步自其他设备、本机缺试卷缓存的真题笔记会自动补全后重建列表行。
     @ObservedObject private var noteContextLoader = NoteContextLoader.shared
 
@@ -1521,7 +1529,14 @@ struct NotesListView: View {
     }
 
     private var sourcePicker: some View {
-        Picker("笔记来源", selection: $sourceFilter) {
+        Picker("笔记来源", selection: Binding(
+            get: { sourceFilter },
+            set: { newValue in
+                withAnimation(motionAllowed ? MotionSpec.state : nil) {
+                    sourceFilter = newValue
+                }
+            }
+        )) {
             ForEach(NotesSourceFilter.allCases) { source in
                 Text(source.title).tag(source)
             }
@@ -1564,7 +1579,11 @@ struct NotesListView: View {
         isSelected: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        Button {
+            withAnimation(motionAllowed ? MotionSpec.selection : nil) {
+                action()
+            }
+        } label: {
             HStack(spacing: 4) {
                 Text(title)
                     .lineLimit(1)
@@ -1577,7 +1596,15 @@ struct NotesListView: View {
             .foregroundColor(isSelected ? .white : .primary)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .background(Capsule().fill(isSelected ? Color.brandAccent : Color.softFill))
+            .background {
+                if isSelected {
+                    Capsule()
+                        .fill(Color.brandAccent)
+                        .matchedGeometryEffect(id: "selectedNoteTagChip", in: tagChipNamespace)
+                } else {
+                    Capsule().fill(Color.softFill)
+                }
+            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(count.map { "\(title)，\($0) 篇笔记" } ?? title)

@@ -11,6 +11,7 @@ struct ExamStudyView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.appAnimationsEnabled) private var appAnimationsEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var levelChipNamespace
     @State private var sheetItem: ExamSheet?
 
     private var canSlide: Bool { appAnimationsEnabled && !reduceMotion }
@@ -238,10 +239,16 @@ struct ExamStudyView: View {
                             .foregroundColor(selected ? .brandAccent : .primary)
                             .padding(.horizontal, 14)
                             .frame(height: 34)
-                            .background(
-                                Capsule(style: .continuous)
-                                    .fill(selected ? Color.brandAccent.opacity(0.14) : Color.card)
-                            )
+                            .background {
+                                if selected {
+                                    Capsule(style: .continuous)
+                                        .fill(Color.brandAccent.opacity(0.14))
+                                        .matchedGeometryEffect(id: "selectedLevelChip", in: levelChipNamespace)
+                                } else {
+                                    Capsule(style: .continuous)
+                                        .fill(Color.card)
+                                }
+                            }
                             // 与单词 / 语法页的任务 Chips 保持同样的 44pt 可点击高度，
                             // 让顶栏图标到标签行、标签行到列表的视觉间距完全一致。
                             .frame(minHeight: 44)
@@ -489,7 +496,9 @@ struct ExamStudyView: View {
     }
 
     private func selectLevel(_ level: String) {
-        selectedLevel = level
+        withAnimation(canSlide ? MotionSpec.selection : nil) {
+            selectedLevel = level
+        }
         // iPad 上切级别时先退出当前试卷详情，回到该级别的试卷列表。
         if examPresenter.activeID != nil {
             examPresenter.close()

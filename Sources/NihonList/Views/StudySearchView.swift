@@ -5,6 +5,9 @@ import SwiftUI
 struct StudySearchView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appAnimationsEnabled) private var appAnimationsEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var filterChipNamespace
     @ObservedObject private var searchStore = SearchIndexStore.shared
     /// 笔记缺少本机试卷缓存时自动补全，完成后重跑当前搜索以显示题号与题干。
     @ObservedObject private var noteContextLoader = NoteContextLoader.shared
@@ -62,6 +65,7 @@ struct StudySearchView: View {
     }
 
     private var tokens: [String] { SearchIndex.tokens(from: settledQuery) }
+    private var motionAllowed: Bool { appAnimationsEnabled && !reduceMotion }
 
     var body: some View {
         NavigationStack {
@@ -206,17 +210,25 @@ struct StudySearchView: View {
                 ForEach(ResultFilter.allCases) { item in
                     let selected = filter == item
                     Button {
-                        filter = item
+                        withAnimation(motionAllowed ? MotionSpec.selection : nil) {
+                            filter = item
+                        }
                     } label: {
                         Text(item.title)
                             .font(.system(size: 14, weight: selected ? .semibold : .regular))
                             .foregroundColor(selected ? .brandAccent : .primary)
                             .padding(.horizontal, 14)
                             .frame(height: 34)
-                            .background(
-                                Capsule(style: .continuous)
-                                    .fill(selected ? Color.brandAccent.opacity(0.14) : Color.card)
-                            )
+                            .background {
+                                if selected {
+                                    Capsule(style: .continuous)
+                                        .fill(Color.brandAccent.opacity(0.14))
+                                        .matchedGeometryEffect(id: "selectedSearchFilterChip", in: filterChipNamespace)
+                                } else {
+                                    Capsule(style: .continuous)
+                                        .fill(Color.card)
+                                }
+                            }
                             .contentShape(Capsule(style: .continuous))
                     }
                     .buttonStyle(.plain)

@@ -24,6 +24,7 @@ struct GrammarPlanStudyView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.appAnimationsEnabled) private var appAnimationsEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var chipNamespace
     private var motionAllowed: Bool { appAnimationsEnabled && !reduceMotion }
 
     @State private var libraryTarget: LibraryTarget?
@@ -515,7 +516,9 @@ struct GrammarPlanStudyView: View {
                 Section("今日任务") {
                     ForEach(tasks) { item in
                         Button {
-                            store.selectGrammarTask(item)
+                            withAnimation(motionAllowed ? MotionSpec.selection : nil) {
+                                store.selectGrammarTask(item)
+                            }
                             revealed.removeAll()
                         } label: {
                             let selected = task?.id == item.id
@@ -965,7 +968,9 @@ struct GrammarPlanStudyView: View {
     private func taskChip(_ item: GrammarTask) -> some View {
         let selected = task?.id == item.id
         return Button {
-            store.selectGrammarTask(item)
+            withAnimation(motionAllowed ? MotionSpec.selection : nil) {
+                store.selectGrammarTask(item)
+            }
             revealed.removeAll()
         } label: {
             HStack(spacing: 4) {
@@ -979,10 +984,16 @@ struct GrammarPlanStudyView: View {
             .foregroundColor(item.done ? .doneGreen : (selected ? .brandAccent : .primary))
             .padding(.horizontal, 12)
             .frame(height: 34)
-            .background(
-                Capsule(style: .continuous)
-                    .fill(selected ? Color.brandAccent.opacity(0.14) : Color.card)
-            )
+            .background {
+                if selected {
+                    Capsule(style: .continuous)
+                        .fill(Color.brandAccent.opacity(0.14))
+                        .matchedGeometryEffect(id: "selectedGrammarTaskChip", in: chipNamespace)
+                } else {
+                    Capsule(style: .continuous)
+                        .fill(Color.card)
+                }
+            }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }

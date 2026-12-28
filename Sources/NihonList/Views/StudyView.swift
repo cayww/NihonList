@@ -542,7 +542,9 @@ struct StudyView: View {
                 Section("今日任务") {
                     ForEach(tasks) { t in
                         Button {
-                            store.select(t)
+                            withAnimation(motionAllowed ? MotionSpec.selection : nil) {
+                                store.select(t)
+                            }
                             revealed.removeAll()
                         } label: {
                             HStack(spacing: 10) {
