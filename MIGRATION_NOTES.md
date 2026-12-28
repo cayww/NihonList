@@ -154,3 +154,9 @@
 - `SubPageBar`（`ui/components/Components.kt`）统一改为 iOS 导航栏样式：左侧 38dp 液态玻璃圆形返回按钮、标题居中、右侧保留调用方 actions；所有使用 SubPageBar 的子页面（语法/单词设置、在线词典、AI 释义、发音、存储空间、备份与重置、学习数据、关于、详情页等）自动生效。
 - 在线词典页移除自造说明小字「单词详情页会按顺序显示已启用的词典入口，点击后跳转系统浏览器查询。」
 - 仍与 iOS 存在结构差异、待后续重写：语法设置/单词设置（iOS 为「显示模式 / 点击行为」菜单行 + 说明 footer，Android 仍为分段 chips + 单选列表）、在线词典（iOS 为勾选圆圈行 + 「添加在线词典」，Android 为开关 + 「恢复默认词典」）。
+
+## 14. 本轮补充（单词/语法设置与在线词典重写）
+
+- `WordSettingsScreen` / `GrammarSettingsScreen` 按 iOS `WordSettingsView` / `GrammarSettingsView` 重写：`FormSectionHeader` + `IosFormCard` + `MenuPickerRow`（左侧标签、右侧强调色当前值 + 上下箭头、弹出菜单），显示模式（非双语时追加单语样式）与点击行为两行，footer 使用 Swift 原文 `detail`；删除 Android 自造的「双语：同时显示日语与释义…」等说明。
+- `DictionarySettingsScreen` 按 iOS `DictionarySettingsView` 重写：居中标题 + 玻璃返回 + 右上角「编辑」；分组头「已启用 N 个」；行内为勾选圆圈（`checkmark.circle.fill` / `circle`）+ 名称 16sp + URL 14sp 次要色，点按切换启用；编辑态自定义词典显示删除图标；底部「添加在线词典」弹窗（名称 / 链接需含 `@word@`，错误文案与 iOS 一致）。
+- 真机截图复核：语法设置、在线词典与 iOS 结构一致。

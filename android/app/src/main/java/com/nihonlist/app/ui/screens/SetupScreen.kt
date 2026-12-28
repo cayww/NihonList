@@ -703,3 +703,32 @@ fun StepperButton(icon: androidx.compose.ui.graphics.vector.ImageVector, enabled
         Icon(icon, contentDescription = null, tint = palette.accent.copy(alpha = if (enabled) 1f else 0.35f), modifier = Modifier.size(18.dp))
     }
 }
+
+/** iOS Form 菜单选择行：左侧标签 + 右侧强调色当前值 + 上下箭头，点击弹出菜单。 */
+@Composable
+fun <T> MenuPickerRow(label: String, value: T, options: List<T>, titleOf: (T) -> String, onSelect: (T) -> Unit, modifier: Modifier = Modifier) {
+    val palette = LocalPalette.current
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier) {
+        Row(
+            Modifier.fillMaxWidth().clickable { expanded = true }.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, style = AppType.body, modifier = Modifier.weight(1f))
+            Text(titleOf(value), style = AppType.body, color = palette.accent, maxLines = 1)
+            Column(Modifier.padding(start = 2.dp)) {
+                Icon(Icons.Filled.KeyboardArrowUp, contentDescription = null, tint = palette.accent, modifier = Modifier.size(11.dp))
+                Icon(Icons.Filled.KeyboardArrowDown, contentDescription = null, tint = palette.accent, modifier = Modifier.size(11.dp))
+            }
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { opt ->
+                DropdownMenuItem(
+                    text = { Text(titleOf(opt), style = AppType.body, color = if (opt == value) palette.accent else Color.Unspecified) },
+                    trailingIcon = { if (opt == value) Icon(Icons.Filled.Check, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp)) },
+                    onClick = { onSelect(opt); expanded = false },
+                )
+            }
+        }
+    }
+}

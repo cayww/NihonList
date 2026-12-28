@@ -6,6 +6,12 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import com.nihonlist.app.ui.components.HorizontalDividerLine
+import androidx.compose.material.icons.filled.AddCircleOutline
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -268,82 +274,59 @@ fun WordSettingsScreen(vm: AppViewModel, nav: NavController) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val palette = LocalPalette.current
     val update: ((com.nihonlist.app.data.prefs.AppSettings) -> com.nihonlist.app.data.prefs.AppSettings) -> Unit = { s -> vm.store.updateSettings(s) }
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(palette.background).statusBarsPadding()) {
         SubPageBar("单词设置", onBack = { nav.back() })
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-            item {
-                SectionCard {
-                    Text("显示模式", style = AppType.headline)
-                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DisplayMode.entries.forEach { m -> SelectChip(m.title, m == settings.displayMode) { update { it.copy(displayMode = m) } } }
-                    }
-                    Text(SWITCH_DESC, style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(top = 8.dp))
-                }
-                if (settings.displayMode != DisplayMode.BILINGUAL) {
-                    SectionCard(Modifier.padding(top = 12.dp)) {
-                        Text("单语样式", style = AppType.headline)
-                        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SingleStyle.entries.forEach { s -> SelectChip(s.title, s == settings.singleStyle) { update { it.copy(singleStyle = s) } } }
-                        }
-                        Text("侧滑样式：划开查看隐藏侧；隐藏样式：点按遮挡块显示。", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(top = 8.dp))
-                    }
-                }
-                SectionCard(Modifier.padding(top = 12.dp)) {
-                    Text("点击行为", style = AppType.headline)
-                    TapBehavior.entries.forEach { b ->
-                        val selected = b == settings.tapBehavior
-                        Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(8.dp)).clickable { update { it.copy(tapBehavior = b) } }.padding(vertical = 4.dp)) {
-                            Text(b.title, style = if (selected) AppType.subheadlineBold else AppType.subheadline, color = if (selected) palette.accent else Color.Unspecified)
-                            Text(b.detail, style = AppType.caption, color = palette.secondaryText)
-                        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            FormSectionHeader("显示")
+            IosFormCard {
+                Column {
+                    MenuPickerRow("显示模式", settings.displayMode, DisplayMode.entries, { it.title }, { m -> update { it.copy(displayMode = m) } })
+                    if (settings.displayMode != DisplayMode.BILINGUAL) {
+                        HorizontalDividerLine(Modifier.padding(start = 16.dp))
+                        MenuPickerRow("单语样式", settings.singleStyle, SingleStyle.entries, { it.title }, { st -> update { it.copy(singleStyle = st) } })
                     }
                 }
             }
+            FormSectionHeader("单词行点击")
+            IosFormCard {
+                MenuPickerRow("点击单词行", settings.tapBehavior, TapBehavior.entries, { it.title }, { b -> update { it.copy(tapBehavior = b) } })
+            }
+            Text(settings.tapBehavior.detail, style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 7.dp))
+            Spacer(Modifier.height(24.dp))
         }
     }
 }
 
-private const val SWITCH_DESC = "双语：同时显示日语与释义；只显示日语 / 只显示中文：另一侧按单语样式处理。"
-
-/** 语法设置（对应 iOS Views/GrammarSettingsView.swift）。 */
+/** 语法设置（对应 iOS Views/GrammarSettingsView.swift）：显示模式与点击语法行两个菜单行 + 说明 footer。 */
 @Composable
 fun GrammarSettingsScreen(vm: AppViewModel, nav: NavController) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val palette = LocalPalette.current
     val update: ((com.nihonlist.app.data.prefs.AppSettings) -> com.nihonlist.app.data.prefs.AppSettings) -> Unit = { s -> vm.store.updateSettings(s) }
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().background(palette.background).statusBarsPadding()) {
         SubPageBar("语法设置", onBack = { nav.back() })
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-            item {
-                SectionCard {
-                    Text("显示模式", style = AppType.headline)
-                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        DisplayMode.entries.forEach { m -> SelectChip(m.title, m == settings.grammarDisplayMode) { update { it.copy(grammarDisplayMode = m) } } }
-                    }
-                    Text(SWITCH_DESC, style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(top = 8.dp))
-                }
-                if (settings.grammarDisplayMode != DisplayMode.BILINGUAL) {
-                    SectionCard(Modifier.padding(top = 12.dp)) {
-                        Text("单语样式（语法）", style = AppType.headline)
-                        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SingleStyle.entries.forEach { s -> SelectChip(s.title, s == settings.grammarSingleStyle) { update { it.copy(grammarSingleStyle = s) } } }
-                        }
-                    }
-                }
-                SectionCard(Modifier.padding(top = 12.dp)) {
-                    Text("点击行为（语法）", style = AppType.headline)
-                    GrammarTapBehavior.entries.forEach { b ->
-                        val selected = b == settings.grammarTapBehavior
-                        Column(Modifier.fillMaxWidth().padding(top = 8.dp).clip(RoundedCornerShape(8.dp)).clickable { update { it.copy(grammarTapBehavior = b) } }.padding(vertical = 4.dp)) {
-                            Text(b.title, style = if (selected) AppType.subheadlineBold else AppType.subheadline, color = if (selected) palette.accent else Color.Unspecified)
-                            Text(b.detail, style = AppType.caption, color = palette.secondaryText)
-                        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            FormSectionHeader("显示")
+            IosFormCard {
+                Column {
+                    MenuPickerRow("显示模式", settings.grammarDisplayMode, DisplayMode.entries, { it.title }, { m -> update { it.copy(grammarDisplayMode = m) } })
+                    if (settings.grammarDisplayMode != DisplayMode.BILINGUAL) {
+                        HorizontalDividerLine(Modifier.padding(start = 16.dp))
+                        MenuPickerRow("单语样式", settings.grammarSingleStyle, SingleStyle.entries, { it.title }, { st -> update { it.copy(grammarSingleStyle = st) } })
                     }
                 }
             }
+            FormSectionHeader("语法行点击")
+            IosFormCard {
+                MenuPickerRow("点击语法行", settings.grammarTapBehavior, GrammarTapBehavior.entries, { it.title }, { b -> update { it.copy(grammarTapBehavior = b) } })
+            }
+            Text(settings.grammarTapBehavior.detail, style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(horizontal = 20.dp, vertical = 7.dp))
+            Spacer(Modifier.height(24.dp))
         }
     }
 }
+
+
 
 /** 交互与练习设置（动画 / 触感 / 学习模式 / 听写默认参数）。 */
 @Composable
@@ -499,27 +482,86 @@ fun AISettingsScreen(vm: AppViewModel, nav: NavController) {
 fun DictionarySettingsScreen(vm: AppViewModel, nav: NavController) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val palette = LocalPalette.current
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        SubPageBar("在线词典", onBack = { nav.back() })
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-            item {
-                SectionCard {
-                    settings.dictionaries.forEach { dict ->
-                        ToggleRow(dict.name, dict.enabled, { enabled ->
-                            vm.store.updateSettings { s -> s.copy(dictionaries = s.dictionaries.map { if (it.id == dict.id) it.copy(enabled = enabled) else it }) }
-                        }, detail = dict.url)
-                    }
-                }
-                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SelectChip("恢复默认词典", false) {
-                        vm.store.updateSettings { it.copy(dictionaries = com.nihonlist.app.data.prefs.AppSettings.DEFAULT_DICTIONARIES) }
-                        vm.store.showToast("已恢复默认词典")
+    var showAdd by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    val fg = if (palette.isDark) Color.White else Color.Black
+    Column(Modifier.fillMaxSize().background(palette.background).statusBarsPadding()) {
+        Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp)) {
+            Box(Modifier.align(Alignment.CenterStart).size(38.dp).clip(RoundedCornerShape(19.dp)).clickable { nav.back() }, contentAlignment = Alignment.Center) {
+                com.nihonlist.app.ui.components.GlassBackdrop(Modifier.matchParentSize(), cornerRadius = 19.dp, refractionOffset = 12.dp)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = fg, modifier = Modifier.size(20.dp))
+            }
+            Text("在线词典", style = AppType.headline, color = fg, modifier = Modifier.align(Alignment.Center))
+            Text(if (editing) "完成" else "编辑", style = AppType.body, color = palette.accent, modifier = Modifier.align(Alignment.CenterEnd).clickable { editing = !editing }.padding(horizontal = 8.dp, vertical = 6.dp))
+        }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            FormSectionHeader("已启用 ${settings.dictionaries.count { it.enabled }} 个")
+            IosFormCard {
+                Column {
+                    settings.dictionaries.forEachIndexed { idx, dict ->
+                        Row(Modifier.fillMaxWidth().clickable {
+                            if (editing) {
+                                if (!dict.builtin) vm.store.updateSettings { st -> st.copy(dictionaries = st.dictionaries.filter { it.id != dict.id }) }
+                            } else {
+                                vm.store.updateSettings { st -> st.copy(dictionaries = st.dictionaries.map { if (it.id == dict.id) it.copy(enabled = !it.enabled) else it }) }
+                            }
+                        }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                if (editing && !dict.builtin) Icons.Filled.Delete else if (dict.enabled) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                                contentDescription = null,
+                                tint = if (editing && !dict.builtin) palette.wrong else if (dict.enabled) palette.accent else palette.secondaryText.copy(alpha = 0.45f),
+                                modifier = Modifier.size(21.dp),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(dict.name, fontSize = 16.sp, color = fg)
+                                Text(dict.url, fontSize = 14.sp, color = palette.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                            }
+                        }
+                        if (idx < settings.dictionaries.lastIndex) HorizontalDividerLine(Modifier.padding(start = 46.dp))
                     }
                 }
             }
+            IosFormCard(Modifier.padding(top = 22.dp)) {
+                Row(Modifier.fillMaxWidth().clickable { showAdd = true }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.AddCircleOutline, contentDescription = null, tint = palette.accent, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("添加在线词典", style = AppType.body, color = palette.accent)
+                }
+            }
+            Spacer(Modifier.height(24.dp))
         }
     }
+    if (showAdd) {
+        var newName by remember { mutableStateOf("") }
+        var newUrl by remember { mutableStateOf("") }
+        var err by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { showAdd = false },
+            containerColor = palette.card,
+            title = { Text("添加在线词典", style = AppType.headline) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.material3.OutlinedTextField(value = newName, onValueChange = { newName = it }, singleLine = true, placeholder = { Text("名称") }, modifier = Modifier.fillMaxWidth())
+                    androidx.compose.material3.OutlinedTextField(value = newUrl, onValueChange = { newUrl = it }, singleLine = true, placeholder = { Text("链接（用 @word@ 代替单词）") }, modifier = Modifier.fillMaxWidth())
+                    Text(err ?: "例如：https://www.google.com/search?q=@word@", style = AppType.footnote, color = if (err != null) palette.wrong else palette.secondaryText)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = newName.trim()
+                    val url = newUrl.trim()
+                    if (name.isEmpty()) { err = "名称不能为空，请重新添加。"; return@TextButton }
+                    if (!url.contains("@word@")) { err = "链接需包含 @word@ 且为合法 URL，请重新添加。"; return@TextButton }
+                    vm.store.updateSettings { st -> st.copy(dictionaries = st.dictionaries + com.nihonlist.app.data.OnlineDictionary(java.util.UUID.randomUUID().toString(), name, url, true, false)) }
+                    showAdd = false
+                }) { Text("添加", color = palette.accent) }
+            },
+            dismissButton = { TextButton(onClick = { showAdd = false }) { Text("取消", color = palette.accent) } },
+        )
+    }
 }
+
 @Composable
 fun AboutScreen(vm: AppViewModel, nav: NavController) {
     val palette = LocalPalette.current
