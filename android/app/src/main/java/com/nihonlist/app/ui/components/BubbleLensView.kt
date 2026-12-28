@@ -29,7 +29,6 @@ class BubbleLensView(context: Context, private val source: ViewGroup) : View(con
         const val MAX_SCALE_Y = 1.42f
         private const val EXPAND_X = 0.52f
         private const val EXPAND_Y = 0.26f
-        private const val ZOOM_GAIN = 0.30f
         private val SHADER = """
             uniform shader content;
             uniform float2 viewSize;
@@ -38,7 +37,6 @@ class BubbleLensView(context: Context, private val source: ViewGroup) : View(con
             uniform float refractionHeight;
             uniform float refractionAmount;
             uniform float chromaticAberration;
-            uniform float zoom;
             uniform float3 tintColor;
             uniform float tintAlpha;
 
@@ -72,8 +70,8 @@ class BubbleLensView(context: Context, private val source: ViewGroup) : View(con
                 if (sd > 0.0) return half4(0.0);
                 float aa = clamp(-sd, 0.0, 1.0);
 
-                // 气泡中心放大：采样坐标按 zoom 向中心收拢（图标与页面内容一起光学放大）
-                float2 baseCoord = center + (coord - center) / zoom;
+                // iOS 实测：玻璃中心（距边缘 >= 折射带宽度）完全平坦不折射，只有靠近边缘才弯折
+                float2 baseCoord = coord;
                 half4 color;
                 if (-sd >= refractionHeight) {
                     color = content.eval(baseCoord);
@@ -101,11 +99,11 @@ class BubbleLensView(context: Context, private val source: ViewGroup) : View(con
                     color.r += c.r / 7.0; color.b += c.b / 3.0; color.a += c.a / 7.0;
                 }
                 color.rgb = mix(color.rgb, tintColor, tintAlpha);
-                // 边缘质感：上缘细高光 + 下缘淡暗边（对齐 iOS 玻璃气泡的立体边）
-                float edge = clamp(1.0 - (-sd) / (2.2 * max(1.0, halfSize.y / 91.0)), 0.0, 1.0);
+                // 边缘高光：受光斜面的叠加式白光（iOS 实测没有内侧暗线，高光在浅色白底上会自然消失）
+                float hl = clamp(1.0 - (-sd) / (6.0 * max(1.0, halfSize.y / 91.0)), 0.0, 1.0);
+                hl = hl * hl;
                 float topness = clamp(0.5 - p.y / max(halfSize.y, 1.0), 0.0, 1.0);
-                color.rgb = mix(color.rgb, float3(1.0), edge * topness * 0.28);
-                color.rgb = mix(color.rgb, color.rgb * 0.88, edge * (1.0 - topness) * 0.35);
+                color.rgb = mix(color.rgb, float3(1.0), hl * topness * 0.30);
                 // 边缘 1px 抗锯齿（预乘 alpha 输出）
                 return half4(color.rgb * aa, color.a * aa);
             }
@@ -177,10 +175,10 @@ class BubbleLensView(context: Context, private val source: ViewGroup) : View(con
         shader.setFloatUniform("viewSize", floatArrayOf(w.toFloat(), h.toFloat()))
         shader.setFloatUniform("shapeSize", floatArrayOf(shapeW, shapeH))
         shader.setFloatUniform("cornerRadius", shapeH / 2f)
-        shader.setFloatUniform("refractionHeight", (12f + 4f * pc1) * density)
-        shader.setFloatUniform("refractionAmount", (10f + 12f * pc1) * density)
-        shader.setFloatUniform("chromaticAberration", 0.05f + 0.85f * pc1)
-        shader.setFloatUniform("zoom", 1f + ZOOM_GAIN * p)
+        // 对齐 iOS 实测：折射只发生在靠近边缘的窄带内，中心区域（含居中的图标）完全不折射
+        shader.setFloatUniform("refractionHeight", shapeH * 0.22f)
+        shader.setFloatUniform("refractionAmount", (9f + 8f * pc1) * density)
+        shader.setFloatUniform("chromaticAberration", 0.05f + 0.75f * pc1)
         shader.setFloatUniform("tintColor", floatArrayOf(tintR, tintG, tintB))
         shader.setFloatUniform("tintAlpha", tintAlphaBase + (tintAlphaPressed - tintAlphaBase) * pc1)
         node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"))

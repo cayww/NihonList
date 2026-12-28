@@ -206,6 +206,10 @@ object TabBarChrome {
     var bubbleLens: com.nihonlist.app.ui.components.BubbleLensView? = null
     /** 最近一次松手是否为拖拽（拖拽松手从松手点滑到目标标签；点击切换则在新标签直接弹出气泡）。 */
     var lastReleaseWasDrag = false
+    /** 按压动画进度（带过冲），前景层据此放大选中/按住标签的图标与文字（对应 iOS 按压时图标放大）。 */
+    var pressAmount by mutableStateOf(0f)
+    /** 当前手指按住的标签下标（-1 表示未按住）。 */
+    var pressedIndex by mutableStateOf(-1)
 }
 
 private var lensPressAnim: android.animation.ValueAnimator? = null
@@ -228,11 +232,13 @@ private fun animateLensPress(pressed: Boolean) {
         val v = a.animatedValue as Float
         lensPressAmount = v
         bubble.press = v
+        TabBarChrome.pressAmount = v.coerceIn(0f, 1.3f)
     }
     anim.addListener(object : android.animation.AnimatorListenerAdapter() {
         override fun onAnimationEnd(animation: android.animation.Animator) {
             // 松手回弹结束后再切回静止透镜（气泡已随 pillX 滑到新标签位置）
             if (!pressed && lensPressAmount <= 0.001f) {
+                TabBarChrome.pressAmount = 0f
                 TabBarChrome.bubbleLens?.alpha = 0f
                 TabBarChrome.lensGlass?.alpha = 1f
                 TabBarChrome.sampleChrome?.alpha = 0f
@@ -263,10 +269,12 @@ private fun popBubbleSettle() {
         val v = a.animatedValue as Float
         lensPressAmount = v
         bubble.press = v
+        TabBarChrome.pressAmount = v.coerceIn(0f, 1.3f)
     }
     anim.addListener(object : android.animation.AnimatorListenerAdapter() {
         override fun onAnimationEnd(animation: android.animation.Animator) {
             if (lensPressAmount <= 0.001f) {
+                TabBarChrome.pressAmount = 0f
                 TabBarChrome.bubbleLens?.alpha = 0f
                 TabBarChrome.lensGlass?.alpha = 1f
                 TabBarChrome.sampleChrome?.alpha = 0f
@@ -562,6 +570,7 @@ fun TabBarChromeLayer() {
                         .pointerInput(tabWidth) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
+                                TabBarChrome.pressedIndex = ((down.position.x.toDp() + TAB_ROW_PADDING) / tabWidth).toInt().coerceIn(0, TABS.lastIndex)
                                 animateLensPress(true)
                                 var dragging = false
                                 try {
@@ -594,16 +603,27 @@ fun TabBarChromeLayer() {
                                     }
                                 } finally {
                                     TabBarChrome.lastReleaseWasDrag = dragging
+                                    TabBarChrome.pressedIndex = -1
                                     animateLensPress(false)
                                 }
                             }
                         },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val pressAmount = TabBarChrome.pressAmount
+                    val pressedIndex = TabBarChrome.pressedIndex
                     TABS.forEach { tab ->
                         val tabIndex = TABS.indexOf(tab)
+                        // iOS 按压时选中/按住标签的图标与文字会放大（这是图标自身缩放，不是光学折射放大）
+                        val contentScale = when {
+                            pressAmount == 0f -> 1f
+                            tabIndex == selectedIndex -> 1f + 0.28f * pressAmount
+                            tabIndex == pressedIndex -> 1f + 0.18f * pressAmount
+                            else -> 1f
+                        }
                         Column(
                             modifier = Modifier.weight(1f).fillMaxHeight()
+                                .graphicsLayer { scaleX = contentScale; scaleY = contentScale }
                                 .clip(RoundedCornerShape(TAB_LENS_HEIGHT / 2)).glassClickable { TabBarChrome.onSelect(tab.route) },
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
