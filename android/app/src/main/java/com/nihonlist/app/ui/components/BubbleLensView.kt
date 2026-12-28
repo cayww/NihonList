@@ -15,7 +15,7 @@ import androidx.annotation.RequiresApi
  *
  * 双通道渲染（同一个 View 内两个 RenderNode）：
  *  1) 页面通道（pageSources）：采样页面 ComposeView，做放大（zoom）、模糊、折射色散、染色；
- *     - 静止（press=0）：24dp 大模糊 + 38% 灰底 #D2D2D6 + 淡白边 → 均匀浅灰药丸（与静止透镜一致）；
+ *     - 静止（press=0）：24dp 大模糊 + 38% 灰底 #D2D2D6、无白边 → 均匀浅灰药丸（与静止透镜一致）；
  *     - 按压/飞行（press>0）：底色退到 2%、模糊 24→6px、形状清透放大并沿边缘弯折出彩色色散。
  *  2) 图标通道（chromeSource，气泡可见期间始终绘制）：采样标签前景副本（图标/文字），与页面通道共用同一 SDF/放大/边缘折射，
  *     但**不模糊、不染色**——对齐 iOS：气泡采样包含导航栏本身，图标/文字在气泡内清晰放大，只在贴近边缘的窄带被弯折出色散。
@@ -48,7 +48,8 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
         private const val BLUR_REST_DP = 24f
         private const val BLUR_PRESS_PX = 6f
         private const val EDGE_WIDTH_DP = 1.5f
-        private const val EDGE_OPACITY_REST = 0.30f
+        // 静止/落地退霜灰药丸没有白边（iOS 实测），白边只在按压/飞行清透态随 press 渐入
+        private const val EDGE_OPACITY_REST = 0f
         private const val EDGE_OPACITY_PRESS = 0.85f
         private const val LIGHT_ANGLE = -2.2f
         private const val LIGHT_STRENGTH = 0.35f
