@@ -583,6 +583,12 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
             val shiftDp = (pillX + lensWidth / 2f - barWidth / 2f) * BAR_PRESS_SCALE_X * p
             TabBarChrome.bubbleLens?.let { b ->
                 b.shiftX = with(density) { shiftDp.toPx() }
+                // 气泡（含快速切换时的按压膨胀/飞行拉伸/过冲）限制在导航栏胶囊范围内：
+                // 高度不超过胶囊高度；半宽不超过气泡中心到胶囊较近一端的距离
+                val bubbleCenterDp = pillX + lensWidth / 2f + shiftDp
+                val roomHalfDp = minOf(bubbleCenterDp, barWidth - bubbleCenterDp).coerceAtLeast(0.dp)
+                b.maxShapeHalfWidthPx = with(density) { roomHalfDp.toPx() }
+                b.maxShapeHeightPx = with(density) { TAB_BAR_HEIGHT.toPx() }
                 // 飞行：沿移动方向拉长（sin 曲线，峰值 1.34）；到位急刹：宽度收窄 8% + 高度鼓出 17% 再阻尼回落
                 val flight = kotlin.math.sin(Math.PI * moveTv).toFloat()
                 val slosh = if (sloshTv > 0f && sloshTv < 1f) {

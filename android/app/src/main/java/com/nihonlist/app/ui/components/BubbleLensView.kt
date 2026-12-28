@@ -220,6 +220,14 @@ class BubbleLensView(
         }
 
     /**
+     * 气泡形状（含按压膨胀/飞行拉伸/弹簧过冲）允许的最大高度（px，= 导航栏胶囊高度）与最大半宽（px，
+     * 气泡中心到胶囊最近一端的距离）。超出即夹住，保证包括快速切换 tab 在内的任何时候气泡都不会画到
+     * 导航栏胶囊外面。
+     */
+    var maxShapeHeightPx = Float.MAX_VALUE
+    var maxShapeHalfWidthPx = Float.MAX_VALUE
+
+    /**
      * true（按压/飞行清透态）：页面通道采样「页面 + overlay 底栏玻璃 + 真实前景」，整条底栏进入气泡；
      * false（松手/落地退霜/淡出态）：只采样页面，避免把底栏胶囊与图标一起糊成一块模糊蒙版
      * （落地灰药丸应由 页面磨砂 + 顶部 1:1 清晰前景 组成，与静止透镜一致）。
@@ -299,8 +307,8 @@ class BubbleLensView(
         val pc = p.coerceIn(0f, 1f)
         val baseW = w / MAX_SCALE_X
         val baseH = h / MAX_SCALE_Y
-        val shapeW = baseW * (1f + EXPAND_X * p) * stretchX
-        val shapeH = baseH * (1f + EXPAND_Y * p) * stretchY
+        val shapeW = minOf(baseW * (1f + EXPAND_X * p) * stretchX, maxShapeHalfWidthPx * 2f)
+        val shapeH = minOf(baseH * (1f + EXPAND_Y * p) * stretchY, maxShapeHeightPx)
 
         val allEdges = if (sampleBar && barSources.isNotEmpty()) 1f else 0f
         applyCommon(shader, w, h, pc, shapeW, shapeH, density, allEdges)
