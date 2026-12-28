@@ -605,7 +605,7 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
             onView = { TabBarChrome.barGlass = it },
         )
         // 选中玻璃透镜（iOS 真机实测取样）：静止时是均匀浅灰药丸——约 38% 灰底 #D2D2D6（白底 254→234、淡紫底 241→227）
-        // 叠加 24px 模糊把背后文字完全溶解（看不到飘字）；边缘几乎无描边（0.45 白 1dp）。按压时由气泡接管变清透玻璃。
+        // 叠加 24px 模糊把背后文字完全溶解（看不到飘字）；无描边（与落地灰药丸一致）。按压时由气泡接管变清透玻璃。
         Box(Modifier.offset(x = pillX, y = TAB_LENS_TOP).width(lensWidth).height(TAB_LENS_HEIGHT)
             .graphicsLayer { scaleX = lensScale; scaleY = lensScale }) {
             // 静止透镜：采样页面（不含标签前景），图标/文字在它上层保持清晰
@@ -621,8 +621,8 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                 // 保留 7dp elevation 仅用于 Z 序（高于胶囊 6dp），shadowAlpha=0 使其不投影（pack：不加阴影）
                 shadowElevation = 7.dp,
                 shadowAlpha = 0f,
-                borderColor = Color.White.copy(alpha = 0.45f),
-                borderWidth = 1.dp,
+                // 无描边：与落地退霜的灰药丸保持一致
+                borderColor = Color.Transparent,
                 interactive = false,
                 onView = { TabBarChrome.lensGlass = it },
             )
