@@ -78,9 +78,6 @@ private enum StorageClear: SettingsConfirmAction {
 /// 存储空间：一页管理所有离线资源与缓存（预下载 / 占用 / 删除）。
 /// 单词发音按词库区分：标准词为 NHK 真人发音，扩展词为 TTS 合成音频。
 struct StorageSettingsView: View {
-    @Environment(\.appAnimationsEnabled) private var appAnimationsEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var motionAllowed: Bool { appAnimationsEnabled && !reduceMotion }
     @ObservedObject private var audioCache = AudioCache.shared
     @ObservedObject private var exampleAudioCache = ExampleAudioCache.shared
     @ObservedObject private var paperCache = ExamPaperCache.shared
@@ -176,14 +173,7 @@ struct StorageSettingsView: View {
         }
 
         Section {
-            Picker("级别", selection: Binding(
-                get: { selectedLevel },
-                set: { newValue in
-                    withAnimation(motionAllowed ? MotionSpec.state : nil) {
-                        selectedLevel = newValue
-                    }
-                }
-            )) {
+            Picker("级别", selection: $selectedLevel) {
                 ForEach(levels, id: \.self) { Text($0).tag($0) }
             }
             .pickerStyle(.segmented)

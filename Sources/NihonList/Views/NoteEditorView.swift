@@ -578,14 +578,7 @@ struct NoteEditorView: View {
                 }
                 Spacer(minLength: 8)
                 if isEditing {
-                    Picker("编辑方式", selection: Binding(
-                        get: { editMode },
-                        set: { newValue in
-                            withAnimation(motionAllowed ? MotionSpec.state : nil) {
-                                editMode = newValue
-                            }
-                        }
-                    )) {
+                    Picker("编辑方式", selection: $editMode) {
                         ForEach(NoteEditMode.allCases) { item in
                             Text(item.title).tag(item)
                         }
@@ -1529,14 +1522,7 @@ struct NotesListView: View {
     }
 
     private var sourcePicker: some View {
-        Picker("笔记来源", selection: Binding(
-            get: { sourceFilter },
-            set: { newValue in
-                withAnimation(motionAllowed ? MotionSpec.state : nil) {
-                    sourceFilter = newValue
-                }
-            }
-        )) {
+        Picker("笔记来源", selection: $sourceFilter) {
             ForEach(NotesSourceFilter.allCases) { source in
                 Text(source.title).tag(source)
             }

@@ -5,9 +5,6 @@ struct KanaTableView: View {
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.appAnimationsEnabled) private var appAnimationsEnabled
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var motionAllowed: Bool { appAnimationsEnabled && !reduceMotion }
     @State private var script: KanaScript = .hiragana
     @State private var activeKana: String? = nil
     @State private var strokeItem: KanaStrokeItem? = nil
@@ -162,14 +159,7 @@ struct KanaTableView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    Picker("假名", selection: Binding(
-                        get: { script },
-                        set: { newValue in
-                            withAnimation(motionAllowed ? MotionSpec.state : nil) {
-                                script = newValue
-                            }
-                        }
-                    )) {
+                    Picker("假名", selection: $script) {
                         ForEach(KanaScript.allCases) { Text($0.title).tag($0) }
                     }
                     .pickerStyle(.segmented)

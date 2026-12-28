@@ -171,14 +171,7 @@ struct StatsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if lockedScope == nil {
-                        Picker("", selection: Binding(
-                            get: { scope },
-                            set: { newValue in
-                                withAnimation(motionAllowed ? MotionSpec.state : nil) {
-                                    scope = newValue
-                                }
-                            }
-                        )) {
+                        Picker("", selection: $scope) {
                             ForEach(Scope.allCases) { item in
                                 Text(item.title).tag(item)
                             }

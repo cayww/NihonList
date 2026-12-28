@@ -1365,14 +1365,7 @@ struct ExamDetailView: View {
                         .foregroundColor(.secondary)
                 }
             }
-            Picker("题目筛选", selection: Binding(
-                get: { reviewFilter },
-                set: { newValue in
-                    withAnimation(motionAllowed ? MotionSpec.state : nil) {
-                        reviewFilter = newValue
-                    }
-                }
-            )) {
+            Picker("题目筛选", selection: $reviewFilter) {
                 ForEach(ExamReviewFilter.allCases) { filter in
                     Text(reviewFilterTitle(filter, record: record)).tag(filter)
                 }
