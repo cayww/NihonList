@@ -142,7 +142,38 @@ fun WordsScreen(vm: AppViewModel, nav: NavController) {
     val doneCount = dayTasks.count { it.done }
     val progress = if (dayTasks.isNotEmpty()) doneCount.toFloat() / dayTasks.size else 0f
 
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    val isWide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
+    Row(Modifier.fillMaxSize().statusBarsPadding()) {
+      if (isWide) {
+        Column(Modifier.width(300.dp).fillMaxSize().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Spacer(Modifier.height(4.dp))
+        // 日切换 + 进度
+          Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+              DayNavButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, enabled = viewDay > 1, description = "上一天") { vm.launch { store.goPrevWordDay() } }
+              Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                  if (store.isViewingNextWordDay()) {
+                      Text("下一天内容 · 可继续学习", style = AppType.footnote, color = palette.accent)
+                  } else {
+                      Text(progressTitle(doneCount, dayTasks.size, dayTasks), style = AppType.subheadline, color = palette.secondaryText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                  }
+                  Spacer(Modifier.height(5.dp))
+                  GrowingProgressBar(progress = progress, modifier = Modifier.fillMaxWidth())
+              }
+              DayNavButton(Icons.AutoMirrored.Filled.KeyboardArrowRight, enabled = store.canGoNextWordDay(), description = "下一天") { vm.launch { store.goNextWordDay() } }
+          }
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            dayTasks.forEach { t ->
+              val selected = currentTask?.id == t.id
+              TaskChip(task = t, selected = selected) {
+                vm.launch { store.selectWordTask(t.id) }
+                revealed = emptySet()
+              }
+            }
+          }
+        }
+        Box(Modifier.width(1.dp).fillMaxSize().background(palette.separator))
+      }
+      Column(Modifier.weight(1f).fillMaxSize()) {
         // 标题栏
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -177,6 +208,7 @@ fun WordsScreen(vm: AppViewModel, nav: NavController) {
             }
         }
 
+        if (!isWide) {
         // 日切换 + 进度
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             DayNavButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, enabled = viewDay > 1, description = "上一天") { vm.launch { store.goPrevWordDay() } }
@@ -205,6 +237,7 @@ fun WordsScreen(vm: AppViewModel, nav: NavController) {
             }
         }
 
+        }
         // 词单列表
         if (currentTask == null) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -316,6 +349,7 @@ fun WordsScreen(vm: AppViewModel, nav: NavController) {
 
     knownListIndex?.let { idx ->
         KnownListDialog(words = store.knownWords(idx), onDismiss = { knownListIndex = null }, onRestore = { id -> vm.launch { store.restoreKnown(id, idx) } })
+    }
     }
 }
 
