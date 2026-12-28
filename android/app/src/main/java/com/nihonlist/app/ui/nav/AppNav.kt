@@ -488,13 +488,13 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
         TabBarChrome.route = currentRoute
         TabBarChrome.onSelect = onSelect
         TabBarChrome.bubbleLens?.let { b ->
-            // 浅色：静止透镜 = 约 38% 灰底(#D2D2D6)；深色：黑色 45% 把灰药丸压深一点（与更白的导航栏拉开层次）；按压时退到 ~2% 变清透气泡
-            val t = if (palette.isDark) Color.Black else Color(0xFFD2D2D6)
+            // iOS 实测：静止透镜 = 约 46% 灰底(#D2D2D6) + 大模糊；按压时灰底退到 2% 变清透气泡
+            val t = if (palette.isDark) Color.White else Color(0xFFD2D2D6)
             b.tintR = t.red
             b.tintG = t.green
             b.tintB = t.blue
-            b.tintAlphaBase = if (palette.isDark) 0.45f else 0.38f
-            b.tintAlphaPressed = if (palette.isDark) 0.03f else 0.02f
+            b.tintAlphaBase = if (palette.isDark) 0.08f else 0.38f
+            b.tintAlphaPressed = if (palette.isDark) 0.04f else 0.02f
         }
     }
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -631,8 +631,8 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
             GlassBackdrop(
                 Modifier.matchParentSize(),
                 cornerRadius = TAB_LENS_HEIGHT / 2,
-                tintColor = if (palette.isDark) Color.Black else Color(0xFFD2D2D6),
-                tintAlpha = if (palette.isDark) 0.45f else 0.38f,
+                tintColor = if (palette.isDark) Color.White else Color(0xFFD2D2D6),
+                tintAlpha = if (palette.isDark) 0.08f else 0.38f,
                 refractionHeight = 12.dp,
                 refractionOffset = 10.dp,
                 dispersion = 0.05f,
