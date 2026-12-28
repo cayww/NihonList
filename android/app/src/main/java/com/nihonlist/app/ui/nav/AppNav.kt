@@ -587,8 +587,8 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
             }
         }
         val lensScale by androidx.compose.animation.core.animateFloatAsState(if (dragX != null) 1.04f else 1f, label = "lensScale")
-        // 整条胶囊玻璃（iOS 真机实测取样）：浅色下 ≈ 78% 浅灰白 #F6F6F8 + 10px 模糊（白底 254→248、淡紫底 241→245），
-        // 背后文字只剩很淡的虚影；深色下白 8%。底部柔和投影 + 细描边
+        // 整条胶囊玻璃（iOS 真机实测取样）：浅色下 ≈ 78% 浅灰白 #F6F6F8 + 模糊（白底 254→248、淡紫底 241→245），
+        // 背后文字只剩很淡的虚影；深色下白 8%。底部柔和投影 + 细描边。模糊半径按反馈调低为 8dp，背后内容更通透
         GlassBackdrop(
             Modifier.matchParentSize(),
             cornerRadius = null,
@@ -597,7 +597,7 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
             refractionHeight = 12.dp,
             refractionOffset = 10.dp,
             dispersion = 0.05f,
-            blurRadius = 16f,
+            blurRadius = 8f,
             shadowElevation = 6.dp,
             shadowAlpha = 0.45f,
             borderColor = if (palette.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f),

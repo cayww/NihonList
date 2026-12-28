@@ -15,10 +15,11 @@ import androidx.annotation.RequiresApi
  *
  * 双通道渲染（同一个 View 内两个 RenderNode）：
  *  1) 页面通道（pageSources）：采样页面 ComposeView，做放大（zoom）、模糊、折射色散、染色；
- *     - 静止（press=0）：24px 大模糊 + 38% 灰底 #D2D2D6 + 淡白边 → 均匀浅灰药丸；
+ *     - 静止（press=0）：24dp 大模糊 + 38% 灰底 #D2D2D6 + 淡白边 → 均匀浅灰药丸（与静止透镜一致）；
  *     - 按压/飞行（press>0）：底色退到 2%、模糊 24→6px、形状清透放大并沿边缘弯折出彩色色散。
- *  2) 图标通道（chromeSource，仅 press>0 绘制）：采样标签前景副本（图标/文字），与页面通道共用同一 SDF/放大/边缘折射，
+ *  2) 图标通道（chromeSource，气泡可见期间始终绘制）：采样标签前景副本（图标/文字），与页面通道共用同一 SDF/放大/边缘折射，
  *     但**不模糊、不染色**——对齐 iOS：气泡采样包含导航栏本身，图标/文字在气泡内清晰放大，只在贴近边缘的窄带被弯折出色散。
+ *     落地退霜阶段（press→0）zoom 回到 1，仍在灰药丸之上绘制图标/文字，直到气泡交回静止透镜，避免图标短暂消失。
  *
  * 形状（iOS 60fps 实测，1320px）：
  *  - 静止 286x164px；按压/气泡 横向 ×1.37、纵向 ×1.26；飞行途中沿移动方向额外拉长（stretchX 峰值 ~1.34）；
@@ -42,7 +43,9 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
         private const val BAND_PRESS_DP = 12f    // 彩色边缘只出现在紧贴玻璃边缘的窄带内，图标主体保持清晰
         private const val CHROMA_REST_DP = 1.5f
         private const val CHROMA_PRESS_DP = 3.5f
-        private const val BLUR_REST_PX = 24f
+        // 静止态模糊按 dp 换算（24dp，与静止透镜 GlassBackdrop blurRadius=24f 一致），否则在 560dpi 上
+        // 只有 ~7dp，落地灰药丸会透出扭曲文字纹理，切回静止透镜时出现纹理跳变。
+        private const val BLUR_REST_DP = 24f
         private const val BLUR_PRESS_PX = 6f
         private const val EDGE_WIDTH_DP = 1.5f
         private const val EDGE_OPACITY_REST = 0.30f
@@ -68,10 +71,9 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
             }
         """
 
-        /** 页面通道：模糊 + 色散 + 染色 + 边缘光/白边。 */
+        /** 页面通道：模糊（由前置 RenderEffect 高斯模糊完成）+ 色散 + 染色 + 边缘光/白边。 */
         private val SHADER = (COMMON + """
             uniform shader content;
-            uniform float blurPx;
             uniform float edgeW;
             uniform float edgeOp;
             uniform float lightAng;
@@ -79,13 +81,6 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
             uniform float grade;
             uniform float3 tintColor;
             uniform float tintAlpha;
-
-            half3 tapAt(float2 px, float2 ca) {
-                half4 cr = content.eval(px + ca);
-                half4 cg = content.eval(px);
-                half4 cb = content.eval(px - ca);
-                return half3(cr.r, cg.g, cb.b);
-            }
 
             half4 main(float2 coord) {
                 float2 center = viewSize * 0.5 + centerOffset;
@@ -105,16 +100,12 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
                 float2 refr = -g * k * strength;
                 float2 ca = -g * k * chroma;
 
-                // 光学放大：气泡内采样坐标向中心收缩后再叠加边缘折射位移
+                // 光学放大：气泡内采样坐标向中心收缩后再叠加边缘折射位移（底层 content 已由链式 RenderEffect 高斯模糊）
                 float2 bp = center + (coord - center) / zoom + refr;
-                float bs = blurPx;
-                float dg = bs * 0.7071;
-                half3 s = tapAt(bp, ca) * 2.0
-                    + tapAt(bp + float2(bs, 0.0), ca) + tapAt(bp - float2(bs, 0.0), ca)
-                    + tapAt(bp + float2(0.0, bs), ca) + tapAt(bp - float2(0.0, bs), ca)
-                    + tapAt(bp + float2(dg, dg), ca) + tapAt(bp - float2(dg, dg), ca)
-                    + tapAt(bp + float2(dg, -dg), ca) + tapAt(bp - float2(dg, -dg), ca);
-                s /= 10.0;
+                half4 cr = content.eval(bp + ca);
+                half4 cg = content.eval(bp);
+                half4 cb = content.eval(bp - ca);
+                half3 s = half3(cr.r, cg.g, cb.b);
 
                 // 冷白提亮 + 顶部内阴影（随 press 渐入，静止时与静止透镜一致）
                 half3 col = mix(s, s * 1.06 + half3(0.015, 0.025, 0.048), grade);
@@ -177,6 +168,8 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
     private val chromeShader = RuntimeShader(CHROME_SHADER)
     private val locH = IntArray(2)
     private val locT = IntArray(2)
+    /** 本帧是否已录制图标通道（气泡可见期间每帧都录制，含落地退霜阶段）。 */
+    private var chromeValid = false
 
     /** 按压动画进度（0=收起，1=完全膨胀，带弹簧过冲时可略大于 1）。 */
     var press: Float = 0f
@@ -278,7 +271,12 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
         val shapeH = baseH * (1f + EXPAND_Y * p) * stretchY
 
         applyCommon(shader, w, h, pc, shapeW, shapeH, density)
-        shader.setFloatUniform("blurPx", BLUR_REST_PX + (BLUR_PRESS_PX - BLUR_REST_PX) * pc)
+        // 退霜曲线：press 越高越清透；静止态用 24dp 高斯模糊与静止透镜一致（退霜压在 press 后段，不拖慢变清）。
+        // 模糊交给 RenderNode 的原生高斯模糊（与 Java/Compose 着色器链式组合），比着色器里 9 点采样更平滑，
+        // 高对比文字在落地灰药丸里不会留下鬼影网格，切回静止透镜时没有纹理跳变。
+        val restBlurPx = BLUR_REST_DP * density
+        val defrost = 1f - pc
+        val blurPx = BLUR_PRESS_PX + (restBlurPx - BLUR_PRESS_PX) * defrost * defrost * defrost
         shader.setFloatUniform("edgeW", EDGE_WIDTH_DP * density)
         shader.setFloatUniform("edgeOp", EDGE_OPACITY_REST + (EDGE_OPACITY_PRESS - EDGE_OPACITY_REST) * pc)
         shader.setFloatUniform("lightAng", LIGHT_ANGLE)
@@ -286,21 +284,27 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
         shader.setFloatUniform("grade", pc)
         shader.setFloatUniform("tintColor", floatArrayOf(tintR, tintG, tintB))
         shader.setFloatUniform("tintAlpha", tintAlphaBase + (tintAlphaPressed - tintAlphaBase) * pc)
-        node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"))
+        val blurEffect = RenderEffect.createBlurEffect(blurPx, blurPx, android.graphics.Shader.TileMode.CLAMP)
+        node.setRenderEffect(
+            RenderEffect.createChainEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"), blurEffect)
+        )
 
-        // 图标通道只在清透气泡阶段（press>0）绘制：静止/急刹灰药丸阶段图标由顶层真实前景层显示
+        // 图标通道在气泡可见的整个周期内都要绘制：气泡位于最上层，页面通道的玻璃（含落地退霜后的灰药丸）
+        // 会盖住下面的真实前景层；若清透态一结束就停画图标通道，落地收拢阶段图标/文字会消失一小段。
+        // press→0 时 zoom=1、中心区无折射，与静止透镜上方的真实前景层逐像素一致，交接给静止透镜时无跳变。
         val chrome = chromeSource
-        if (chrome != null && pc > 0.03f) {
+        if (chrome != null) {
             recordInto(chromeNode, listOf(chrome), w, h)
             applyCommon(chromeShader, w, h, pc, shapeW, shapeH, density)
             chromeNode.setRenderEffect(RenderEffect.createRuntimeShaderEffect(chromeShader, "content"))
+            chromeValid = true
         }
     }
 
     override fun onDraw(canvas: Canvas) {
         if (!canvas.isHardwareAccelerated()) return
         canvas.drawRenderNode(node)
-        if (chromeSource != null && press.coerceIn(0f, 1f) > 0.03f) {
+        if (chromeSource != null && chromeValid) {
             canvas.drawRenderNode(chromeNode)
         }
     }
