@@ -98,6 +98,34 @@ object AIService {
         return chatCompletion(SENTENCE_SYSTEM_PROMPT, parts.joinToString("\n"), settings)
     }
 
+
+    /** 针对 JLPT 真题单题的 AI 解析（练习模式或考试交卷后使用）。 */
+    suspend fun explainExam(
+        examTitle: String,
+        examTag: String?,
+        question: ExamQuestion,
+        material: String?,
+        selected: Int?,
+        correct: Int,
+        settings: AppSettings,
+    ): String {
+        val parts = ArrayList<String>()
+        parts.add("试卷：$examTitle")
+        parts.add("级别：JLPT ${examTag ?: ""}")
+        parts.add("板块：${question.category.title}")
+        parts.add("题号：${question.number}")
+        val text = examPlainText(question.block.title ?: "")
+        if (text.isNotEmpty()) parts.add("题干：$text")
+        val options = (question.block.options ?: emptyList()).map { examSingleLine(it) }
+        options.forEachIndexed { idx, option -> parts.add("选项 ${idx + 1}：$option") }
+        if (!material.isNullOrEmpty()) parts.add("相关材料/原文：${material.take(1200)}")
+        if (selected != null && selected in options.indices) parts.add("用户选择：选项 ${selected + 1}")
+        if (correct in options.indices) parts.add("正确答案：选项 ${correct + 1}（${options[correct]}）")
+        val analysis = examPlainText(question.block.analysis ?: "")
+        if (analysis.isNotEmpty()) parts.add("现有解析：${analysis.take(600)}")
+        return chatCompletion(EXAM_SYSTEM_PROMPT, parts.joinToString("\n"), settings)
+    }
+
     /** 设置页「测试连接」。 */
     suspend fun testConnection(settings: AppSettings): String =
         chatCompletion("你是连接测试助手，只回复用户要求的内容。", "请只回复：OK", settings)

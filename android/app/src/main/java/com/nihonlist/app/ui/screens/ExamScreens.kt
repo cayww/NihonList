@@ -23,6 +23,23 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.PauseCircle
+import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.border
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -47,6 +64,13 @@ import androidx.navigation.NavController
 import com.nihonlist.app.AppViewModel
 import com.nihonlist.app.data.ExamIndexEntry
 import com.nihonlist.app.data.ExamRecord
+import com.nihonlist.app.data.ExamAudioCache
+import com.nihonlist.app.data.ExamCategory
+import com.nihonlist.app.data.ExamProgressStore
+import com.nihonlist.app.data.ExamSessionStore
+import com.nihonlist.app.data.ExamStore
+import com.nihonlist.app.ui.components.DividerLine
+import com.nihonlist.app.ui.components.ScreenBackground
 import com.nihonlist.app.ui.components.BadgeTag
 import com.nihonlist.app.ui.components.EmptyHint
 import com.nihonlist.app.ui.components.SectionCard
@@ -94,8 +118,8 @@ fun ExamScreen(vm: AppViewModel, nav: NavController) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("真题", style = AppType.largeTitle)
-                Text("JLPT N1–N5 · ${all?.size ?: 0} 套真题", style = AppType.subheadline, color = palette.secondaryText)
+                Text(levelFilter, style = AppType.largeTitle)
+                Text("${exams.size} 套真题", style = AppType.subheadline, color = palette.secondaryText)
             }
             Text("真题记录", style = AppType.subheadline, color = palette.accent, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { nav.go(Routes.EXAM_RECORDS) }.padding(horizontal = 8.dp, vertical = 6.dp))
         }
@@ -110,13 +134,12 @@ fun ExamScreen(vm: AppViewModel, nav: NavController) {
         if (all == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = palette.accent, modifier = Modifier.size(28.dp)) }
         } else if (exams.isEmpty()) {
-            EmptyHint("该级别暂无试卷")
+            EmptyHint("暂无真题")
         } else {
             LazyColumn(Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 96.dp)) {
                 item(key = "banner") {
                     SectionCard(Modifier.padding(bottom = 6.dp)) {
-                        Text("笔下见真章，分数不撒谎。", style = AppType.headline)
-                        Text("点击任意一套试卷可查看试卷信息与历史成绩。Android 端暂未提供在线作答、听力音频片段播放与试卷下载（见 MIGRATION_NOTES.md）。", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(top = 4.dp))
+                        Text("笔下见真章，分数不撒谎。", style = AppType.headline, color = palette.secondaryText)
                     }
                 }
                 items(exams, key = { it.key }) { exam ->
@@ -145,75 +168,134 @@ fun ExamScreen(vm: AppViewModel, nav: NavController) {
     }
 }
 
-/** 试卷概览（对应 iOS Views/ExamOverviewView.swift）：试卷信息、板块、历史成绩；在线作答未迁移。 */
+/** 试卷概览（对应 iOS Views/ExamOverviewView.swift）：试卷信息、考核板块与练习 / 考试模式入口。 */
 @Composable
 fun ExamOverviewScreen(vm: AppViewModel, nav: NavController, examKey: String) {
-    val state by vm.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     val palette = LocalPalette.current
-    val index by produceState(initialValue = null as List<ExamIndexEntry>?) { value = runCatching { vm.content.examIndex() }.getOrDefault(emptyList()) }
-    val exam = remember(index, examKey) { index?.firstOrNull { it.key == examKey } }
-    val records = state.examRecords.filter { it.examKey == examKey }.sortedByDescending { it.finishedAt }
-    var info by rememberSaveable { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val exam by produceState<ExamIndexEntry?>(null, examKey) {
+        value = withContext(Dispatchers.IO) { ExamStore(context).allExams.firstOrNull { it.key == examKey } }
+    }
+    val progressStore = remember { ExamProgressStore(context) }
+    val progress by progressStore.answers.collectAsState()
+    val sessionStore = remember { ExamSessionStore(context) }
+    val sessions by sessionStore.sessions.collectAsState()
+    val audioCache = remember { ExamAudioCache(context) }
+    var showClearConfirm by remember { mutableStateOf(false) }
+    var downloaded by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        SubPageBar("JLPT ${exam?.tag.orEmpty()} 真题", onBack = { nav.back() })
-        if (index == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = palette.accent, modifier = Modifier.size(28.dp)) }
-            return@Column
-        }
-        if (exam == null) {
-            EmptyHint("未找到该试卷")
-            return@Column
-        }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
-            item {
-                SectionCard {
-                    Text(exam.title, style = AppType.title)
-                    Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        BadgeTag("JLPT ${exam.tag.orEmpty()}", palette.accent)
-                        BadgeTag(if (exam.type == "normal") "常规卷" else "其他")
-                        if (exam.isFree == true) BadgeTag("免费", palette.doneGreen)
+    ScreenBackground {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            SubPageBar("JLPT ${exam?.tag.orEmpty()} 真题", onBack = { nav.back() })
+            if (exam == null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = palette.accent, modifier = Modifier.size(28.dp)) }
+                return@Column
+            }
+            val e = exam!!
+            val examID = e.examID
+            var hasAudio by remember { mutableStateOf(false) }
+            var hasLocal by remember { mutableStateOf(false) }
+            LaunchedEffect(examKey) {
+                val store = withContext(Dispatchers.IO) { ExamStore(context) }
+                hasAudio = store.audio(forExam = e) != null
+                hasLocal = withContext(Dispatchers.IO) { audioCache.hasLocal(examID) }
+            }
+            val answered = progress[examID]?.size ?: 0
+            val pausedSession = sessions[examID]
+            val examDuration = ExamStore.durationSeconds(e.tag)
+
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                // hero
+                Row(Modifier.fillMaxWidth().background(palette.card, RoundedCornerShape(14.dp)).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(52.dp).border(1.4.dp, palette.accent.copy(alpha = 0.55f), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                        Text(e.tag ?: "JLPT", style = AppType.headline.copy(fontWeight = FontWeight.SemiBold), color = palette.accent)
                     }
-                    Text("试卷 ID：${exam.examID} · 听力音频 ${formatBytes(exam.bytes)}", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(top = 6.dp))
+                    Spacer(Modifier.width(16.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(e.title, style = AppType.title.copy(fontWeight = FontWeight.SemiBold))
+                        Text("JLPT ${e.tag.orEmpty()} 真题", style = AppType.footnote, color = palette.secondaryText)
+                    }
                 }
-                SectionCard(Modifier.padding(top = 12.dp)) {
-                    Text("试卷信息", style = AppType.headline)
-                    InfoLine("考试时长", "约 125 分钟（N1 / N2）· 105 分钟（N3 / N4 / N5）")
-                    InfoLine("听力音频", formatBytes(exam.bytes))
-                    InfoLine("作答方式", "在线作答（暂未在 Android 端提供）")
-                    Text(
-                        "Android 端当前仅提供试卷列表、试卷信息与历史成绩查看。在线播放真题音频、在线作答（练习 / 考试模式）、题目收藏与错题收录需等待后续版本迁移，详见 MIGRATION_NOTES.md。",
-                        style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(top = 8.dp),
-                    )
-                }
-                SectionCard(Modifier.padding(top = 12.dp)) {
-                    Text("历史成绩", style = AppType.headline)
-                    if (records.isEmpty()) {
-                        Text("还没有这套试卷的考试成绩。", style = AppType.subheadline, color = palette.secondaryText, modifier = Modifier.padding(top = 6.dp))
-                    } else {
-                        records.forEach { rec ->
-                            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(examDate(rec.finishedAt), style = AppType.subheadline)
-                                    Text("${rec.correct} / ${rec.total} 题 · 用时 ${formatSeconds(rec.elapsedSeconds)}", style = AppType.footnote, color = palette.secondaryText)
-                                }
-                                Text("${rec.score} 分", style = AppType.headline, color = palette.accent)
+                // 试卷信息
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("试卷信息", style = AppType.footnote.copy(fontWeight = FontWeight.Medium), color = palette.secondaryText)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(Modifier.weight(1f).background(palette.card, RoundedCornerShape(12.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("考试时长", style = AppType.footnote, color = palette.secondaryText)
+                            Text("${examDuration / 60} 分钟", style = AppType.body.copy(fontWeight = FontWeight.SemiBold, fontSize = 17.sp))
+                        }
+                        Column(Modifier.weight(1f).background(palette.card, RoundedCornerShape(12.dp)).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("听力音频", style = AppType.footnote, color = palette.secondaryText)
+                            Text(if (hasAudio) (if (hasLocal) "已下载" else "按需下载") else "暂无", style = AppType.body.copy(fontWeight = FontWeight.SemiBold, fontSize = 17.sp))
+                        }
+                    }
+                    if (answered > 0) {
+                        Row(Modifier.fillMaxWidth().background(palette.softFill, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("本套练习已答 $answered 题", style = AppType.body.copy(fontSize = 14.sp), color = palette.secondaryText, modifier = Modifier.weight(1f))
+                            Text("清除记录", style = AppType.body.copy(fontSize = 14.sp), color = palette.secondaryText, modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { showClearConfirm = true }.padding(4.dp))
+                        }
+                    }
+                    if (pausedSession != null) {
+                        val remaining = maxOf(0, pausedSession.remainingSeconds)
+                        Row(Modifier.fillMaxWidth().background(palette.accent.copy(alpha = 0.10f), RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.PauseCircle, contentDescription = null, tint = palette.accent, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text("考试暂停中", style = AppType.body.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp))
+                                Text("已答 ${pausedSession.answers.size} 题 · 剩余 %d:%02d".format(remaining / 60, remaining % 60), style = AppType.footnote, color = palette.secondaryText)
                             }
                         }
                     }
                 }
-                Text("提示：刷题请使用 iOS 端或在浏览器打开 JLPT 真题资料。", style = AppType.caption, color = palette.tertiaryText, modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp))
+                // 考核板块
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("考核板块", style = AppType.footnote.copy(fontWeight = FontWeight.Medium), color = palette.secondaryText)
+                    Column(Modifier.fillMaxWidth().background(palette.card, RoundedCornerShape(12.dp))) {
+                        val cats = ExamCategory.entries
+                        cats.forEachIndexed { i, category ->
+                            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(category.title, style = AppType.body.copy(fontSize = 15.sp), modifier = Modifier.weight(1f))
+                                Text("约 ${ExamStore.sectionMinutes(e.tag, category)} 分钟", style = AppType.body.copy(fontSize = 14.sp), color = palette.secondaryText)
+                            }
+                            if (i != cats.lastIndex) DividerLine(Modifier.padding(start = 48.dp))
+                        }
+                    }
+                }
+                // 选择做题方式
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("选择做题方式", style = AppType.footnote.copy(fontWeight = FontWeight.Medium), color = palette.secondaryText)
+                    ModeCard(icon = Icons.Filled.MenuBook, title = "练习模式", subtitle = "逐题查看答案与解析，错题可手动加入错题本") { nav.go(Routes.examDetail(examKey, "practice")) }
+                    ModeCard(icon = if (pausedSession == null) Icons.Filled.Timer else Icons.Filled.PauseCircle, title = "考试模式",
+                        subtitle = pausedSession?.let { "继续上次暂停的考试（已答 ${it.answers.size} 题）" } ?: "倒计时作答，交卷后查看成绩与解析") { nav.go(Routes.examDetail(examKey, "exam")) }
+                }
             }
         }
+    }
+
+    if (showClearConfirm) {
+        val palette = LocalPalette.current
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            title = { Text("清除本套答题记录？") },
+            text = { Text("将清空本套试卷的作答进度，不影响其他试卷、错题本与收藏本。") },
+            confirmButton = { Text("清除", color = Color(0xFFE53935), modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { showClearConfirm = false; progressStore.reset(exam!!.examID) }.padding(8.dp)) },
+            dismissButton = { Text("取消", modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { showClearConfirm = false }.padding(8.dp)) },
+        )
     }
 }
 
 @Composable
-private fun InfoLine(title: String, value: String) {
+private fun ModeCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
     val palette = LocalPalette.current
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = AppType.subheadline, color = palette.secondaryText, modifier = Modifier.width(84.dp))
-        Text(value, style = AppType.subheadline, modifier = Modifier.weight(1f))
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(palette.card).clickable { onClick() }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = palette.secondaryText, modifier = Modifier.width(24.dp).size(20.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = AppType.body.copy(fontWeight = FontWeight.SemiBold, fontSize = 16.sp))
+            Text(subtitle, style = AppType.footnote, color = palette.secondaryText)
+        }
+        Icon(Icons.Filled.ChevronRight, contentDescription = null, tint = palette.secondaryText.copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
     }
 }
 
@@ -226,7 +308,7 @@ fun ExamRecordsScreen(vm: AppViewModel, nav: NavController) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         SubPageBar("真题记录", onBack = { nav.back() })
         if (records.isEmpty()) {
-            EmptyHint("暂无真题考试记录。\n在 iOS 端完成整套真题考试后，成绩会记录在这里（Android 端暂未支持在线作答）。")
+            EmptyHint("还没有真题成绩")
         } else {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
                 items(records, key = { it.id }) { rec -> ExamRecordCard(rec) }

@@ -75,6 +75,7 @@ import com.nihonlist.app.ui.screens.SearchScreen
 import com.nihonlist.app.ui.screens.SettingsScreen
 import com.nihonlist.app.ui.screens.SetupScreen
 import com.nihonlist.app.ui.screens.SpellingScreen
+import com.nihonlist.app.ui.screens.ExamDetailScreen
 import com.nihonlist.app.ui.screens.SentenceAnalysisScreen
 import com.nihonlist.app.ui.screens.StatsScreen
 import com.nihonlist.app.ui.screens.WordDetailScreen
@@ -120,6 +121,8 @@ object Routes {
     const val PLAN_CENTER = "planCenter"
     const val NEW_PLAN = "newPlan/{subject}"
     const val EXAM_OVERVIEW = "examOverview/{examKey}"
+    const val EXAM_DETAIL = "examDetail/{examKey}/{mode}"
+    fun examDetail(examKey: String, mode: String): String = "examDetail/${android.net.Uri.encode(examKey)}/$mode"
     const val EXAM_RECORDS = "examRecords"
     const val SENTENCE_ANALYSIS = "sentenceAnalysis"
 
@@ -221,6 +224,12 @@ fun NihonListApp() {
                         ExamOverviewScreen(vm, navController, Uri.decode(entry.arg("examKey")))
                     }
                     composable(Routes.EXAM_RECORDS) { ExamRecordsScreen(vm, navController) }
+                    composable(Routes.EXAM_DETAIL, arguments = listOf(
+                        navArgument("examKey") { type = NavType.StringType },
+                        navArgument("mode") { type = NavType.StringType },
+                    )) { entry ->
+                        ExamDetailScreen(vm, navController, Uri.decode(entry.arguments?.getString("examKey").orEmpty()), entry.arguments?.getString("mode") ?: "practice")
+                    }
                     composable(Routes.SENTENCE_ANALYSIS) { SentenceAnalysisScreen(vm, navController) }
                 }
 
