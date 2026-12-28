@@ -47,7 +47,9 @@ class BubbleLensView(
         private const val STRENGTH_PRESS_DP = 24f
         private const val BAND_REST_DP = 12f
         private const val BAND_PRESS_DP = 12f    // 彩色边缘只出现在紧贴玻璃边缘的窄带内，图标主体保持清晰
-        private const val VERTICAL_BAND_DP = 10f // 上下边缘折射带（仅清透态采样底栏时开启，把底栏上下边缘压缩内收）
+        private const val VERTICAL_BAND_DP = 12f        // 上下边缘折射带宽度
+        private const val VERTICAL_STRENGTH_SCALE = 1.15f // 上下向内收缩位移强度倍率
+        private const val VERTICAL_CHROMA_SCALE = 1.6f    // 上下边缘色散（彩虹彩边）增强
         private const val CHROMA_REST_DP = 1.5f
         private const val CHROMA_PRESS_DP = 3.5f
         // 静止态模糊按 dp 换算（16dp，与静止透镜 GlassBackdrop blurRadius=16f 一致，双方同步调低更通透）；
@@ -69,6 +71,8 @@ class BubbleLensView(
             uniform float chroma;
             uniform float allEdges;
             uniform float verticalBand;
+            uniform float verticalStrength;
+            uniform float verticalChroma;
 
             float sdRB(float2 p, float2 b, float r) {
                 r = min(r, min(b.x, b.y));
@@ -104,14 +108,16 @@ class BubbleLensView(
                     sdRB(p + float2(0.0, e), b, cornerRadius) - sdRB(p - float2(0.0, e), b, cornerRadius)
                 ) + 1e-6);
 
-                // 左右两端按到极值的水平距离取折射带；清透态采样底栏时(allEdges=1)叠加到上下边缘的垂直距离，
-                // 让底栏胶囊的上下边缘进入上下折射带而被压缩内收；落地/淡出阶段(allEdges=0)上下不折射。
+                // 左右两端：按到极值的水平距离取折射带，沿用内侧采样（内容压缩到端边）。
                 float tX = endBand(p, b, band);
+                float kX = pow(1.0 - pow(tX, 0.30), 2.0);
+                // 上下边缘：仅清透态采样底栏时(allEdges=1)开启。改为向外采样(+g)，把气泡外上方/下方的页面与
+                // 底栏胶囊上下边缘吸进气泡内并压缩，表现为底栏上下边缘在气泡内缩小内收、带色散彩边；
+                // 落地/淡出阶段(allEdges=0)上下不折射。
                 float tY = clamp((b.y - abs(p.y)) / max(verticalBand, 1.0), 0.0, 1.0);
-                float t = mix(tX, min(tX, tY), allEdges);
-                float k = pow(1.0 - pow(t, 0.30), 2.0);
-                float2 refr = -g * k * strength;
-                float2 ca = -g * k * chroma;
+                float kY = allEdges * pow(1.0 - pow(tY, 0.30), 2.0);
+                float2 refr = g * (kY * verticalStrength - kX * strength);
+                float2 ca = g * (kY * verticalChroma - kX * chroma);
 
                 // 1:1 采样：只叠加两端折射位移，内部不放大（长按放大感由底栏整体缩放 + 两端折射体现）
                 float2 bp = coord + refr;
@@ -153,14 +159,16 @@ class BubbleLensView(
                     sdRB(p + float2(0.0, e), b, cornerRadius) - sdRB(p - float2(0.0, e), b, cornerRadius)
                 ) + 1e-6);
 
-                // 左右两端按到极值的水平距离取折射带；清透态采样底栏时(allEdges=1)叠加到上下边缘的垂直距离，
-                // 让底栏胶囊的上下边缘进入上下折射带而被压缩内收；落地/淡出阶段(allEdges=0)上下不折射。
+                // 左右两端：按到极值的水平距离取折射带，沿用内侧采样（内容压缩到端边）。
                 float tX = endBand(p, b, band);
+                float kX = pow(1.0 - pow(tX, 0.30), 2.0);
+                // 上下边缘：仅清透态采样底栏时(allEdges=1)开启。改为向外采样(+g)，把气泡外上方/下方的页面与
+                // 底栏胶囊上下边缘吸进气泡内并压缩，表现为底栏上下边缘在气泡内缩小内收、带色散彩边；
+                // 落地/淡出阶段(allEdges=0)上下不折射。
                 float tY = clamp((b.y - abs(p.y)) / max(verticalBand, 1.0), 0.0, 1.0);
-                float t = mix(tX, min(tX, tY), allEdges);
-                float k = pow(1.0 - pow(t, 0.30), 2.0);
-                float2 refr = -g * k * strength;
-                float2 ca = -g * k * chroma;
+                float kY = allEdges * pow(1.0 - pow(tY, 0.30), 2.0);
+                float2 refr = g * (kY * verticalStrength - kX * strength);
+                float2 ca = g * (kY * verticalChroma - kX * chroma);
 
                 float2 sp = coord + refr;
                 half4 cr = content.eval(sp + ca);
@@ -274,6 +282,8 @@ class BubbleLensView(
         sh.setFloatUniform("chroma", (CHROMA_REST_DP + (CHROMA_PRESS_DP - CHROMA_REST_DP) * pc) * density)
         sh.setFloatUniform("allEdges", allEdges)
         sh.setFloatUniform("verticalBand", VERTICAL_BAND_DP * density)
+        sh.setFloatUniform("verticalStrength", (STRENGTH_REST_DP + (STRENGTH_PRESS_DP - STRENGTH_REST_DP) * pc) * density * VERTICAL_STRENGTH_SCALE)
+        sh.setFloatUniform("verticalChroma", (CHROMA_REST_DP + (CHROMA_PRESS_DP - CHROMA_REST_DP) * pc) * density * VERTICAL_CHROMA_SCALE)
     }
 
     private fun recordAndUpdate() {
