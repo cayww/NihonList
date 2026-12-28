@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -36,6 +37,8 @@ import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.EditNote
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -116,17 +119,32 @@ fun NoteListScreen(vm: AppViewModel, nav: NavController) {
 
     ScreenBackground {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            SubPageBar("笔记本", onBack = { nav.back() })
+            // 顶栏（对应 iOS 笔记本 sheet）：居中「笔记本」+ 右侧新建玻璃圆钮 +「完成」玻璃胶囊
+            val fg = if (palette.isDark) Color.White else Color.Black
+            Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp)) {
+                Text("笔记本", style = AppType.headline, color = fg, modifier = Modifier.align(Alignment.Center))
+                Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(38.dp).clip(RoundedCornerShape(19.dp)).clickable { nav.go(Routes.noteEditor("note:" + System.currentTimeMillis())) }, contentAlignment = Alignment.Center) {
+                        com.nihonlist.app.ui.components.GlassBackdrop(Modifier.matchParentSize(), cornerRadius = 19.dp, refractionOffset = 12.dp)
+                        Icon(Icons.Filled.EditNote, contentDescription = "新建随记", tint = palette.accent, modifier = Modifier.size(20.dp))
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp)).clickable { nav.back() }, contentAlignment = Alignment.Center) {
+                        com.nihonlist.app.ui.components.GlassBackdrop(Modifier.matchParentSize(), cornerRadius = 19.dp)
+                        Text("完成", style = AppType.calloutBold, color = fg, modifier = Modifier.padding(horizontal = 14.dp))
+                    }
+                }
+            }
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true, placeholder = { Text("搜索笔记") },
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(12.dp))
-                IconButton(onClick = { nav.go(Routes.noteEditor("note:" + System.currentTimeMillis())) }) {
-                    Icon(Icons.Filled.Add, contentDescription = "新建随记", tint = palette.accent)
-                }
             }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("全部", "随记", "单词", "语法", "真题").forEach { sc -> com.nihonlist.app.ui.components.SelectChip(sc, scopeFilter == sc) { scopeFilter = sc } }
-            }
+            SegmentedSwitch(
+                options = listOf("全部" to "全部", "单词" to "单词", "语法" to "语法", "真题" to "真题", "随记" to "随记"),
+                selected = scopeFilter,
+                onSelect = { scopeFilter = it },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            )
             if (allTags.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     com.nihonlist.app.ui.components.SelectChip("全部", activeTag == null) { activeTag = null }
@@ -134,7 +152,12 @@ fun NoteListScreen(vm: AppViewModel, nav: NavController) {
                 }
             }
             if (filtered.isEmpty()) {
-                EmptyHint("还没有笔记")
+                Box(Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(16.dp)).background(palette.card).padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Filled.EditNote, contentDescription = null, tint = palette.secondaryText, modifier = Modifier.size(28.dp))
+                        Text("笔记本为空", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = palette.secondaryText, modifier = Modifier.padding(top = 10.dp))
+                    }
+                }
             } else {
                 LazyColumn(Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(filtered, key = { it.key }) { (key, note) ->

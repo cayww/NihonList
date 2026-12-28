@@ -37,6 +37,11 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -289,14 +294,36 @@ fun WordbookScreen(vm: AppViewModel, nav: NavController) {
     val words = remember(state.wordStates, vm.contentVersion.value) { ids.mapNotNull { store.word(it) } }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        SubPageBar(title = "生词本（${words.size}）", onBack = { nav.back() }, actions = {
-            Text("听写", style = AppType.subheadline, color = palette.accent, modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { nav.go(Routes.DICTATION) }.padding(horizontal = 8.dp, vertical = 6.dp))
-        })
+        // 顶栏（对应 iOS WordbookView sheet）：左「排序」玻璃胶囊、居中「生词本 (N)」、右「完成」玻璃胶囊
+        var sortNewest by rememberSaveable { mutableStateOf(true) }
+        var sortMenu by remember { mutableStateOf(false) }
+        val fg = if (palette.isDark) Color.White else Color.Black
+        Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp)) {
+            Box(Modifier.align(Alignment.CenterStart).height(38.dp).clip(RoundedCornerShape(19.dp)).clickable { sortMenu = true }, contentAlignment = Alignment.Center) {
+                com.nihonlist.app.ui.components.GlassBackdrop(Modifier.matchParentSize(), cornerRadius = 19.dp)
+                Text("排序", style = AppType.calloutBold, color = fg, modifier = Modifier.padding(horizontal = 14.dp))
+                DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                    DropdownMenuItem(text = { Text("按加入时间（新→旧）", style = AppType.body) }, trailingIcon = { if (sortNewest) Icon(Icons.Filled.Check, null, tint = palette.accent, modifier = Modifier.size(18.dp)) }, onClick = { sortNewest = true; sortMenu = false })
+                    DropdownMenuItem(text = { Text("按加入时间（旧→新）", style = AppType.body) }, trailingIcon = { if (!sortNewest) Icon(Icons.Filled.Check, null, tint = palette.accent, modifier = Modifier.size(18.dp)) }, onClick = { sortNewest = false; sortMenu = false })
+                }
+            }
+            Text("生词本 (${words.size})", style = AppType.headline, color = fg, modifier = Modifier.align(Alignment.Center))
+            Box(Modifier.align(Alignment.CenterEnd).height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp)).clickable { nav.back() }, contentAlignment = Alignment.Center) {
+                com.nihonlist.app.ui.components.GlassBackdrop(Modifier.matchParentSize(), cornerRadius = 19.dp)
+                Text("完成", style = AppType.calloutBold, color = fg, modifier = Modifier.padding(horizontal = 14.dp))
+            }
+        }
+        val ordered = if (sortNewest) words else words.reversed()
         if (words.isEmpty()) {
-            EmptyHint("生词本为空。\n在词单或单词详情里点 ☆ 即可把单词加入生词本。")
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Filled.MenuBook, contentDescription = null, tint = palette.secondaryText, modifier = Modifier.size(40.dp))
+                    Text("生词本为空", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = palette.secondaryText, modifier = Modifier.padding(top = 10.dp))
+                }
+            }
         } else {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
-                items(words, key = { it.id }) { word ->
+                items(ordered, key = { it.id }) { word ->
                     val display = store.meaning(word)
                     val hardness = store.hardness(word.id)
                     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -364,13 +391,22 @@ fun WrongBookScreen(vm: AppViewModel, nav: NavController, initialTab: String = "
     var tab by rememberSaveable { mutableStateOf(initialTab) }
     val entries = state.wrongBook.filter { if (tab == "wrong") !it.isFavorite else it.isFavorite }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        SubPageBar("错题本", onBack = { nav.back() })
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SelectChip("错题本", tab == "wrong") { tab = "wrong" }
-            SelectChip("收藏本", tab == "favorite") { tab = "favorite" }
+        val fg = if (palette.isDark) Color.White else Color.Black
+        // 顶栏（对应 iOS WrongBookView sheet）：居中标题 + 右上角「完成」玻璃胶囊
+        Box(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 12.dp)) {
+            Text(if (tab == "wrong") "错题本" else "收藏本", style = AppType.headline, color = fg, modifier = Modifier.align(Alignment.Center))
+            Box(Modifier.align(Alignment.CenterEnd).height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp)).clickable { nav.back() }, contentAlignment = Alignment.Center) {
+                com.nihonlist.app.ui.components.GlassBackdrop(Modifier.matchParentSize(), cornerRadius = 19.dp)
+                Text("完成", style = AppType.calloutBold, color = fg, modifier = Modifier.padding(horizontal = 14.dp))
+            }
         }
         if (entries.isEmpty()) {
-            EmptyHint(if (tab == "wrong") "暂无错题。\n真题练习中答错的题目会自动收录到这里。" else "暂无收藏。\n在真题练习里收藏的题目会出现在这里。")
+            Box(Modifier.fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(16.dp)).background(palette.card).padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(Icons.Outlined.BookmarkBorder, contentDescription = null, tint = palette.secondaryText, modifier = Modifier.size(28.dp))
+                    Text(if (tab == "wrong") "错题本为空" else "收藏本为空", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = palette.secondaryText, modifier = Modifier.padding(top = 10.dp))
+                }
+            }
         } else {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
                 items(entries, key = { it.id }) { entry -> WrongEntryCard(entry) { vm.launch { vm.store.deleteWrongBookEntry(entry.id) } } }
