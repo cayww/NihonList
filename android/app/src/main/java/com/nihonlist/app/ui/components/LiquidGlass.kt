@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.positionInRoot
@@ -51,6 +52,14 @@ fun GlassBackdrop(
     modifier: Modifier = Modifier,
     cornerRadius: Dp? = null,
     tintAlpha: Float? = null,
+    /** 覆盖染色色相（默认浅色白 / 深色近黑）；iOS 选中透镜是浅色下的中性灰（黑底低透明）。 */
+    tintColor: Color? = null,
+    /** 投影高度：在 overlay 的玻璃 View 上投射，避免 Compose 层阴影被玻璃采样后把玻璃染灰。 */
+    shadowElevation: Dp = 0.dp,
+    /** 投影浓度（0–1），Android 默认 elevation 阴影比 iOS 重，按需调淡。 */
+    shadowAlpha: Float = 1f,
+    /** 玻璃边缘 1px 内描边（iOS 玻璃胶囊/透镜边缘有一圈很淡的深色细线）。 */
+    borderColor: Color = Color.Transparent,
     refractionHeight: Dp = 12.dp,
     refractionOffset: Dp = 8.dp,
     dispersion: Float = 0.22f,
@@ -80,18 +89,38 @@ fun GlassBackdrop(
     val context = LocalContext.current
     val density = LocalDensity.current
     val view = remember { LiquidGlassView(context) }
+    val borderView = remember { GlassBorderView(context) }
     var appliedRadius by remember { mutableFloatStateOf(-1f) }
 
     DisposableEffect(host) {
         view.bind(host.source)
         host.overlay.addView(view, FrameLayout.LayoutParams(0, 0))
+        if (borderColor.alpha > 0f) {
+            borderView.paint.color = borderColor.toArgb()
+            borderView.strokePx = with(density) { 0.5.dp.toPx() }
+            view.addView(borderView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        }
+        if (shadowElevation > 0.dp) {
+            view.outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(v: android.view.View, outline: android.graphics.Outline) {
+                    val r = if (appliedRadius > 0f) appliedRadius else v.height / 2f
+                    outline.setRoundRect(0, 0, v.width, v.height, r)
+                }
+            }
+            view.elevation = with(density) { shadowElevation.toPx() }
+            if (Build.VERSION.SDK_INT >= 28) {
+                val a = (shadowAlpha.coerceIn(0f, 1f) * 255).toInt()
+                view.outlineSpotShadowColor = android.graphics.Color.argb(a, 0, 0, 0)
+                view.outlineAmbientShadowColor = android.graphics.Color.argb(a, 0, 0, 0)
+            }
+        }
         onView?.invoke(view)
         onDispose {
             (view.parent as? android.view.ViewGroup)?.removeView(view)
         }
     }
 
-    val tint = if (palette.isDark) Color(0xFF161618) else Color.White
+    val tint = tintColor ?: if (palette.isDark) Color(0xFF161618) else Color.White
     val alpha = tintAlpha ?: if (palette.isDark) 0.42f else 0.30f
     SideEffect {
         // 交互式液态玻璃（对应 iOS .glassEffect(.regular.interactive())）：按下时玻璃放大并出现跟随高光
@@ -148,6 +177,11 @@ fun GlassBackdrop(
             if (appliedRadius != radius) {
                 appliedRadius = radius
                 view.setCornerRadius(radius)
+                if (borderColor.alpha > 0f) {
+                    borderView.radiusPx = radius
+                    borderView.invalidate()
+                }
+                if (shadowElevation > 0.dp) view.invalidateOutline()
             }
         },
     )
@@ -203,5 +237,23 @@ fun Modifier.glassPressForward(viewProvider: () -> LiquidGlassView?, xOffsetPx: 
             val e2 = MotionEvent.obtain(t0, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, upX, upY, 0)
             view.dispatchTouchEvent(e2); e2.recycle()
         }
+    }
+}
+
+
+/** 画在玻璃 View 之上的 1px 圆角描边（位于 overlay 层，不参与玻璃采样）。 */
+private class GlassBorderView(context: android.content.Context) : android.view.View(context) {
+    var radiusPx = 0f
+    var strokePx = 1f
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        style = android.graphics.Paint.Style.STROKE
+    }
+    private val rect = android.graphics.RectF()
+
+    override fun onDraw(canvas: android.graphics.Canvas) {
+        val inset = strokePx / 2f
+        rect.set(inset, inset, width - inset, height - inset)
+        paint.strokeWidth = strokePx
+        canvas.drawRoundRect(rect, radiusPx, radiusPx, paint)
     }
 }

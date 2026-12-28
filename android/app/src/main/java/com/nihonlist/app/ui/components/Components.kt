@@ -76,8 +76,8 @@ fun GlassIconButton(
     size: Dp = 38.dp,
 ) {
     val iconTint = tint ?: MaterialTheme.colorScheme.onSurface
-    Box(modifier.size(size).shadow(6.dp, CircleShape, clip = false).clip(CircleShape).glassClickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        GlassBackdrop(Modifier.matchParentSize(), cornerRadius = size / 2, refractionOffset = 12.dp)
+    Box(modifier.size(size).clip(CircleShape).glassClickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        GlassBackdrop(Modifier.matchParentSize(), cornerRadius = size / 2, refractionOffset = 12.dp, shadowElevation = 6.dp, shadowAlpha = 0.4f)
         Icon(icon, contentDescription, tint = iconTint, modifier = Modifier.size(size * 0.5f))
     }
 }
@@ -89,8 +89,8 @@ fun GlassCapsule(
     modifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
-    Box(modifier.shadow(10.dp, RoundedCornerShape(50), clip = false)) {
-        GlassBackdrop(Modifier.matchParentSize(), cornerRadius = null, refractionOffset = 10.dp)
+    Box(modifier) {
+        GlassBackdrop(Modifier.matchParentSize(), cornerRadius = null, refractionOffset = 10.dp, shadowElevation = 8.dp, shadowAlpha = 0.4f)
         Row(Modifier.matchParentSize(), verticalAlignment = Alignment.CenterVertically, content = content)
     }
 }
