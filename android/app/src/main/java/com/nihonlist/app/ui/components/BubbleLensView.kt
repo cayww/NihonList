@@ -40,6 +40,7 @@ class BubbleLensView(context: Context, private val source: ViewGroup) : View(con
             uniform float chromaticAberration;
             uniform float3 tintColor;
             uniform float tintAlpha;
+            uniform float borderAlpha;
 
             float sdRoundedRect(float2 p, float2 halfSize, float radius) {
                 float2 q = abs(p) - (halfSize - float2(radius));
@@ -105,6 +106,9 @@ class BubbleLensView(context: Context, private val source: ViewGroup) : View(con
                 hl = hl * hl;
                 float topness = clamp(0.5 - p.y / max(halfSize.y, 1.0), 0.0, 1.0);
                 color.rgb = mix(color.rgb, float3(1.0), hl * topness * 0.30);
+                // 静止态边缘细描边（与静止透镜描边一致，收拢到 press=0 时两者外观对齐）
+                float bl = clamp(1.0 - (-sd) / 1.8, 0.0, 1.0);
+                color.rgb = mix(color.rgb, tintColor, bl * borderAlpha);
                 // 边缘 1px 抗锯齿（预乘 alpha 输出）
                 return half4(color.rgb * aa, color.a * aa);
             }
@@ -135,6 +139,8 @@ class BubbleLensView(context: Context, private val source: ViewGroup) : View(con
     var tintB = 0f
     var tintAlphaBase = 0.075f
     var tintAlphaPressed = 0.02f
+    /** 静止态边缘细描边透明度（与静止透镜的描边一致，使气泡 morph 回静止透镜时无缝）。 */
+    var borderAlpha = 0.07f
 
     private val preDraw = ViewTreeObserver.OnPreDrawListener {
         // 静止（alpha=0）时不采样，避免白白每帧录制整页
@@ -184,13 +190,15 @@ class BubbleLensView(context: Context, private val source: ViewGroup) : View(con
         shader.setFloatUniform("centerOffset", floatArrayOf(shiftX, 0f))
         shader.setFloatUniform("shapeSize", floatArrayOf(shapeW, shapeH))
         shader.setFloatUniform("cornerRadius", shapeH / 2f)
-        // 对齐 iOS 实测：折射只发生在靠近边缘的窄带内，中心区域（含居中的图标）完全不折射
-        shader.setFloatUniform("refractionHeight", shapeH * 0.22f)
+        // 对齐 iOS 实测：折射只发生在靠近边缘的窄带内（静止时 12dp/10dp 与静止透镜一致），中心区域完全不折射
+        shader.setFloatUniform("refractionHeight", shapeH * (12f / 52f))
         shader.setFloatUniform("refractionAmount", (10f + 7f * pc1) * density)
         shader.setFloatUniform("chromaticAberration", 0.05f + 0.75f * pc1)
         shader.setFloatUniform("tintColor", floatArrayOf(tintR, tintG, tintB))
         shader.setFloatUniform("tintAlpha", tintAlphaBase + (tintAlphaPressed - tintAlphaBase) * pc1)
-        // iOS 实测：气泡从膨胀到收拢全程清晰（无模糊），只在最终与静止透镜交叉淡入时才过渡到模糊灰透镜
+        shader.setFloatUniform("borderAlpha", borderAlpha)
+        // 气泡从膨胀到收拢全程清晰（不叠加模糊）；收拢到 press=0 时形状/尺寸/染色/描边/折射参数与静止透镜一致，
+        // 由外部直接切换成静止透镜（不交叉淡入，避免两枚透镜同时出现）
         node.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"))
     }
 

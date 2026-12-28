@@ -223,55 +223,14 @@ private var lensPressAnim: android.animation.ValueAnimator? = null
 private var lensFadeAnim: android.animation.ValueAnimator? = null
 private var lensPressAmount = 0f
 
-/** 选中态 → 气泡的短交叉淡入（快速点击时静止透镜与气泡初始外观不同，避免瞬间跳变）。 */
-private fun fadeBubbleIn(durationMs: Long) {
-    val bubble = TabBarChrome.bubbleLens ?: return
+/** 气泡收拢到 press=0（外观已与静止透镜一致）后直接切换成静止透镜：不交叉淡入，任何时刻都只有一枚透镜存在。 */
+private fun finishBubbleToRest() {
     lensFadeAnim?.cancel()
-    val fade = android.animation.ValueAnimator.ofFloat(0f, 1f)
-    fade.duration = durationMs
-    fade.addUpdateListener { a ->
-        val v = a.animatedValue as Float
-        bubble.alpha = v
-        TabBarChrome.lensGlass?.alpha = 1f - v
-    }
-    fade.addListener(object : android.animation.AnimatorListenerAdapter() {
-        private var cancelled = false
-        override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
-        override fun onAnimationEnd(animation: android.animation.Animator) {
-            if (cancelled) return
-            bubble.alpha = 1f
-            TabBarChrome.lensGlass?.alpha = 0f
-            TabBarChrome.sampleChrome?.alpha = 1f
-        }
-    })
-    fade.start()
-    lensFadeAnim = fade
-}
-
-/** 气泡收拢到静止尺寸后，与静止透镜做一次短交叉淡入淡出（此时两者模糊/染色/折射参数已一致），避免瞬间跳变。 */
-private fun fadeBubbleToRest() {
-    val bubble = TabBarChrome.bubbleLens ?: return
-    lensFadeAnim?.cancel()
-    val fade = android.animation.ValueAnimator.ofFloat(1f, 0f)
-    fade.duration = 100L
-    fade.addUpdateListener { a ->
-        val v = a.animatedValue as Float
-        bubble.alpha = v
-        TabBarChrome.lensGlass?.alpha = 1f - v
-    }
-    fade.addListener(object : android.animation.AnimatorListenerAdapter() {
-        private var cancelled = false
-        override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
-        override fun onAnimationEnd(animation: android.animation.Animator) {
-            if (cancelled) return
-            bubble.alpha = 0f
-            TabBarChrome.lensGlass?.alpha = 1f
-            TabBarChrome.sampleChrome?.alpha = 0f
-            TabBarChrome.pressActive = false
-        }
-    })
-    fade.start()
-    lensFadeAnim = fade
+    TabBarChrome.bubbleLens?.alpha = 0f
+    TabBarChrome.lensGlass?.alpha = 1f
+    TabBarChrome.sampleChrome?.alpha = 0f
+    TabBarChrome.pressAmount = 0f
+    TabBarChrome.pressActive = false
 }
 
 /**
@@ -302,14 +261,16 @@ private fun animateLensPress(pressed: Boolean) {
             // 松手回弹收拢到静止尺寸后，再与静止透镜交叉淡入淡出
             if (!pressed && lensPressAmount <= 0.001f) {
                 TabBarChrome.pressAmount = 0f
-                fadeBubbleToRest()
+                finishBubbleToRest()
             }
         }
     })
     if (pressed) {
-        // 静止透镜 → 气泡：短交叉淡入（气泡全程清晰，无模糊）
+        // 静止透镜 → 气泡：press=0 时气泡外观与静止透镜一致，直接切换后由 press 动画拉伸成气泡（单一形状 morph，不叠加两枚透镜）
+        lensFadeAnim?.cancel()
+        TabBarChrome.lensGlass?.alpha = 0f
         TabBarChrome.sampleChrome?.alpha = 1f
-        fadeBubbleIn(80L)
+        bubble.alpha = 1f
     }
     anim.start()
     lensPressAnim = anim
@@ -521,6 +482,7 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
             b.tintB = t.blue
             b.tintAlphaBase = if (palette.isDark) 0.10f else 0.075f
             b.tintAlphaPressed = if (palette.isDark) 0.04f else 0.02f
+            b.borderAlpha = if (palette.isDark) 0.10f else 0.07f
         }
     }
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -547,23 +509,18 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                     // 对齐 iOS 26 切换动画（录屏 2.13s-2.35s）：
                     // 1) 选中态 → 长按同款玻璃气泡（旧标签处交叉进入并拉伸）
                     lensPressAnim?.cancel()
+                    lensFadeAnim?.cancel()
+                    // 静止透镜 → 气泡：press=0 时外观一致，直接接管，单一形状拉伸成气泡（不与静止透镜叠加）
+                    TabBarChrome.lensGlass?.alpha = 0f
                     TabBarChrome.sampleChrome?.alpha = 1f
-                    if (lensPressAmount < 0.5f) {
-                        // 快速点击：从静止透镜交叉淡入气泡
-                        fadeBubbleIn(70L)
-                    } else {
-                        // 已按住/拖拽：气泡已完全显示
-                        lensFadeAnim?.cancel()
-                        TabBarChrome.lensGlass?.alpha = 0f
-                        bubble.alpha = 1f
-                    }
+                    bubble.alpha = 1f
                     animatePressTo(bubble, lensPressAmount, 0.68f, 70L, android.view.animation.DecelerateInterpolator())
                     // 2) 气泡带着边缘折射/色散滑到新标签（定长缓动，到位即停，不残留弹簧振荡）
                     pillAnim.animateTo(targetPillX, androidx.compose.animation.core.tween(durationMillis = 150, easing = androidx.compose.animation.core.FastOutSlowInEasing))
                     // 3) 到位后气泡收拢（模糊/染色/色散同步渐变回静止透镜参数）
                     animatePressTo(bubble, 0.68f, 0f, 120L, android.view.animation.AccelerateDecelerateInterpolator())
                     // 4) 气泡 → 选中态交叉淡入
-                    fadeBubbleToRest()
+                    finishBubbleToRest()
                 } else {
                     pillAnim.animateTo(targetPillX, spring(dampingRatio = 0.82f, stiffness = 420f))
                 }
