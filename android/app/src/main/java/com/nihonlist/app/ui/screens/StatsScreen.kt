@@ -1,6 +1,7 @@
 package com.nihonlist.app.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -185,21 +187,31 @@ fun StatsScreen(vm: AppViewModel, nav: NavController) {
     val weakest = levelRows.filter { it.second.total >= 1 }.minByOrNull { it.second.accuracy }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        SubPageBar("学习统计", onBack = { nav.back() })
+        // 顶栏：居中标题 + 右上角液态玻璃「完成」（对应 iOS sheet 导航栏）
+        Box(Modifier.fillMaxWidth().height(48.dp)) {
+            Text("学习统计", style = AppType.headline, color = if (palette.isDark) Color.White else Color.Black, modifier = Modifier.align(Alignment.Center))
+            Box(
+                Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp)).clickable { nav.back() },
+                contentAlignment = Alignment.Center,
+            ) {
+                com.nihonlist.app.ui.components.GlassBackdrop(Modifier.matchParentSize(), cornerRadius = 19.dp)
+                Text("完成", style = AppType.calloutBold, color = if (palette.isDark) Color.White else Color.Black, modifier = Modifier.padding(horizontal = 14.dp))
+            }
+        }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
             item {
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SelectChip("全部", scope == "all") { scope = "all" }
-                    SelectChip("单词", scope == "words") { scope = "words" }
-                    SelectChip("语法", scope == "grammar") { scope = "grammar" }
-                    SelectChip("真题", scope == "exam") { scope = "exam" }
-                }
+                SegmentedSwitch(
+                    options = listOf("汇总" to "all", "单词" to "words", "语法" to "grammar", "真题" to "exam"),
+                    selected = scope,
+                    onSelect = { scope = it },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                )
             }
             if (scope == "all") {
                 item {
                     SectionCard {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (summary.todayCheckedIn) "今日已打卡" else "今日学习", style = AppType.headline, modifier = Modifier.weight(1f))
+                            Text(if (summary.todayCheckedIn) "今日已打卡" else "今日学习计划", style = AppType.headline, modifier = Modifier.weight(1f))
                             if (summary.todayCheckedIn) {
                                 Box(Modifier.size(26.dp).clip(RoundedCornerShape(13.dp)).background(palette.accentFill), contentAlignment = Alignment.Center) {
                                     Text("记", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -211,7 +223,7 @@ fun StatsScreen(vm: AppViewModel, nav: NavController) {
                             StatModuleLine("单词", summary.word, PlanSubject.WORDS.unit)
                             StatModuleLine("语法", summary.grammar, PlanSubject.GRAMMAR.unit)
                         } else {
-                            Text(if (summary.hasPlan) "今日无学习任务" else "还没有学习计划", style = AppType.subheadline, color = palette.secondaryText, modifier = Modifier.padding(top = 6.dp))
+                            Text("今天没有需要新学或复习的内容", style = AppType.subheadline, color = palette.secondaryText, modifier = Modifier.padding(top = 6.dp))
                         }
                     }
                 }
@@ -221,11 +233,11 @@ fun StatsScreen(vm: AppViewModel, nav: NavController) {
                     cards.chunked(2).forEach { pair ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             pair.forEach { (title, value, unit) ->
-                                Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(palette.card).padding(vertical = 12.dp, horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(title, style = AppType.footnote, color = palette.secondaryText)
-                                    Row(verticalAlignment = Alignment.Bottom) {
-                                        Text(value, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                                        if (unit.isNotEmpty()) Text(" $unit", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(bottom = 3.dp))
+                                Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(palette.card).padding(horizontal = 14.dp, vertical = 14.dp)) {
+                                    Text(title, fontSize = 14.sp, color = palette.secondaryText)
+                                    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.Bottom) {
+                                        Text(value, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+                                        if (unit.isNotEmpty()) Text(unit, fontSize = 14.sp, color = palette.secondaryText, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
                                     }
                                 }
                             }
@@ -234,42 +246,31 @@ fun StatsScreen(vm: AppViewModel, nav: NavController) {
                     }
                 }
             }
-            item {
-                SectionCard(Modifier.padding(top = 10.dp)) {
-                    Text("打卡日历", style = AppType.headline)
-                    MonthCalendar(today = today, activeDays = checkedDays)
-                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        LegendDot(palette.accent, "已打卡")
-                        LegendDot(palette.doneGreen, "今天")
-                        LegendDot(palette.softFill, "未打卡")
-                    }
-                }
-            }
-            item {
-                SectionCard(Modifier.padding(top = 12.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("学习报告", style = AppType.headline, modifier = Modifier.weight(1f))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            SelectChip("近 7 天", reportRange == "week") { reportRange = "week" }
-                            SelectChip("近 30 天", reportRange == "month") { reportRange = "month" }
+            if (scope == "all") {
+                item {
+                    SectionCard(Modifier.padding(top = 12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("学习报告", style = AppType.headline, modifier = Modifier.weight(1f))
+                            SegmentedSwitch(
+                                options = listOf("近 7 天" to "week", "近 30 天" to "month"),
+                                selected = reportRange,
+                                onSelect = { reportRange = it },
+                                modifier = Modifier.width(170.dp),
+                            )
+                        }
+                        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ReportTile("总时长", formatDuration(reportSeconds), Modifier.weight(1f))
+                            ReportTile("学习天数", "$reportActiveDays 天", Modifier.weight(1f))
+                            ReportTile("日均时长", formatDuration(reportAvg), Modifier.weight(1f))
                         }
                     }
-                    Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ReportTile("总时长", formatDuration(reportSeconds), Modifier.weight(1f))
-                        ReportTile("学习天数", "$reportActiveDays 天", Modifier.weight(1f))
-                        ReportTile("日均时长", formatDuration(reportAvg), Modifier.weight(1f))
-                    }
-                    Text("学习时长来自测验 / 听写 / 拼词等练习会话记录。", style = AppType.caption, color = palette.tertiaryText, modifier = Modifier.padding(top = 6.dp))
                 }
             }
             item {
                 SectionCard(Modifier.padding(top = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("测试结果分析", style = AppType.headline, modifier = Modifier.weight(1f))
-                        if (scope != "exam") Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            SelectChip("全部", scope == "all" || scope == "exam") { scope = "all" }
-                            SelectChip("按级别", scope == "words" || scope == "grammar" || true) { scope = if (scope == "grammar") "grammar" else "all" }
-                        }
+                        if (scope != "exam") Text("按级别", style = AppType.footnote, color = palette.secondaryText)
                     }
                     if (levelRows.isEmpty()) {
                         Text("暂无测试统计", style = AppType.subheadline, color = palette.secondaryText, modifier = Modifier.padding(top = 8.dp))
@@ -315,6 +316,17 @@ fun StatsScreen(vm: AppViewModel, nav: NavController) {
                     }
                 }
             }
+            item {
+                SectionCard(Modifier.padding(top = 10.dp)) {
+                    Text("打卡日历", style = AppType.headline)
+                    MonthCalendar(today = today, activeDays = checkedDays)
+                    Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        LegendDot(palette.accent, "已打卡")
+                        LegendDot(palette.doneGreen, "今天")
+                        LegendDot(palette.softFill, "未打卡")
+                    }
+                }
+            }
         }
     }
 }
@@ -348,8 +360,8 @@ private fun LegendDot(color: Color, label: String) {
 private fun ReportTile(title: String, value: String, modifier: Modifier = Modifier) {
     val palette = LocalPalette.current
     Column(modifier.clip(RoundedCornerShape(10.dp)).background(palette.softFill).padding(vertical = 10.dp, horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(title, style = AppType.caption, color = palette.secondaryText)
-        Text(value, style = AppType.subheadlineBold, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
+        Text(value, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = palette.accent, textAlign = TextAlign.Center)
+        Text(title, style = AppType.caption, color = palette.secondaryText, modifier = Modifier.padding(top = 2.dp))
     }
 }
 

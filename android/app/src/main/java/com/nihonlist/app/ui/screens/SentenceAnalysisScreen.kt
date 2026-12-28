@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -135,12 +136,20 @@ fun SentenceAnalysisScreen(vm: AppViewModel, nav: NavController, initialSentence
 
     ScreenBackground {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            SubPageBar(title = "句法解析", onBack = { nav.back() }, actions = {
-                IconButton(onClick = { showHistory = true }) {
+            // 顶栏：居中标题 + 左侧历史 + 右上角液态玻璃「完成」（对应 iOS sheet 导航栏）
+            Box(Modifier.fillMaxWidth().height(48.dp)) {
+                Text("句法解析", style = AppType.headline, color = if (palette.isDark) Color.White else Color.Black, modifier = Modifier.align(Alignment.Center))
+                IconButton(onClick = { showHistory = true }, modifier = Modifier.align(Alignment.CenterStart).padding(start = 8.dp)) {
                     Icon(Icons.Filled.History, contentDescription = "历史记录", tint = palette.accent)
                 }
-                Text("完成", style = AppType.body, color = palette.accent, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { nav.back() }.padding(horizontal = 8.dp, vertical = 6.dp))
-            })
+                Box(
+                    Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp)).clickable { nav.back() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    com.nihonlist.app.ui.components.GlassBackdrop(Modifier.matchParentSize(), cornerRadius = 19.dp)
+                    Text("完成", style = AppType.calloutBold, color = if (palette.isDark) Color.White else Color.Black, modifier = Modifier.padding(horizontal = 14.dp))
+                }
+            }
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("日语句子", style = AppType.footnote.copy(fontWeight = FontWeight.Medium), color = palette.secondaryText)

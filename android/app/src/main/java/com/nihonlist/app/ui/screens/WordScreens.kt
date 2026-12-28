@@ -3,6 +3,10 @@ package com.nihonlist.app.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -414,7 +418,7 @@ fun SearchScreen(vm: AppViewModel, nav: NavController) {
     val normalized = remember(query) { SearchTextNormalizer.normalize(query.trim()) }
 
     val wordResults: List<VocabWord> = remember(normalized, contentVersion, query) {
-        if (normalized.isEmpty() || scope == "grammar") emptyList()
+        if (normalized.isEmpty() || (scope != "all" && scope != "words")) emptyList()
         else {
             val out = ArrayList<VocabWord>()
             val seen = HashSet<String>()
@@ -431,7 +435,7 @@ fun SearchScreen(vm: AppViewModel, nav: NavController) {
         }
     }
     val grammarResults: List<GrammarPoint> = remember(normalized, contentVersion, query) {
-        if (normalized.isEmpty() || scope == "words") emptyList()
+        if (normalized.isEmpty() || (scope != "all" && scope != "grammar")) emptyList()
         else {
             val out = ArrayList<GrammarPoint>()
             for (lib in com.nihonlist.app.data.GrammarLibrary.entries) {
@@ -446,26 +450,78 @@ fun SearchScreen(vm: AppViewModel, nav: NavController) {
         }
     }
     val noteResults: Map<String, com.nihonlist.app.data.UserNote> = remember(normalized, state.notes) {
-        if (normalized.isEmpty() || scope != "all") emptyMap()
-        else state.notes.filter { (_, n) -> SearchTextNormalizer.normalize(n.content).contains(normalized) }
+        if (normalized.isEmpty() || (scope != "all" && scope != "notes")) emptyMap()
+        else state.notes.filter { (_, n) -> SearchTextNormalizer.normalize(n.displayTitle + "\n" + n.content).contains(normalized) }
+    }
+    val examIndex by androidx.compose.runtime.produceState(initialValue = emptyList<com.nihonlist.app.data.ExamIndexEntry>()) {
+        value = runCatching { vm.content.examIndex() }.getOrDefault(emptyList())
+    }
+    val examResults = remember(normalized, examIndex, scope) {
+        if (normalized.isEmpty() || (scope != "all" && scope != "exam")) emptyList()
+        else examIndex.filter { SearchTextNormalizer.normalize((it.title) + " " + (it.tag ?: "")).contains(normalized) }.take(30)
+    }
+    val entryResults: List<com.nihonlist.app.data.WrongBookEntry> = remember(normalized, state.wrongBook, scope) {
+        if (normalized.isEmpty() || (scope != "all" && scope != "entries")) emptyList()
+        else state.wrongBook.filter { e ->
+            val text = listOfNotNull(e.stem, e.material, e.analysis, e.categoryTitle, e.examTitle).joinToString("\n")
+            SearchTextNormalizer.normalize(text).contains(normalized)
+        }
     }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        SubPageBar("全局搜索", onBack = { nav.back() })
-        OutlinedTextField(
-            value = query, onValueChange = { query = it }, singleLine = true,
-            placeholder = { Text("搜索单词、语法或笔记（支持简体 / 假名 / 半角）") },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        )
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SelectChip("全部", scope == "all") { scope = "all" }
-            SelectChip("单词", scope == "words") { scope = "words" }
-            SelectChip("语法", scope == "grammar") { scope = "grammar" }
+    Column(Modifier.fillMaxSize().background(palette.background).statusBarsPadding()) {
+        // 顶栏：居中标题 + 右上角液态玻璃「完成」（对应 iOS sheet 导航栏）
+        Box(Modifier.fillMaxWidth().height(48.dp)) {
+            Text("全局搜索", style = AppType.headline, color = if (palette.isDark) Color.White else Color.Black, modifier = Modifier.align(Alignment.Center))
+            Box(
+                Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp)).clickable { nav.back() },
+                contentAlignment = Alignment.Center,
+            ) {
+                com.nihonlist.app.ui.components.GlassBackdrop(Modifier.matchParentSize(), cornerRadius = 19.dp)
+                Text("完成", style = AppType.calloutBold, color = if (palette.isDark) Color.White else Color.Black, modifier = Modifier.padding(horizontal = 14.dp))
+            }
+        }
+        // 搜索框（对应 iOS SearchField usesLiquidGlass：圆角 12、白底、放大镜）
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(38.dp).clip(RoundedCornerShape(12.dp)).background(palette.card)
+                .border(0.5.dp, palette.separator.copy(alpha = 0.25f), RoundedCornerShape(12.dp)).padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Filled.Search, contentDescription = null, tint = palette.secondaryText, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Box(Modifier.weight(1f)) {
+                if (query.isEmpty()) Text("搜索单词、语法、生词本、笔记、真题…", fontSize = 17.sp, color = palette.secondaryText, maxLines = 1)
+                BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    textStyle = AppType.body.copy(color = if (palette.isDark) Color.White else Color.Black),
+                    cursorBrush = SolidColor(palette.accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf("all" to "全部", "words" to "单词", "grammar" to "语法", "entries" to "错题与收藏", "notes" to "笔记", "exam" to "真题").forEach { (key, label) ->
+                SelectChip(label, scope == key) { scope = key }
+            }
         }
         if (normalized.isEmpty()) {
-            EmptyHint("输入关键词开始搜索。\n例：简体中文「学习」、假名「べんきょう」或半角数字。")
+            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(palette.card).padding(horizontal = 14.dp, vertical = 12.dp)) {
+                    Column {
+                        Text("可搜索内容", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (palette.isDark) Color.White else Color.Black)
+                        SearchScopeRow(Color(0xFF3B82F6), "单词：单词、假名、释义、音调、例句（生词本优先）")
+                        SearchScopeRow(Color(0xFF22A06B), "语法：句型、读音、释义、接续、说明、注意、例句（语法本优先）")
+                        SearchScopeRow(Color(0xFFEF4444), "错题与收藏：题干、原文、选项、译文、答案、解析")
+                        SearchScopeRow(Color(0xFF8B5CF6), "笔记：正文、标题、标签、手写内容、关联上下文")
+                        SearchScopeRow(Color(0xFF0EA5E9), "真题：已缓存试卷的题干、选项、答案、解析、分类")
+                    }
+                }
+            }
         } else {
             LazyColumn(Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
                 if (wordResults.isNotEmpty()) {
@@ -514,11 +570,41 @@ fun SearchScreen(vm: AppViewModel, nav: NavController) {
                         }
                     }
                 }
-                if (wordResults.isEmpty() && grammarResults.isEmpty() && noteResults.isEmpty()) {
-                    item { EmptyHint("没有找到与「$query」匹配的内容。") }
+                if (entryResults.isNotEmpty()) {
+                    item { Text("错题与收藏（${entryResults.size}）", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(vertical = 6.dp)) }
+                    items(entryResults, key = { "e-${it.id}" }) { e ->
+                        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                            Text(e.stem ?: e.examTitle ?: "错题", style = AppType.body, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(listOfNotNull(e.examTitle, e.categoryTitle).joinToString(" · "), style = AppType.footnote, color = palette.secondaryText, maxLines = 1)
+                        }
+                    }
+                }
+                if (examResults.isNotEmpty()) {
+                    item { Text("真题（${examResults.size}）", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(vertical = 6.dp)) }
+                    items(examResults, key = { "x-${it.key}" }) { exam ->
+                        Row(Modifier.fillMaxWidth().clickable { nav.go(Routes.examOverview(exam.key)) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(exam.title, style = AppType.body)
+                                Text("JLPT ${exam.tag.orEmpty()}", style = AppType.footnote, color = palette.secondaryText)
+                            }
+                        }
+                    }
+                }
+                if (wordResults.isEmpty() && grammarResults.isEmpty() && noteResults.isEmpty() && entryResults.isEmpty() && examResults.isEmpty()) {
+                    item { EmptyHint("没有找到匹配的内容") }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SearchScopeRow(color: Color, text: String) {
+    val palette = LocalPalette.current
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Top) {
+        Icon(Icons.Filled.Search, contentDescription = null, tint = color, modifier = Modifier.padding(top = 2.dp).size(14.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(text, fontSize = 13.sp, color = palette.secondaryText)
     }
 }
 

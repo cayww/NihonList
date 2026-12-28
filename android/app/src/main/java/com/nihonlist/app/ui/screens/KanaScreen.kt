@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -455,20 +456,28 @@ fun KanaScreen(vm: AppViewModel, nav: NavController) {
     fun displayOf(hira: String): String = if (hira.isEmpty() || !katakana) hira else kanaToKatakana(hira)
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { vm.speech.stop(); vm.speech.stopAsset(); nav.back() }) { Icon(Icons.Filled.ArrowBack, contentDescription = "返回", tint = palette.accent) }
-            Text("五十音表", style = AppType.headline, modifier = Modifier.weight(1f))
-            Text("完成", style = AppType.subheadline, color = palette.accent, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { vm.speech.stop(); vm.speech.stopAsset(); nav.back() }.padding(horizontal = 10.dp, vertical = 6.dp))
+        // 顶栏：居中标题 + 右上角液态玻璃「完成」（对应 iOS sheet 导航栏）
+        Box(Modifier.fillMaxWidth().height(48.dp)) {
+            Text("五十音表", style = AppType.headline, color = if (palette.isDark) Color.White else Color.Black, modifier = Modifier.align(Alignment.Center))
+            Box(
+                Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp))
+                    .clickable { vm.speech.stop(); vm.speech.stopAsset(); nav.back() },
+                contentAlignment = Alignment.Center,
+            ) {
+                com.nihonlist.app.ui.components.GlassBackdrop(Modifier.matchParentSize(), cornerRadius = 19.dp)
+                Text("完成", style = AppType.calloutBold, color = if (palette.isDark) Color.White else Color.Black, modifier = Modifier.padding(horizontal = 14.dp))
+            }
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SelectChip("平假名", !katakana, Modifier.weight(1f)) { katakana = false }
-                SelectChip("片假名", katakana, Modifier.weight(1f)) { katakana = true }
-            }
+            SegmentedSwitch(
+                options = listOf("平假名" to false, "片假名" to true),
+                selected = katakana,
+                onSelect = { katakana = it },
+                modifier = Modifier.fillMaxWidth(),
+            )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(if (showsStrokeOnTap) "点按任意假名查看笔顺与发音" else "点按任意假名听发音", fontSize = 13.sp, color = palette.secondaryText, modifier = Modifier.weight(1f))
-                Text("点击显示笔顺弹窗", fontSize = 13.sp, color = palette.secondaryText, modifier = Modifier.clickable { showsStrokeOnTap = !showsStrokeOnTap }.padding(vertical = 4.dp))
-                Switch(checked = showsStrokeOnTap, onCheckedChange = { showsStrokeOnTap = it }, modifier = Modifier.height(28.dp))
+                Text("点按任意假名查看笔顺与发音", fontSize = 15.sp, color = palette.secondaryText, modifier = Modifier.weight(1f))
+                IosSwitch(showsStrokeOnTap) { showsStrokeOnTap = it }
             }
 
             val cell: @Composable (String, Modifier) -> Unit = { hira, mod ->

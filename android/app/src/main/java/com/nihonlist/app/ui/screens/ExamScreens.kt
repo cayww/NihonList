@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.Search
@@ -372,12 +373,53 @@ fun ExamRecordsScreen(vm: AppViewModel, nav: NavController) {
     val state by vm.state.collectAsStateWithLifecycle()
     val palette = LocalPalette.current
     val records = remember(state.examRecords) { state.examRecords.sortedByDescending { it.finishedAt } }
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        SubPageBar("真题记录", onBack = { nav.back() })
+    val fg = if (palette.isDark) Color.White else Color.Black
+    val avg = if (records.isEmpty()) 0 else Math.round(records.sumOf { it.score }.toDouble() / records.size).toInt()
+    val best = records.maxOfOrNull { it.score } ?: 0
+    val totalCorrect = records.sumOf { it.correct }
+    val totalQuestions = records.sumOf { it.total }
+    val accuracy = if (totalQuestions > 0) Math.round(totalCorrect * 100.0 / totalQuestions) else 0
+
+    Column(Modifier.fillMaxSize().background(palette.background).statusBarsPadding()) {
+        // 顶栏：居中标题 + 右上角液态玻璃「完成」（对应 iOS sheet 导航栏）
+        Box(Modifier.fillMaxWidth().height(48.dp)) {
+            Text("真题成绩", style = AppType.headline, color = fg, modifier = Modifier.align(Alignment.Center))
+            Box(
+                Modifier.align(Alignment.CenterEnd).padding(end = 16.dp).height(38.dp).widthIn(min = 72.dp).clip(RoundedCornerShape(19.dp)).clickable { nav.back() },
+                contentAlignment = Alignment.Center,
+            ) {
+                GlassBackdrop(Modifier.matchParentSize(), cornerRadius = 19.dp)
+                Text("完成", style = AppType.calloutBold, color = fg, modifier = Modifier.padding(horizontal = 14.dp))
+            }
+        }
         if (records.isEmpty()) {
-            EmptyHint("还没有真题成绩")
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(palette.card).padding(vertical = 16.dp)) {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        RecordStatTile("考试次数", "—", Modifier.weight(1f), placeholder = true)
+                        RecordStatTile("平均得分", "—", Modifier.weight(1f), placeholder = true)
+                        RecordStatTile("最高得分", "—", Modifier.weight(1f), placeholder = true)
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Icon(Icons.Outlined.BarChart, contentDescription = null, tint = palette.secondaryText, modifier = Modifier.size(26.dp))
+                    Text("暂无成绩统计", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = palette.secondaryText, modifier = Modifier.padding(top = 8.dp, bottom = 12.dp))
+                }
+            }
         } else {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+                item {
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(palette.card).padding(vertical = 12.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            RecordStatTile("考试次数", "${records.size}", Modifier.weight(1f))
+                            RecordStatTile("平均得分", "$avg", Modifier.weight(1f))
+                            RecordStatTile("最高得分", "$best", Modifier.weight(1f))
+                        }
+                        Text(
+                            "累计答对 $totalCorrect / $totalQuestions 题 · 作答正确率 $accuracy%",
+                            fontSize = 13.sp, color = palette.secondaryText, modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp),
+                        )
+                    }
+                }
                 items(records, key = { it.id }) { rec -> ExamRecordCard(rec) }
             }
         }
@@ -385,9 +427,21 @@ fun ExamRecordsScreen(vm: AppViewModel, nav: NavController) {
 }
 
 @Composable
+private fun RecordStatTile(title: String, value: String, modifier: Modifier = Modifier, placeholder: Boolean = false) {
+    val palette = LocalPalette.current
+    Column(
+        modifier.clip(RoundedCornerShape(10.dp)).background(if (placeholder) palette.softFill else palette.softFill).padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(title, fontSize = 13.sp, color = palette.secondaryText)
+        Text(value, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = if (placeholder) palette.secondaryText else (if (palette.isDark) Color.White else Color.Black), modifier = Modifier.padding(top = 4.dp))
+    }
+}
+
+@Composable
 private fun ExamRecordCard(rec: ExamRecord) {
     val palette = LocalPalette.current
-    SectionCard(Modifier.padding(vertical = 5.dp)) {
+    SectionCard(Modifier.padding(top = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("${rec.examTag ?: "JLPT"} · ${rec.examTitle}", style = AppType.headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
