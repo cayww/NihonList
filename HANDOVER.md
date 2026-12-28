@@ -216,4 +216,4 @@ glass.setTouchEffectEnabled(true);     // 可选
 
 - 液态玻璃已落地：`com.qmdeve.liquidglass:core:1.0.3`（1.1.0 需 compileSdk 37，本地只有 36，API 相同）；`GlassBackdrop` 通过 overlay 层 + `bind(ComposeView)` 实现，折射参数经反射调为 12dp/8dp 避免前景文字重影；`GlassIconButton`/`GlassCapsule`/底部标签栏/跳过/真题/完成 均已生效。
 - 手机端主流程按 iOS 对齐并通过真机截图核对：Setup、Home、单词/语法（新建计划选择页 + 计划设置）、真题首页、设置首页（详见 MIGRATION_NOTES 第 11 节）。
-- 已完成二级页核对：学习统计、五十音表、全局搜索、真题成绩、句法解析（MIGRATION_NOTES 第 12 节）。待办：其余二级页面（生词本/错题本/笔记本、单词/语法详情、听写/拼词/拼句、真题作答、各设置子页、关于）逐页核对；Android 12 降级路径实测；平板布局核对；`compare/` 对比图与 `shots/` 截图在工作区（未入库）。
+- 已完成二级页核对：学习统计、五十音表、全局搜索、真题成绩、句法解析（MIGRATION_NOTES 第 12 节）。已核对设置子页：单词/语法设置、在线词典、发音、存储空间、学习数据、备份与重置、关于（MIGRATION_NOTES 第 14/15 节）。待办：生词本/语法本/错题本/收藏本/笔记本列表与编辑器、单词/语法详情、听写/拼词/拼句、真题概览与作答；Android 12 降级路径实测；平板布局核对；`compare/` 对比图与 `shots/` 截图在工作区（未入库）。

@@ -160,3 +160,8 @@
 - `WordSettingsScreen` / `GrammarSettingsScreen` 按 iOS `WordSettingsView` / `GrammarSettingsView` 重写：`FormSectionHeader` + `IosFormCard` + `MenuPickerRow`（左侧标签、右侧强调色当前值 + 上下箭头、弹出菜单），显示模式（非双语时追加单语样式）与点击行为两行，footer 使用 Swift 原文 `detail`；删除 Android 自造的「双语：同时显示日语与释义…」等说明。
 - `DictionarySettingsScreen` 按 iOS `DictionarySettingsView` 重写：居中标题 + 玻璃返回 + 右上角「编辑」；分组头「已启用 N 个」；行内为勾选圆圈（`checkmark.circle.fill` / `circle`）+ 名称 16sp + URL 14sp 次要色，点按切换启用；编辑态自定义词典显示删除图标；底部「添加在线词典」弹窗（名称 / 链接需含 `@word@`，错误文案与 iOS 一致）。
 - 真机截图复核：语法设置、在线词典与 iOS 结构一致。
+
+## 15. 本轮核对（设置子页：发音 / 存储空间 / 学习数据 / 备份与重置 / 关于）
+
+- 真机截图对照结论（iOS 左 / Android 右）：发音（系统发音 + 语速滑杆 + 试听按钮 + footer）、存储空间（已下载资源 / 词库发音 / 例句发音 / 语法发音 / 真题资源分段与各下载行）、学习数据（单词 / 语法 / 题目 / 笔记 四组清除行）、备份与重置（数据备份导出导入 / 自动备份到「文件」 / 重置全部数据；iOS 的 iCloud 同步为平台差异，Android 不做）、关于（图标 + 名称 + 版本 + 标语 + 项目介绍 + 查看源代码 + 开源许可与词库来源）结构与文案基本一致，无需改动代码。
+- 仅记录两处细微差异：存储空间顶部在无缓存时 Android 显示「暂无离线资源 0 B」（iOS 固定「已下载资源 X MB」）；关于页 iOS 版本号为 1.0.0 而 Android 为 1.1.0（各自构建版本），iOS 有「核心体验」四宫格而 Android 未实现该区块。
