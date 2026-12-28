@@ -204,6 +204,8 @@ object TabBarChrome {
     var sampleChrome: android.view.View? = null
     /** 按压气泡玻璃（自研着色器 View，位于顶层 bubbleOverlay）。 */
     var bubbleLens: com.nihonlist.app.ui.components.BubbleLensView? = null
+    /** 最近一次松手是否为拖拽（拖拽松手从松手点滑到目标标签；点击切换则在新标签直接弹出气泡）。 */
+    var lastReleaseWasDrag = false
 }
 
 private var lensPressAnim: android.animation.ValueAnimator? = null
@@ -242,6 +244,35 @@ private fun animateLensPress(pressed: Boolean) {
         TabBarChrome.sampleChrome?.alpha = 1f
         bubble.alpha = 1f
     }
+    anim.start()
+    lensPressAnim = anim
+}
+
+/**
+ * 点击切换标签时（对应 iOS 26 录屏 2.133s-2.30s）：气泡直接在新标签位置弹出并回弹收拢到静止透镜，
+ * 而不是从旧标签滑过去。
+ */
+private fun popBubbleSettle() {
+    val bubble = TabBarChrome.bubbleLens ?: return
+    lensPressAnim?.cancel()
+    val from = maxOf(lensPressAmount, 0.92f)
+    val anim = android.animation.ValueAnimator.ofFloat(from, 0f)
+    anim.duration = 320L
+    anim.interpolator = android.view.animation.OvershootInterpolator(1.9f)
+    anim.addUpdateListener { a ->
+        val v = a.animatedValue as Float
+        lensPressAmount = v
+        bubble.press = v
+    }
+    anim.addListener(object : android.animation.AnimatorListenerAdapter() {
+        override fun onAnimationEnd(animation: android.animation.Animator) {
+            if (lensPressAmount <= 0.001f) {
+                TabBarChrome.bubbleLens?.alpha = 0f
+                TabBarChrome.lensGlass?.alpha = 1f
+                TabBarChrome.sampleChrome?.alpha = 0f
+            }
+        }
+    })
     anim.start()
     lensPressAnim = anim
 }
@@ -436,7 +467,13 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
         LaunchedEffect(dragX) { if (dragX != null) pillAnim.snapTo(dragX) }
         LaunchedEffect(targetPillX, tabWidth, dragX == null) {
             if (dragX == null && pillAnim.value != targetPillX) {
-                pillAnim.animateTo(targetPillX, spring(dampingRatio = 0.82f, stiffness = 420f))
+                if (lensPressAmount > 0.05f && !TabBarChrome.lastReleaseWasDrag) {
+                    // 点击切换：气泡在新标签弹出并收拢（对齐 iOS 26 切换动画），不滑动
+                    pillAnim.snapTo(targetPillX)
+                    popBubbleSettle()
+                } else {
+                    pillAnim.animateTo(targetPillX, spring(dampingRatio = 0.82f, stiffness = 420f))
+                }
             }
         }
         val pillX = (dragX ?: pillAnim.value).coerceIn(0.dp, maxLensX)
@@ -526,9 +563,9 @@ fun TabBarChromeLayer() {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 animateLensPress(true)
+                                var dragging = false
                                 try {
                                     val slop = viewConfiguration.touchSlop
-                                    var dragging = false
                                     var acc = 0f
                                     var startX = down.position.x
                                     while (true) {
@@ -556,6 +593,7 @@ fun TabBarChromeLayer() {
                                         TabBarChrome.onSelect(TABS[idx].route)
                                     }
                                 } finally {
+                                    TabBarChrome.lastReleaseWasDrag = dragging
                                     animateLensPress(false)
                                 }
                             }

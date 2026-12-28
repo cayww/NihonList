@@ -101,6 +101,11 @@ class BubbleLensView(context: Context, private val source: ViewGroup) : View(con
                     color.r += c.r / 7.0; color.b += c.b / 3.0; color.a += c.a / 7.0;
                 }
                 color.rgb = mix(color.rgb, tintColor, tintAlpha);
+                // 边缘质感：上缘细高光 + 下缘淡暗边（对齐 iOS 玻璃气泡的立体边）
+                float edge = clamp(1.0 - (-sd) / (2.2 * max(1.0, halfSize.y / 91.0)), 0.0, 1.0);
+                float topness = clamp(0.5 - p.y / max(halfSize.y, 1.0), 0.0, 1.0);
+                color.rgb = mix(color.rgb, float3(1.0), edge * topness * 0.28);
+                color.rgb = mix(color.rgb, color.rgb * 0.88, edge * (1.0 - topness) * 0.35);
                 // 边缘 1px 抗锯齿（预乘 alpha 输出）
                 return half4(color.rgb * aa, color.a * aa);
             }
