@@ -196,7 +196,7 @@ struct QuizView: View {
             }
 
             Section(bookOnly ? "正确作答后" : "答题后") {
-                Toggle("答完自动发音", isOn: $autoSpeak)
+                Toggle("自动发音", isOn: $autoSpeak)
                 if bookOnly {
                     Toggle("自动移出生词本", isOn: $autoRemoveCorrect)
                 }

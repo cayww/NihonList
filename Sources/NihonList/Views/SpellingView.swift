@@ -198,7 +198,7 @@ struct SpellingView: View {
                 Text(spellingForm.explanation)
                     .font(.system(size: 13))
                     .foregroundColor(.secondary)
-                Toggle("答完自动发音", isOn: $autoSpeak)
+                Toggle("自动发音", isOn: $autoSpeak)
             } header: {
                 Text("拼词设置")
             } footer: {
