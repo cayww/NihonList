@@ -524,12 +524,14 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
         TabBarChrome.route = currentRoute
         TabBarChrome.onSelect = onSelect
         TabBarChrome.bubbleLens?.let { b ->
-            // iOS 实测：静止透镜 = 约 46% 灰底(#D2D2D6) + 大模糊；按压时灰底退到 2% 变清透气泡
-            val t = if (palette.isDark) Color.White else Color(0xFFD2D2D6)
+            // 静止染色（与静止透镜一致）：深色按 shayxo 实测指示器关系 bar×0.857−17/255 折算成等效单色 tint
+            //   #181818@0.53（实际效果 = 0.47·B + 0.05，黑底约 13、白底约 133）；浅色无实测关系，保留 #D2D2D6@0.38。
+            // 按压时 tint 退到 2%/4% 变清透气泡。
+            val t = if (palette.isDark) Color(0xFF181818) else Color(0xFFD2D2D6)
             b.tintR = t.red
             b.tintG = t.green
             b.tintB = t.blue
-            b.tintAlphaBase = if (palette.isDark) 0.08f else 0.38f
+            b.tintAlphaBase = if (palette.isDark) 0.53f else 0.38f
             b.tintAlphaPressed = if (palette.isDark) 0.04f else 0.02f
         }
     }
@@ -678,14 +680,18 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
         GlassBackdrop(
             Modifier.matchParentSize(),
             cornerRadius = null,
-            tintColor = if (palette.isDark) Color.White else Color(0xFFF6F6F8),
-            tintAlpha = if (palette.isDark) 0.115f else 0.78f,
+            // 染色：shayxo iOS 27 实测 in-app 材质（Tint 50）
+            //  light: (1-0.565)·B + 0.565·#F1F1F1（C=241, lift 0）
+            //  dark : (1-0.451)·B + lift 35/255 → 等效单色 tint #4E4E4E@0.451（黑底 35、白底 175）
+            tintColor = if (palette.isDark) Color(0xFF4E4E4E) else Color(0xFFF1F1F1),
+            tintAlpha = if (palette.isDark) 0.451f else 0.565f,
             refractionHeight = GlassTuning.barRefractionHeight.dp,
             refractionOffset = GlassTuning.barRefractionOffset.dp,
             dispersion = GlassTuning.barDispersion,
             blurRadius = GlassTuning.barBlur,
             shadowElevation = 6.dp,
-            shadowAlpha = 0.45f,
+            // liquid_glass_widgets ios27Light shadow = black 0x0A（约 4%）blur 10 offset y7；ios27Dark 无阴影
+            shadowAlpha = if (palette.isDark) 0f else 0.04f,
             borderColor = if (palette.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f),
             interactive = false,
             onView = { TabBarChrome.barGlass = it },
@@ -697,8 +703,9 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
             GlassBackdrop(
                 Modifier.matchParentSize(),
                 cornerRadius = TAB_LENS_HEIGHT / 2,
-                tintColor = if (palette.isDark) Color.White else Color(0xFFD2D2D6),
-                tintAlpha = if (palette.isDark) 0.08f else 0.38f,
+                // 深色：实测指示器 ≈ bar×0.857−17/255 → 等效单色 tint #181818@0.53；浅色保留 #D2D2D6@0.38
+                tintColor = if (palette.isDark) Color(0xFF181818) else Color(0xFFD2D2D6),
+                tintAlpha = if (palette.isDark) 0.53f else 0.38f,
                 refractionHeight = GlassTuning.lensRefractionHeight.dp,
                 refractionOffset = GlassTuning.lensRefractionOffset.dp,
                 dispersion = GlassTuning.lensDispersion,

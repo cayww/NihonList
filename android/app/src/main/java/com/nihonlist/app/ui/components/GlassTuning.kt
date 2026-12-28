@@ -40,26 +40,30 @@ import java.util.Locale
  */
 object GlassTuning {
     // ===== 气泡着色器（BubbleLensView）=====
-    /** 折射偏移：静止态（与静止透镜 10dp 偏移一致） */
-    var strengthRest by mutableFloatStateOf(10f)
-    /** 折射偏移：按压/飞行清透态（越大两端折射位移越强） */
-    var strengthPress by mutableFloatStateOf(32f)
-    /** 折射带高度（横向/两端）：静止 */
+    // 默认值来源（iOS 27.0，默认 Tint 50）：
+    //  - shayxo《iOS 27 calibration study / measured model》：rest 位移峰值 ≈0.343R、恒等半径 ≈0.46R、
+    //    宽核 sigma 15.5dp、色散 ≈0.006·W；R=透镜圆角半径 26dp（按 52dp 高的胶囊）。
+    //  - 按压态采样的 held-lens 只给出"外带 0.3R 向内收"，位移按同比例 0.343R（按压 R≈32.8dp）推导。
+    /** 折射偏移：静止态（≈0.343×R26 = 8.9dp；与静止透镜一致） */
+    var strengthRest by mutableFloatStateOf(8.9f)
+    /** 折射偏移：按压/飞行清透态（≈0.343×R32.8 = 11.3dp） */
+    var strengthPress by mutableFloatStateOf(11.3f)
+    /** 折射带高度（横向/两端）：静止（≈0.46R = 12dp，到此处回归恒等） */
     var bandRest by mutableFloatStateOf(12f)
-    /** 折射带高度（横向/两端）：按压/飞行 */
-    var bandPress by mutableFloatStateOf(14f)
-    /** 折射带高度（上下边缘，清透态） */
-    var verticalBand by mutableFloatStateOf(14f)
-    /** 上下内收折射偏移倍率（基于当前 strength） */
-    var verticalStrengthScale by mutableFloatStateOf(1.8f)
-    /** 上下边缘色散倍率（基于当前 chroma） */
-    var verticalChromaScale by mutableFloatStateOf(3.0f)
-    /** 色散（dp）：静止 */
-    var chromaRest by mutableFloatStateOf(1.5f)
-    /** 色散（dp）：按压/飞行 */
-    var chromaPress by mutableFloatStateOf(5.0f)
-    /** 静止态模糊半径（dp） */
-    var blurRest by mutableFloatStateOf(16f)
+    /** 折射带高度（横向/两端）：按压/飞行（held lens 外带 0.3R ≈ 9.8dp） */
+    var bandPress by mutableFloatStateOf(9.8f)
+    /** 折射带高度（上下边缘，清透态；直边与两端同带 0.46R） */
+    var verticalBand by mutableFloatStateOf(12f)
+    /** 上下内收折射偏移倍率（实测直边位移与两端一致，不再额外放大） */
+    var verticalStrengthScale by mutableFloatStateOf(1.0f)
+    /** 上下边缘色散倍率（色散只在边缘窄带且均匀） */
+    var verticalChromaScale by mutableFloatStateOf(1.0f)
+    /** 色散（dp）：静止（0.006×W15.6dp ≈ 0.1dp） */
+    var chromaRest by mutableFloatStateOf(0.1f)
+    /** 色散（dp）：按压/飞行（0.006×W ≈ 0.1dp） */
+    var chromaPress by mutableFloatStateOf(0.1f)
+    /** 静止态模糊半径（dp）：宽核 sigma 15.5dp */
+    var blurRest by mutableFloatStateOf(15.5f)
     /** 形状：按压横向膨胀率 */
     var expandX by mutableFloatStateOf(0.37f)
     /** 形状：按压纵向膨胀率 */
@@ -74,16 +78,20 @@ object GlassTuning {
     var sloshBulge by mutableFloatStateOf(0.17f)
 
     // ===== 底栏胶囊玻璃（LiquidGlassView）=====
-    var barRefractionHeight by mutableFloatStateOf(10f)
-    var barRefractionOffset by mutableFloatStateOf(14f)
-    var barDispersion by mutableFloatStateOf(0.05f)
-    var barBlur by mutableFloatStateOf(5f)
+    // 折射高度/偏移对应库里的 refractionHeight(带高) / refractionAmount(最大位移)：
+    // 实测带高 W=0.6R、最大位移 ≈0.343R；胶囊 R=29dp（58dp 高）→ 17.4 / 9.9dp。色散实测 0.006（0.05 过饱和）。
+    var barRefractionHeight by mutableFloatStateOf(17.4f)
+    var barRefractionOffset by mutableFloatStateOf(9.9f)
+    var barDispersion by mutableFloatStateOf(0.006f)
+    /** 宽核 sigma 15.5dp（shayxo 2e；liquid_glass_widgets 的 frost=8 是另一种参数化，取实测 sigma） */
+    var barBlur by mutableFloatStateOf(15.5f)
 
     // ===== 静止透镜（LiquidGlassView）=====
-    var lensRefractionHeight by mutableFloatStateOf(10f)
-    var lensRefractionOffset by mutableFloatStateOf(14f)
-    var lensDispersion by mutableFloatStateOf(0.05f)
-    var lensBlur by mutableFloatStateOf(16f)
+    // 透镜 R=26dp → W=0.6R=15.6dp，最大位移 0.343R=8.9dp。
+    var lensRefractionHeight by mutableFloatStateOf(15.6f)
+    var lensRefractionOffset by mutableFloatStateOf(8.9f)
+    var lensDispersion by mutableFloatStateOf(0.006f)
+    var lensBlur by mutableFloatStateOf(15.5f)
 
     // ===== 调参面板状态 =====
     /** 面板是否展开 */
@@ -92,30 +100,30 @@ object GlassTuning {
     var chipVisible by mutableStateOf(false)
 
     fun reset() {
-        strengthRest = 10f
-        strengthPress = 32f
+        strengthRest = 8.9f
+        strengthPress = 11.3f
         bandRest = 12f
-        bandPress = 14f
-        verticalBand = 14f
-        verticalStrengthScale = 1.8f
-        verticalChromaScale = 3.0f
-        chromaRest = 1.5f
-        chromaPress = 5.0f
-        blurRest = 16f
+        bandPress = 9.8f
+        verticalBand = 12f
+        verticalStrengthScale = 1.0f
+        verticalChromaScale = 1.0f
+        chromaRest = 0.1f
+        chromaPress = 0.1f
+        blurRest = 15.5f
         expandX = 0.37f
         expandY = 0.26f
         switchExpand = 0.44f
         flightStretch = 0.56f
         sloshShorten = 0.08f
         sloshBulge = 0.17f
-        barRefractionHeight = 10f
-        barRefractionOffset = 14f
-        barDispersion = 0.05f
-        barBlur = 5f
-        lensRefractionHeight = 10f
-        lensRefractionOffset = 14f
-        lensDispersion = 0.05f
-        lensBlur = 16f
+        barRefractionHeight = 17.4f
+        barRefractionOffset = 9.9f
+        barDispersion = 0.006f
+        barBlur = 15.5f
+        lensRefractionHeight = 15.6f
+        lensRefractionOffset = 8.9f
+        lensDispersion = 0.006f
+        lensBlur = 15.5f
     }
 }
 
@@ -152,8 +160,8 @@ fun GlassTuneOverlay() {
                     item { TuneSlider("折射高度·上下边缘", GlassTuning.verticalBand, 0f..48f) { GlassTuning.verticalBand = it } }
                     item { TuneSlider("上下折射强度倍率", GlassTuning.verticalStrengthScale, 0f..4f) { GlassTuning.verticalStrengthScale = it } }
                     item { TuneSlider("上下色散倍率", GlassTuning.verticalChromaScale, 0f..6f) { GlassTuning.verticalChromaScale = it } }
-                    item { TuneSlider("色散·按压", GlassTuning.chromaPress, 0f..16f) { GlassTuning.chromaPress = it } }
-                    item { TuneSlider("色散·静止", GlassTuning.chromaRest, 0f..8f) { GlassTuning.chromaRest = it } }
+                    item { TuneSlider("色散·按压", GlassTuning.chromaPress, 0f..2f, 2) { GlassTuning.chromaPress = it } }
+                    item { TuneSlider("色散·静止", GlassTuning.chromaRest, 0f..2f, 2) { GlassTuning.chromaRest = it } }
                     item { TuneSlider("静止模糊(dp)", GlassTuning.blurRest, 0f..32f) { GlassTuning.blurRest = it } }
 
                     item { TuneGroup("气泡 · 形状与动画") }
@@ -168,7 +176,7 @@ fun GlassTuneOverlay() {
                     item { TuneSlider("折射高度", GlassTuning.barRefractionHeight, 0f..40f) { GlassTuning.barRefractionHeight = it } }
                     item { TuneSlider("折射偏移", GlassTuning.barRefractionOffset, 0f..40f) { GlassTuning.barRefractionOffset = it } }
                     item { TuneSlider("色散", GlassTuning.barDispersion, 0f..0.5f, 3) { GlassTuning.barDispersion = it } }
-                    item { TuneSlider("模糊半径", GlassTuning.barBlur, 0f..24f) { GlassTuning.barBlur = it } }
+                    item { TuneSlider("模糊半径", GlassTuning.barBlur, 0f..32f) { GlassTuning.barBlur = it } }
 
                     item { TuneGroup("静止透镜（LiquidGlassView）") }
                     item { TuneSlider("折射高度", GlassTuning.lensRefractionHeight, 0f..40f) { GlassTuning.lensRefractionHeight = it } }
