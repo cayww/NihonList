@@ -1392,7 +1392,7 @@ struct HomeView: View {
                         .foregroundStyle(.primary)
                         .lineLimit(2)
                     if let count {
-                        Text(unit.map { "\(count) \($0)" } ?? "\(count)")
+                        Text(libraryCountText(count, unit: unit))
                             .font(.footnote)
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
@@ -1411,7 +1411,7 @@ struct HomeView: View {
         }
         .buttonStyle(PressableButtonStyle())
         .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil)
-        .accessibilityLabel(count.map { "\(title)，\($0) \(unit ?? "")" } ?? title)
+        .accessibilityLabel(libraryAccessibilityLabel(title: title, count: count, unit: unit))
     }
 
     private func compactEntry(
@@ -1435,7 +1435,7 @@ struct HomeView: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                 if let count {
-                    Text(unit.map { "\(count) \($0)" } ?? "\(count)")
+                    Text(libraryCountText(count, unit: unit))
                         .font(.caption)
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
@@ -1448,7 +1448,24 @@ struct HomeView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableButtonStyle())
-        .accessibilityLabel(count.map { "\(title)，\($0) \(unit ?? "")" } ?? title)
+        .accessibilityLabel(libraryAccessibilityLabel(title: title, count: count, unit: unit))
+    }
+
+    /// 学习本入口的数量文案：0 显示「暂无」，满 1 万用「万」缩写，单位字符间插入 word joiner 防止被拆行。
+    private func libraryCountText(_ count: Int, unit: String?) -> String {
+        guard count > 0 else { return "暂无" }
+        let value = count >= 10_000 ? String(format: "%.1f万", Double(count) / 10_000) : "\(count)"
+        guard let unit, !unit.isEmpty else { return value }
+        let unbreakableUnit = unit.map { String($0) }.joined(separator: "\u{2060}")
+        return "\(value) \(unbreakableUnit)"
+    }
+
+    /// 无障碍朗读使用真实数量，不读缩写。
+    private func libraryAccessibilityLabel(title: String, count: Int?, unit: String?) -> String {
+        guard let count else { return title }
+        guard count > 0 else { return "\(title)，暂无" }
+        if let unit, !unit.isEmpty { return "\(title)，\(count) \(unit)" }
+        return "\(title)，\(count)"
     }
 
     // MARK: - Sheets
