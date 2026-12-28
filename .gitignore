@@ -31,14 +31,3 @@ __pycache__/
 *.local
 .sweetpad-build/
 .sweetpad-build.json
-
-# Android
-/android/.gradle/
-/android/.kotlin/
-/android/build/
-/android/app/build/
-/android/local.properties
-/android/.idea/
-*.iml
-/android/keystore.properties
-/android/signing/
