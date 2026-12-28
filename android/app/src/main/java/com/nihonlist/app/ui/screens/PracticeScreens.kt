@@ -361,7 +361,7 @@ fun DictationScreen(vm: AppViewModel, nav: NavController) {
                     // 当前单词 / 释义（轻点显示）
                     val w = current
                     if (w != null) {
-                        Box(
+                        if (settings.dictationContentMode != com.nihonlist.app.data.DisplayMode.CHINESE_ONLY || showWord) Box(
                             Modifier.clip(RoundedCornerShape(10.dp)).clickable { showWord = !showWord }.padding(horizontal = 10.dp, vertical = 6.dp),
                         ) {
                             if (showWord) {
@@ -372,7 +372,7 @@ fun DictationScreen(vm: AppViewModel, nav: NavController) {
                             }
                         }
                         Spacer(Modifier.height(10.dp))
-                        Box(Modifier.clip(RoundedCornerShape(10.dp)).clickable { showMeaning = !showMeaning }.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                        if (settings.dictationContentMode != com.nihonlist.app.data.DisplayMode.JAPANESE_ONLY || showMeaning) Box(Modifier.clip(RoundedCornerShape(10.dp)).clickable { showMeaning = !showMeaning }.padding(horizontal = 10.dp, vertical = 6.dp)) {
                             if (showMeaning) Text(store.meaning(w), style = AppType.body, textAlign = TextAlign.Center)
                             else Text("轻点显示释义", style = AppType.headline, color = palette.accent)
                         }
@@ -416,6 +416,13 @@ fun DictationScreen(vm: AppViewModel, nav: NavController) {
                         ToggleRow("自动播放下一个", settings.dictationAutoNext, { v -> vm.store.updateSettings { it.copy(dictationAutoNext = v) } })
                         ToggleRow("循环播放", settings.dictationLoopPlaylist, { v -> vm.store.updateSettings { it.copy(dictationLoopPlaylist = v) } })
                         ToggleRow("播放中文释义", settings.playMeaningInDictation, { v -> vm.store.updateSettings { it.copy(playMeaningInDictation = v) } })
+                        Text("显示内容", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+                        Text("单语显示", style = AppType.body, modifier = Modifier.padding(vertical = 4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SelectChip("双语", settings.dictationContentMode == com.nihonlist.app.data.DisplayMode.BILINGUAL) { vm.store.updateSettings { it.copy(dictationContentMode = com.nihonlist.app.data.DisplayMode.BILINGUAL) } }
+                            SelectChip(com.nihonlist.app.data.DisplayMode.JAPANESE_ONLY.title, settings.dictationContentMode == com.nihonlist.app.data.DisplayMode.JAPANESE_ONLY) { vm.store.updateSettings { it.copy(dictationContentMode = com.nihonlist.app.data.DisplayMode.JAPANESE_ONLY) } }
+                            SelectChip(com.nihonlist.app.data.DisplayMode.CHINESE_ONLY.title, settings.dictationContentMode == com.nihonlist.app.data.DisplayMode.CHINESE_ONLY) { vm.store.updateSettings { it.copy(dictationContentMode = com.nihonlist.app.data.DisplayMode.CHINESE_ONLY) } }
+                        }
                     }
                     Text("切到桌面或锁屏后继续播放", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
                 }

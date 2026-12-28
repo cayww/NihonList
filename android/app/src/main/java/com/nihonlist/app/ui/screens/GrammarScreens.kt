@@ -960,7 +960,7 @@ fun GrammarSpellingScreen(vm: AppViewModel, nav: NavController) {
     val queue = remember(started, round, levelFilter) { if (started) filtered.shuffled().take(10) else emptyList() }
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        SubPageBar("拼句练习", onBack = { nav.back() })
+        SubPageBar("拼句模式", onBack = { nav.back() })
         if (all == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("正在载入题库…", style = AppType.subheadline, color = palette.secondaryText) }
             return@Column
@@ -968,7 +968,7 @@ fun GrammarSpellingScreen(vm: AppViewModel, nav: NavController) {
         if (!started || queue.isEmpty()) {
             Column(Modifier.fillMaxSize().padding(16.dp)) {
                 SectionCard {
-                    Text("拼句练习", style = AppType.headline)
+                    Text("拼句模式", style = AppType.headline)
                     Text("按顺序点选字符，拼出与提示相符的日语语法句型或词语。", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(top = 4.dp))
                 }
                 Spacer(Modifier.height(14.dp))
