@@ -115,7 +115,23 @@ fun ExamScreen(vm: AppViewModel, nav: NavController) {
         if (sortNewest) list.sortedByDescending { it.title } else list.sortedBy { it.title }
     }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    val isWide = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
+    Row(Modifier.fillMaxSize().statusBarsPadding()) {
+      if (isWide) {
+        Column(Modifier.width(300.dp).fillMaxSize().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Spacer(Modifier.height(4.dp))
+            Text("真题", style = AppType.largeTitle)
+            levels.forEach { l ->
+                val selected = l == levelFilter
+                Text(l, style = AppType.subheadline, color = if (selected) Color.White else androidx.compose.material3.LocalContentColor.current,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (selected) palette.accent else palette.card).clickable { levelFilter = l }.padding(horizontal = 12.dp, vertical = 10.dp))
+            }
+            Spacer(Modifier.height(4.dp))
+            Text("真题记录", style = AppType.subheadline, color = palette.accent, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { nav.go(Routes.EXAM_RECORDS) }.padding(8.dp))
+        }
+        Box(Modifier.width(1.dp).fillMaxSize().background(palette.separator))
+      }
+      Column(Modifier.weight(1f).fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(levelFilter, style = AppType.largeTitle)
@@ -123,8 +139,10 @@ fun ExamScreen(vm: AppViewModel, nav: NavController) {
             }
             Text("真题记录", style = AppType.subheadline, color = palette.accent, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { nav.go(Routes.EXAM_RECORDS) }.padding(horizontal = 8.dp, vertical = 6.dp))
         }
+        if (!isWide) {
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             levels.forEach { l -> SelectChip(l, l == levelFilter) { levelFilter = l } }
+        }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SelectChip("最新优先", sortNewest) { sortNewest = true }
@@ -165,6 +183,7 @@ fun ExamScreen(vm: AppViewModel, nav: NavController) {
                 }
             }
         }
+    }
     }
 }
 
