@@ -67,6 +67,12 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
                 float2 q = abs(p) - b + float2(r);
                 return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
             }
+
+            // 折射带只沿胶囊左右两端的一小段分布（到左/右极值的水平距离），
+            // 上下直边和内部大面积区域不产生折射位移（内部仅有光学放大与模糊）。
+            float endBand(float2 p, float2 b, float band) {
+                return clamp((b.x - abs(p.x)) / max(band, 1.0), 0.0, 1.0);
+            }
         """
 
         /** 页面通道：模糊（由前置 RenderEffect 高斯模糊完成）+ 色散 + 染色 + 方向性边缘光（无白色描边线）。 */
@@ -91,7 +97,7 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
                     sdRB(p + float2(0.0, e), b, cornerRadius) - sdRB(p - float2(0.0, e), b, cornerRadius)
                 ) + 1e-6);
 
-                float t = clamp(-d / max(band, 1.0), 0.0, 1.0);
+                float t = endBand(p, b, band);
                 float k = pow(1.0 - pow(t, 0.30), 2.0);
                 float2 refr = -g * k * strength;
                 float2 ca = -g * k * chroma;
@@ -136,7 +142,7 @@ class BubbleLensView(context: Context, private val pageSources: List<View>, priv
                     sdRB(p + float2(0.0, e), b, cornerRadius) - sdRB(p - float2(0.0, e), b, cornerRadius)
                 ) + 1e-6);
 
-                float t = clamp(-d / max(band, 1.0), 0.0, 1.0);
+                float t = endBand(p, b, band);
                 float k = pow(1.0 - pow(t, 0.30), 2.0);
                 float2 refr = -g * k * strength;
                 float2 ca = -g * k * chroma;
