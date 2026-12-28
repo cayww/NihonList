@@ -95,12 +95,23 @@ fun NoteListScreen(vm: AppViewModel, nav: NavController) {
     val state by vm.store.state.collectAsStateWithLifecycle()
     var query by remember { mutableStateOf("") }
     var activeTag by remember { mutableStateOf<String?>(null) }
+    var scopeFilter by remember { mutableStateOf("全部") }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     val allTags = state.notes.values.flatMap { it.tags.orEmpty() }.distinct().sorted()
     val notes = state.notes.entries.sortedWith(compareByDescending<Map.Entry<String, UserNote>> { it.value.isPinned == true }.thenByDescending { it.value.updatedAt })
+    val inkOcrFile = { k: String -> File(ctx.filesDir, "ink/" + k.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".ocr.txt") }
     val filtered = notes.filter { (k, n) ->
-        (activeTag == null || n.tags.orEmpty().contains(activeTag)) &&
-            (query.isBlank() || n.displayTitle.contains(query, true) || n.content.contains(query, true) || k.contains(query, true))
+        val scopeMatch = when (scopeFilter) {
+            "随记" -> k.startsWith("note:")
+            "单词" -> k.startsWith("word:")
+            "语法" -> k.startsWith("grammar:")
+            "真题" -> k.startsWith("exam:")
+            else -> true
+        }
+        scopeMatch && (activeTag == null || n.tags.orEmpty().contains(activeTag)) &&
+            (query.isBlank() || n.displayTitle.contains(query, true) || n.content.contains(query, true) || k.contains(query, true) ||
+                (n.content.contains(query, true).not() && runCatching { inkOcrFile(k).takeIf { it.exists() }?.readText()?.contains(query, true) == true }.getOrDefault(false)))
     }
 
     ScreenBackground {
@@ -112,6 +123,9 @@ fun NoteListScreen(vm: AppViewModel, nav: NavController) {
                 IconButton(onClick = { nav.go(Routes.noteEditor("note:" + System.currentTimeMillis())) }) {
                     Icon(Icons.Filled.Add, contentDescription = "新建随记", tint = palette.accent)
                 }
+            }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("全部", "随记", "单词", "语法", "真题").forEach { sc -> com.nihonlist.app.ui.components.SelectChip(sc, scopeFilter == sc) { scopeFilter = sc } }
             }
             if (allTags.isNotEmpty()) {
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -491,6 +505,10 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavController, key: String) {
                 val t = ocrText?.trim().orEmpty()
                 if (t.isNotEmpty()) {
                     content = (content + (if (content.isBlank()) "" else "\n") + t).trim()
+                    runCatching {
+                        val f = File(context.filesDir, "ink/" + key.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".ocr.txt")
+                        f.parentFile?.mkdirs(); f.writeText((if (f.exists()) f.readText() + "\n" else "") + t)
+                    }
                     saved = false; ocrText = null; vm.store.showToast("已插入正文"); persist()
                 }
             }.padding(8.dp)) }, dismissButton = { Text("取消", color = palette.secondaryText, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { ocrText = null }.padding(8.dp)) }
@@ -500,7 +518,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavController, key: String) {
             onDismissRequest = { showClearInk = false }, title = { Text("清空手写") }, text = { Text("将清除这条笔记里的全部手写笔迹，文字不受影响。") },
             confirmButton = { Text("清空", color = Color(0xFFE53935), modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
                 showClearInk = false; pages.clear(); pages.add(mutableListOf()); pageIndex = 0; inkCount = 0; redraw++
-                runCatching { inkFile(context, key).delete() }
+                runCatching { inkFile(context, key).delete(); File(context.filesDir, "ink/" + key.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".ocr.txt").delete() }
             }.padding(8.dp)) },
             dismissButton = { Text("取消", modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { showClearInk = false }.padding(8.dp)) },
         )
@@ -511,7 +529,7 @@ fun NoteEditorScreen(vm: AppViewModel, nav: NavController, key: String) {
                 showDelete = false
                 scope.launch {
                     vm.store.deleteNote(key)
-                    runCatching { inkFile(context, key).delete() }
+                    runCatching { inkFile(context, key).delete(); File(context.filesDir, "ink/" + key.replace(Regex("[^A-Za-z0-9_-]"), "_") + ".ocr.txt").delete() }
                     nav.back()
                 }
             }.padding(8.dp)) },
