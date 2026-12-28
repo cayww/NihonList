@@ -456,13 +456,13 @@ private struct OpenSourceLicensesView: View {
             Section("开源内容") {
                 Text("Kotoba（MIT License）")
                 externalLink("GitHub Kotoba", urlString: kotobaURLString)
-                Text("五十音真人发音：FUN Japanese Learning（CC BY 4.0）")
+                Text("FUN Japanese Learning（CC BY 4.0）")
                 externalLink("FUN Japanese Learning", urlString: kanaAudioURLString)
-                Text("假名笔顺：KanjiVG（CC BY-SA 3.0）")
+                Text("KanjiVG（CC BY-SA 3.0）")
                 externalLink("KanjiVG", urlString: kanjiVGURLString)
-                Text("手写笔记：Ductus（GPL-3.0-or-later）")
+                Text("Ductus（GPL-3.0-or-later）")
                 externalLink("GitHub Ductus", urlString: ductusURLString)
-                Text("繁简与日文新字体映射：OpenCC（Apache-2.0）")
+                Text("OpenCC（Apache-2.0）")
                 externalLink("GitHub OpenCC", urlString: openCCURLString)
             }
         }
