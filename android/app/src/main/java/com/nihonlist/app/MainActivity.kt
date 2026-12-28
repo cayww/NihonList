@@ -26,32 +26,32 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         // 层级（自下而上）：
-        //   stage（采样舞台 = 页面 ComposeView + 标签栏前景副本 sampleChrome）
-        //   overlay（常驻玻璃：胶囊 / 静止透镜 / 顶栏按钮，采样页面 ComposeView，不含标签前景）
+        //   stage（采样舞台）：页面 ComposeView → overlay（常驻玻璃：胶囊 / 静止透镜 / 顶栏按钮，采样页面）
+        //                      → sampleChrome（标签前景副本，仅按压瞬间显示）
         //   chromeView（真实标签图标/文字/手势，画在常驻玻璃之上保持清晰）
-        //   bubbleOverlay（按压气泡玻璃，采样 stage，所以标签图标/文字也会被折射；静止时隐藏）
+        //   bubbleOverlay（按压气泡玻璃，采样 stage：页面 + 胶囊玻璃 + 标签图标/文字，即“气泡压在导航栏之上”看到的真实内容）
         val root = FrameLayout(this)
         val stage = FrameLayout(this)
         val composeView = ComposeView(this)
         stage.addView(composeView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // overlay / bubbleOverlay 只负责显示玻璃，不能消费真实触摸
+        val overlay = object : FrameLayout(this) {
+            override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean = false
+            override fun onInterceptTouchEvent(ev: android.view.MotionEvent?): Boolean = false
+        }
+        stage.addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         // 前景副本：只在按压瞬间显示，供按压气泡采样（让图标/文字进入折射）；静止时透明不绘制
         val sampleChrome = ComposeView(this).apply {
             setBackgroundColor(android.graphics.Color.TRANSPARENT)
             alpha = 0f
         }
         stage.addView(sampleChrome, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        // overlay / bubbleOverlay 只负责显示玻璃，不能消费真实触摸
-        val overlay = object : FrameLayout(this) {
-            override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean = false
-            override fun onInterceptTouchEvent(ev: android.view.MotionEvent?): Boolean = false
-        }
         val chromeView = ComposeView(this).apply { setBackgroundColor(android.graphics.Color.TRANSPARENT) }
         val bubbleOverlay = object : FrameLayout(this) {
             override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean = false
             override fun onInterceptTouchEvent(ev: android.view.MotionEvent?): Boolean = false
         }
         root.addView(stage, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        root.addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(chromeView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(bubbleOverlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)

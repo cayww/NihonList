@@ -210,7 +210,13 @@ object TabBarChrome {
     var pressAmount by mutableStateOf(0f)
     /** 当前手指按住的标签下标（-1 表示未按住）。 */
     var pressedIndex by mutableStateOf(-1)
+    /** 导航栏胶囊玻璃 View（按压/切换时整条胶囊轻微放大，对齐 iOS 实测 +1.7% 宽 / +1% 高）。 */
+    var barGlass: com.qmdeve.liquidglass.widget.LiquidGlassView? = null
 }
+
+/** iOS 实测：按压/切换时整条导航栏胶囊放大约 +1.7% 宽、+1% 高，随后弹簧回落。 */
+private const val BAR_PRESS_SCALE_X = 0.017f
+private const val BAR_PRESS_SCALE_Y = 0.010f
 
 private var lensPressAnim: android.animation.ValueAnimator? = null
 private var lensPressAmount = 0f
@@ -460,10 +466,13 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
             b.tintAlphaPressed = if (palette.isDark) 0.04f else 0.02f
         }
     }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val pressAmount = TabBarChrome.pressAmount
     BoxWithConstraints(
         Modifier.fillMaxWidth().height(TAB_BAR_HEIGHT).widthIn(max = 520.dp),
     ) {
         val tabWidth = maxWidth / TABS.size
+        val barWidth = maxWidth
         val lensWidth = tabLensWidth(tabWidth)
         val maxLensX = tabWidth * TABS.size - lensWidth
         val selectedIndex = TABS.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
@@ -485,22 +494,33 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
             }
         }
         val pillX = (dragX ?: pillAnim.value).coerceIn(0.dp, maxLensX)
-        SideEffect { TabBarChrome.lensX = pillX }
+        SideEffect {
+            TabBarChrome.lensX = pillX
+            // 整条胶囊随按压轻微放大；气泡中心跟着缩放到新位置
+            val p = pressAmount
+            TabBarChrome.barGlass?.let { bg ->
+                bg.scaleX = 1f + BAR_PRESS_SCALE_X * p
+                bg.scaleY = 1f + BAR_PRESS_SCALE_Y * p
+            }
+            val shiftDp = (pillX + lensWidth / 2f - barWidth / 2f) * BAR_PRESS_SCALE_X * p
+            TabBarChrome.bubbleLens?.shiftX = with(density) { shiftDp.toPx() }
+        }
         val lensScale by androidx.compose.animation.core.animateFloatAsState(if (dragX != null) 1.04f else 1f, label = "lensScale")
         // 整条胶囊玻璃：对齐 iOS —— 近乎全透明白玻璃 + 轻模糊 + 底部柔和投影，几乎看不到色散彩边
         GlassBackdrop(
             Modifier.matchParentSize(),
             cornerRadius = null,
             tintColor = Color.White,
-            tintAlpha = if (palette.isDark) 0.08f else 0.40f,
+            tintAlpha = if (palette.isDark) 0.08f else 0.28f,
             refractionHeight = 12.dp,
             refractionOffset = 10.dp,
             dispersion = 0.05f,
-            blurRadius = 24f,
+            blurRadius = 10f,
             shadowElevation = 6.dp,
             shadowAlpha = 0.45f,
             borderColor = if (palette.isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.10f),
             interactive = false,
+            onView = { TabBarChrome.barGlass = it },
         )
         // 选中玻璃透镜：对齐 iOS —— 浅色下是中性灰（黑底低透明 7.5%）+ 模糊，深色下是浅灰白（白底 10%）
         Box(Modifier.offset(x = pillX, y = TAB_LENS_TOP).width(lensWidth).height(TAB_LENS_HEIGHT)
@@ -514,7 +534,7 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
                 refractionHeight = 12.dp,
                 refractionOffset = 10.dp,
                 dispersion = 0.05f,
-                blurRadius = 20f,
+                blurRadius = 9f,
                 shadowElevation = 7.dp,
                 shadowAlpha = 0.08f,
                 borderColor = if (palette.isDark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.07f),
@@ -555,6 +575,7 @@ fun TabBarChromeLayer() {
     val unselected = if (palette.isDark) Color.White else Color.Black
     val currentRoute = TabBarChrome.route
     val dragX = TabBarChrome.dragX
+    val pressAmount = TabBarChrome.pressAmount
     val density = androidx.compose.ui.platform.LocalDensity.current
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Box(Modifier.navigationBarsPadding().padding(horizontal = TAB_BAR_HPADDING, vertical = TAB_BAR_VPADDING)) {
@@ -567,6 +588,11 @@ fun TabBarChromeLayer() {
                 val activeIndex = dragX?.let { x -> ((x + lensWidth / 2) / tabWidth).toInt().coerceIn(0, TABS.lastIndex) } ?: selectedIndex
                 Row(
                     Modifier.matchParentSize().padding(horizontal = TAB_ROW_PADDING)
+                        // 整条导航栏按压放大时图标/文字一起轻微放大（对齐 iOS）
+                        .graphicsLayer {
+                            scaleX = 1f + BAR_PRESS_SCALE_X * pressAmount
+                            scaleY = 1f + BAR_PRESS_SCALE_Y * pressAmount
+                        }
                         .pointerInput(tabWidth) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -610,7 +636,6 @@ fun TabBarChromeLayer() {
                         },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val pressAmount = TabBarChrome.pressAmount
                     val pressedIndex = TabBarChrome.pressedIndex
                     TABS.forEach { tab ->
                         val tabIndex = TABS.indexOf(tab)

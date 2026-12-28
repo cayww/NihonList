@@ -32,6 +32,7 @@ class BubbleLensView(context: Context, private val source: ViewGroup) : View(con
         private val SHADER = """
             uniform shader content;
             uniform float2 viewSize;
+            uniform float2 centerOffset;
             uniform float2 shapeSize;
             uniform float cornerRadius;
             uniform float refractionHeight;
@@ -63,7 +64,7 @@ class BubbleLensView(context: Context, private val source: ViewGroup) : View(con
             float circleMap(float x) { return 1.0 - sqrt(1.0 - x * x); }
 
             half4 main(float2 coord) {
-                float2 center = viewSize * 0.5;
+                float2 center = viewSize * 0.5 + centerOffset;
                 float2 p = coord - center;
                 float2 halfSize = shapeSize * 0.5;
                 float sd = sdRoundedRect(p, halfSize, cornerRadius);
@@ -122,6 +123,13 @@ class BubbleLensView(context: Context, private val source: ViewGroup) : View(con
             invalidate()
         }
 
+    /** 气泡形状中心的水平偏移（px）：整条导航栏按压时轻微放大，透镜中心随之偏移，气泡要跟着对齐。 */
+    var shiftX = 0f
+        set(value) {
+            field = value
+            invalidate()
+        }
+
     var tintR = 0f
     var tintG = 0f
     var tintB = 0f
@@ -173,6 +181,7 @@ class BubbleLensView(context: Context, private val source: ViewGroup) : View(con
         val shapeW = baseW * (1f + EXPAND_X * p)
         val shapeH = baseH * (1f + EXPAND_Y * p)
         shader.setFloatUniform("viewSize", floatArrayOf(w.toFloat(), h.toFloat()))
+        shader.setFloatUniform("centerOffset", floatArrayOf(shiftX, 0f))
         shader.setFloatUniform("shapeSize", floatArrayOf(shapeW, shapeH))
         shader.setFloatUniform("cornerRadius", shapeH / 2f)
         // 对齐 iOS 实测：折射只发生在靠近边缘的窄带内，中心区域（含居中的图标）完全不折射
