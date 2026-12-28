@@ -40,3 +40,5 @@ __pycache__/
 /android/local.properties
 /android/.idea/
 *.iml
+/android/keystore.properties
+/android/signing/
