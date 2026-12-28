@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Tune
@@ -377,40 +378,32 @@ fun PracticeSettingsScreen(vm: AppViewModel, nav: NavController) {
     }
 }
 
-/** 系统发音设置（对应 iOS Views/PronunciationSettingsView.swift）：语速、提醒时间。 */
+/** 发音设置（对应 iOS Views/PronunciationSettingsView.swift）：系统发音语速与试听。 */
 @Composable
 fun PronunciationSettingsScreen(vm: AppViewModel, nav: NavController) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val palette = LocalPalette.current
     val update: ((com.nihonlist.app.data.prefs.AppSettings) -> com.nihonlist.app.data.prefs.AppSettings) -> Unit = { s -> vm.store.updateSettings(s) }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        SubPageBar("系统发音", onBack = { nav.back() })
+        SubPageBar("发音", onBack = { nav.back() })
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) {
             item {
                 SectionCard {
-                    Text("语速", style = AppType.headline)
-                    Text("当前语速：${(settings.speechRate * 10).roundToInt() / 10.0}（默认 0.45，与 iOS 一致）", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(top = 4.dp))
-                    Slider(
-                        value = settings.speechRate, onValueChange = { v -> update { it.copy(speechRate = (v * 100).roundToInt() / 100f) } },
-                        valueRange = 0.1f..0.9f, modifier = Modifier.padding(top = 4.dp),
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        SelectChip("试听「こんにちは」", false) { vm.speech.speak("こんにちは", rate = settings.speechRate) }
-                        Spacer(Modifier.width(8.dp))
-                        SelectChip("停止", false) { vm.speech.stop() }
+                    Text("系统发音", style = AppType.footnote, color = palette.secondaryText)
+                    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("语速", style = AppType.body)
+                        Slider(
+                            value = settings.speechRate, onValueChange = { v -> update { it.copy(speechRate = (v * 100).roundToInt() / 100f) } },
+                            valueRange = 0.25f..0.65f, modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        )
+                        Text(String.format(java.util.Locale.US, "%.2f", settings.speechRate), style = AppType.body.copy(fontSize = 15.sp), color = palette.secondaryText)
                     }
-                    Text("Android 端使用系统 TTS（ja-JP）朗读，实际语速与音色取决于设备的语音引擎。", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(top = 8.dp))
-                }
-                SectionCard(Modifier.padding(top = 12.dp)) {
-                    ToggleRow("每日学习提醒", settings.reminderEnabled, { v -> update { it.copy(reminderEnabled = v) } }, detail = "iOS 端为本地通知；Android 端仅保存设置，未实现通知调度")
-                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("提醒时间", style = AppType.body, modifier = Modifier.weight(1f))
-                        StepperButton(Icons.Filled.Remove, settings.reminderHour > 0) { update { it.copy(reminderHour = it.reminderHour - 1) } }
-                        Text("${settings.reminderHour.toString().padStart(2, '0')}:${settings.reminderMinute.toString().padStart(2, '0')}", style = AppType.headline, modifier = Modifier.width(70.dp), textAlign = TextAlign.Center)
-                        StepperButton(Icons.Filled.Add, settings.reminderHour < 23) { update { it.copy(reminderHour = it.reminderHour + 1) } }
+                    Row(Modifier.padding(top = 6.dp).clip(RoundedCornerShape(8.dp)).clickable { vm.speech.speak("こんにちは", rate = settings.speechRate) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Filled.VolumeUp, contentDescription = null, tint = palette.accent)
+                        Text("试听系统发音（こんにちは）", style = AppType.body, color = palette.accent)
                     }
-                    ToggleRow("桌面角标", settings.appBadgeEnabled, { v -> update { it.copy(appBadgeEnabled = v) } }, detail = "iOS 端为 App Icon 角标；Android 端仅保存设置")
                 }
+                Text("发音包含 NHK 真人发音、TTS 合成发音与系统 TTS 发音；TTS 合成发音与系统 TTS 发音受语音合成技术限制，可能存在偏差。本页语速仅影响系统 TTS 朗读。", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
             }
         }
     }
@@ -456,7 +449,7 @@ fun AISettingsScreen(vm: AppViewModel, nav: NavController) {
                     OutlinedTextField(value = endpoint, onValueChange = { endpoint = it }, singleLine = true, placeholder = { Text("https://…/chat/completions") }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
                     Text("API Key", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(top = 10.dp))
                     OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, singleLine = true, placeholder = { Text("sk-…") }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
-                    Text("Key 仅保存在本机 DataStore（iOS 端存 Keychain；Android 端无同等安全存储，见 MIGRATION_NOTES.md）。", style = AppType.caption, color = palette.secondaryText, modifier = Modifier.padding(top = 4.dp))
+                    Text("API Key 仅保存在本机，不会上传到其他服务器。", style = AppType.caption, color = palette.secondaryText, modifier = Modifier.padding(top = 4.dp))
                     provider.keyPageURL?.let { url ->
                         Text("获取 API Key ›", style = AppType.footnote, color = palette.accent, modifier = Modifier.padding(top = 6.dp).clickable { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } })
                     }

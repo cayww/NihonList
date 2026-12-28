@@ -5,6 +5,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -178,12 +181,17 @@ fun NihonListApp() {
         val backdrop: MochiBackdrop = rememberMochiBackdrop(palette.background)
 
         // 整个界面作为毛玻璃来源，玻璃组件（顶栏按钮 / 底部导航 / 卡片）作为其兄弟节点读取同一 backdrop
-        Box(Modifier.fillMaxSize().mochiBackdropSource(backdrop)) {
+        BoxWithConstraints(Modifier.fillMaxSize().mochiBackdropSource(backdrop)) {
+            val isWideScreen = maxWidth >= 600.dp
             CompositionLocalProvider(LocalMochiBackdrop provides backdrop) {
+                Row(Modifier.fillMaxSize()) {
+                    if (isWideScreen && isTab) {
+                        LeftGlassRail(currentRoute = currentRoute, onSelect = { route -> navController.switchTab(route) }, backdrop = backdrop)
+                    }
                 NavHost(
                     navController = navController,
                     startDestination = startDestination,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                 ) {
                     composable(Routes.SETUP) { SetupScreen(vm, navController) }
                     composable(Routes.HOME) { HomeScreen(vm, navController) }
@@ -247,8 +255,9 @@ fun NihonListApp() {
                     }
                     composable(Routes.SENTENCE_ANALYSIS) { SentenceAnalysisScreen(vm, navController) }
                 }
+                }
 
-                if (isTab) {
+                if (isTab && !isWideScreen) {
                     Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 18.dp, vertical = 10.dp)) {
                         BottomGlassBar(currentRoute = currentRoute, onSelect = { route -> navController.switchTab(route) }, backdrop = backdrop)
                     }
@@ -257,6 +266,29 @@ fun NihonListApp() {
         }
 
         ToastHost(ui.toast) { vm.store.clearToast() }
+    }
+}
+
+/** 平板宽屏（≥600dp）：底部标签栏改为左侧液态玻璃导航栏。 */
+@Composable
+private fun LeftGlassRail(currentRoute: String?, onSelect: (String) -> Unit, backdrop: MochiBackdrop?) {
+    val palette = LocalPalette.current
+    Box(Modifier.fillMaxHeight().padding(start = 10.dp, top = 16.dp, bottom = 16.dp).navigationBarsPadding()) {
+        GlassCapsule(backdrop = backdrop, modifier = Modifier.width(84.dp).fillMaxHeight().widthIn(max = 420.dp)) {
+            Column(Modifier.fillMaxSize().padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                TABS.forEach { tab ->
+                    val selected = tab.route == currentRoute
+                    Column(
+                        modifier = Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(26.dp)).clickable { onSelect(tab.route) },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(tab.icon, contentDescription = tab.title, tint = if (selected) palette.accent else palette.secondaryText, modifier = Modifier.size(24.dp))
+                        Text(tab.title, fontSize = 11.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal, color = if (selected) palette.accent else palette.secondaryText)
+                    }
+                }
+            }
+        }
     }
 }
 

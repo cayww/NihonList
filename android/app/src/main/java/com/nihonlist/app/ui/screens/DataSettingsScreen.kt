@@ -144,8 +144,6 @@ fun DataSettingsScreen(vm: AppViewModel, nav: NavController) {
             dismissButton = { Text("取消", modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { confirmReset = false }.padding(8.dp)) },
         )
     }
-    if (confirmReset == false && false) { /* placeholder to keep structure clear */ }
-
     confirmImport?.let { text ->
         AlertDialog(
             onDismissRequest = { confirmImport = null },

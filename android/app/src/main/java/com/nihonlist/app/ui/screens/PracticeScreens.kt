@@ -406,7 +406,7 @@ fun DictationScreen(vm: AppViewModel, nav: NavController) {
                         ToggleRow("循环播放", settings.dictationLoopPlaylist, { v -> vm.store.updateSettings { it.copy(dictationLoopPlaylist = v) } })
                         ToggleRow("播放中文释义", settings.playMeaningInDictation, { v -> vm.store.updateSettings { it.copy(playMeaningInDictation = v) } })
                     }
-                    Text("切到桌面或锁屏后继续播放：Android 端仅在应用前台播放（未实现后台音频服务，见 MIGRATION_NOTES.md）。", style = AppType.caption, color = palette.secondaryText, modifier = Modifier.padding(top = 8.dp, start = 4.dp))
+                    Text("切到桌面或锁屏后继续播放", style = AppType.footnote, color = palette.secondaryText, modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp))
                 }
             }
         }
