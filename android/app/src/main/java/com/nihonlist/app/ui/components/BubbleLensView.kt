@@ -47,6 +47,7 @@ class BubbleLensView(
         private const val STRENGTH_PRESS_DP = 24f
         private const val BAND_REST_DP = 12f
         private const val BAND_PRESS_DP = 12f    // 彩色边缘只出现在紧贴玻璃边缘的窄带内，图标主体保持清晰
+        private const val VERTICAL_BAND_DP = 10f // 上下边缘折射带（仅清透态采样底栏时开启，把底栏上下边缘压缩内收）
         private const val CHROMA_REST_DP = 1.5f
         private const val CHROMA_PRESS_DP = 3.5f
         // 静止态模糊按 dp 换算（16dp，与静止透镜 GlassBackdrop blurRadius=16f 一致，双方同步调低更通透）；
@@ -66,6 +67,8 @@ class BubbleLensView(
             uniform float strength;
             uniform float band;
             uniform float chroma;
+            uniform float allEdges;
+            uniform float verticalBand;
 
             float sdRB(float2 p, float2 b, float r) {
                 r = min(r, min(b.x, b.y));
@@ -73,8 +76,7 @@ class BubbleLensView(
                 return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
             }
 
-            // 折射带只沿胶囊左右两端的一小段分布（到左/右极值的水平距离），
-            // 上下直边和内部大面积区域不产生折射位移（内部仅有模糊/染色，页面 1:1 不放大）。
+            // 左右两端：按到左/右极值的水平距离取折射带。
             float endBand(float2 p, float2 b, float band) {
                 return clamp((b.x - abs(p.x)) / max(band, 1.0), 0.0, 1.0);
             }
@@ -102,7 +104,11 @@ class BubbleLensView(
                     sdRB(p + float2(0.0, e), b, cornerRadius) - sdRB(p - float2(0.0, e), b, cornerRadius)
                 ) + 1e-6);
 
-                float t = endBand(p, b, band);
+                // 左右两端按到极值的水平距离取折射带；清透态采样底栏时(allEdges=1)叠加到上下边缘的垂直距离，
+                // 让底栏胶囊的上下边缘进入上下折射带而被压缩内收；落地/淡出阶段(allEdges=0)上下不折射。
+                float tX = endBand(p, b, band);
+                float tY = clamp((b.y - abs(p.y)) / max(verticalBand, 1.0), 0.0, 1.0);
+                float t = mix(tX, min(tX, tY), allEdges);
                 float k = pow(1.0 - pow(t, 0.30), 2.0);
                 float2 refr = -g * k * strength;
                 float2 ca = -g * k * chroma;
@@ -147,7 +153,11 @@ class BubbleLensView(
                     sdRB(p + float2(0.0, e), b, cornerRadius) - sdRB(p - float2(0.0, e), b, cornerRadius)
                 ) + 1e-6);
 
-                float t = endBand(p, b, band);
+                // 左右两端按到极值的水平距离取折射带；清透态采样底栏时(allEdges=1)叠加到上下边缘的垂直距离，
+                // 让底栏胶囊的上下边缘进入上下折射带而被压缩内收；落地/淡出阶段(allEdges=0)上下不折射。
+                float tX = endBand(p, b, band);
+                float tY = clamp((b.y - abs(p.y)) / max(verticalBand, 1.0), 0.0, 1.0);
+                float t = mix(tX, min(tX, tY), allEdges);
                 float k = pow(1.0 - pow(t, 0.30), 2.0);
                 float2 refr = -g * k * strength;
                 float2 ca = -g * k * chroma;
@@ -254,7 +264,7 @@ class BubbleLensView(
         target.endRecording()
     }
 
-    private fun applyCommon(sh: RuntimeShader, w: Int, h: Int, pc: Float, shapeW: Float, shapeH: Float, density: Float) {
+    private fun applyCommon(sh: RuntimeShader, w: Int, h: Int, pc: Float, shapeW: Float, shapeH: Float, density: Float, allEdges: Float) {
         sh.setFloatUniform("viewSize", floatArrayOf(w.toFloat(), h.toFloat()))
         sh.setFloatUniform("centerOffset", floatArrayOf(shiftX, 0f))
         sh.setFloatUniform("shapeSize", floatArrayOf(shapeW, shapeH))
@@ -262,6 +272,8 @@ class BubbleLensView(
         sh.setFloatUniform("strength", (STRENGTH_REST_DP + (STRENGTH_PRESS_DP - STRENGTH_REST_DP) * pc) * density)
         sh.setFloatUniform("band", (BAND_REST_DP + (BAND_PRESS_DP - BAND_REST_DP) * pc) * density)
         sh.setFloatUniform("chroma", (CHROMA_REST_DP + (CHROMA_PRESS_DP - CHROMA_REST_DP) * pc) * density)
+        sh.setFloatUniform("allEdges", allEdges)
+        sh.setFloatUniform("verticalBand", VERTICAL_BAND_DP * density)
     }
 
     private fun recordAndUpdate() {
@@ -280,7 +292,8 @@ class BubbleLensView(
         val shapeW = baseW * (1f + EXPAND_X * p) * stretchX
         val shapeH = baseH * (1f + EXPAND_Y * p) * stretchY
 
-        applyCommon(shader, w, h, pc, shapeW, shapeH, density)
+        val allEdges = if (sampleBar && barSources.isNotEmpty()) 1f else 0f
+        applyCommon(shader, w, h, pc, shapeW, shapeH, density, allEdges)
         // 退霜曲线：press 越高越清透；静止态用 16dp 高斯模糊与静止透镜一致（退霜压在 press 后段，不拖慢变清）。
         // 模糊交给 RenderNode 的原生高斯模糊；按压（pc=1）时 blurPx=0，直接只跑着色器，气泡内完全无模糊。
         val restBlurPx = BLUR_REST_DP * density
@@ -307,7 +320,7 @@ class BubbleLensView(
         val chrome = chromeSource
         if (chrome != null) {
             recordInto(chromeNode, listOf(chrome), w, h)
-            applyCommon(chromeShader, w, h, pc, shapeW, shapeH, density)
+            applyCommon(chromeShader, w, h, pc, shapeW, shapeH, density, allEdges)
             chromeNode.setRenderEffect(RenderEffect.createRuntimeShaderEffect(chromeShader, "content"))
             chromeValid = true
         }
