@@ -194,8 +194,8 @@ class BubbleLensView(context: Context, private val source: ViewGroup) : View(con
         shader.setFloatUniform("tintColor", floatArrayOf(tintR, tintG, tintB))
         shader.setFloatUniform("tintAlpha", tintAlphaBase + (tintAlphaPressed - tintAlphaBase) * pc1)
         val shaderEffect = RenderEffect.createRuntimeShaderEffect(shader, "content")
-        // 收起时模糊度从 0 平滑升到静止透镜的 9px，使气泡与静止透镜外观衔接（避免收拢瞬间“变清晰/变模糊”跳变）
-        val blur = 9f * (1f - p.coerceIn(0f, 1f))
+        // 模糊只在收拢后半段（press < 0.55）逐渐出现：滑动中的气泡（press≈0.68）保持清晰，收拢时平滑升到静止透镜的 9px
+        val blur = 9f * ((0.55f - p) / 0.55f).coerceIn(0f, 1f)
         val effect = if (blur > 0.4f) {
             val q = kotlin.math.round(blur * 2f) / 2f
             if (q != cachedBlurSigma) {

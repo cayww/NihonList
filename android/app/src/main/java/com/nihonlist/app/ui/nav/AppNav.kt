@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import kotlin.math.roundToInt
+import kotlin.coroutines.resume
 import android.widget.FrameLayout
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -204,8 +205,6 @@ object TabBarChrome {
     var sampleChrome: android.view.View? = null
     /** 按压气泡玻璃（自研着色器 View，位于顶层 bubbleOverlay）。 */
     var bubbleLens: com.nihonlist.app.ui.components.BubbleLensView? = null
-    /** 最近一次松手是否为拖拽（拖拽松手从松手点滑到目标标签；点击切换则在新标签直接弹出气泡）。 */
-    var lastReleaseWasDrag = false
     /** 按压动画进度（带过冲），前景层据此放大选中/按住标签的图标与文字（对应 iOS 按压时图标放大）。 */
     var pressAmount by mutableStateOf(0f)
     /** 当前手指按住的标签下标（-1 表示未按住）。 */
@@ -222,19 +221,47 @@ private var lensPressAnim: android.animation.ValueAnimator? = null
 private var lensFadeAnim: android.animation.ValueAnimator? = null
 private var lensPressAmount = 0f
 
-/** 气泡收拢到静止尺寸后，与静止透镜做一次短交叉淡入淡出（此时两者模糊/染色/折射参数已一致），避免瞬间跳变。 */
-private fun fadeBubbleToRest() {
+/** 选中态 → 气泡的短交叉淡入（快速点击时静止透镜与气泡初始外观不同，避免瞬间跳变）。 */
+private fun fadeBubbleIn(durationMs: Long) {
     val bubble = TabBarChrome.bubbleLens ?: return
     lensFadeAnim?.cancel()
-    val fade = android.animation.ValueAnimator.ofFloat(1f, 0f)
-    fade.duration = 150L
+    val fade = android.animation.ValueAnimator.ofFloat(0f, 1f)
+    fade.duration = durationMs
     fade.addUpdateListener { a ->
         val v = a.animatedValue as Float
         bubble.alpha = v
         TabBarChrome.lensGlass?.alpha = 1f - v
     }
     fade.addListener(object : android.animation.AnimatorListenerAdapter() {
+        private var cancelled = false
+        override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
         override fun onAnimationEnd(animation: android.animation.Animator) {
+            if (cancelled) return
+            bubble.alpha = 1f
+            TabBarChrome.lensGlass?.alpha = 0f
+            TabBarChrome.sampleChrome?.alpha = 1f
+        }
+    })
+    fade.start()
+    lensFadeAnim = fade
+}
+
+/** 气泡收拢到静止尺寸后，与静止透镜做一次短交叉淡入淡出（此时两者模糊/染色/折射参数已一致），避免瞬间跳变。 */
+private fun fadeBubbleToRest() {
+    val bubble = TabBarChrome.bubbleLens ?: return
+    lensFadeAnim?.cancel()
+    val fade = android.animation.ValueAnimator.ofFloat(1f, 0f)
+    fade.duration = 120L
+    fade.addUpdateListener { a ->
+        val v = a.animatedValue as Float
+        bubble.alpha = v
+        TabBarChrome.lensGlass?.alpha = 1f - v
+    }
+    fade.addListener(object : android.animation.AnimatorListenerAdapter() {
+        private var cancelled = false
+        override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
+        override fun onAnimationEnd(animation: android.animation.Animator) {
+            if (cancelled) return
             bubble.alpha = 0f
             TabBarChrome.lensGlass?.alpha = 1f
             TabBarChrome.sampleChrome?.alpha = 0f
@@ -264,7 +291,10 @@ private fun animateLensPress(pressed: Boolean) {
         TabBarChrome.pressAmount = v.coerceIn(0f, 1.3f)
     }
     anim.addListener(object : android.animation.AnimatorListenerAdapter() {
+        private var cancelled = false
+        override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
         override fun onAnimationEnd(animation: android.animation.Animator) {
+            if (cancelled) return
             // 松手回弹收拢到静止尺寸后，再与静止透镜交叉淡入淡出
             if (!pressed && lensPressAmount <= 0.001f) {
                 TabBarChrome.pressAmount = 0f
@@ -282,33 +312,37 @@ private fun animateLensPress(pressed: Boolean) {
     lensPressAnim = anim
 }
 
-/**
- * 点击切换标签时（对应 iOS 26 录屏 2.133s-2.30s）：气泡直接在新标签位置弹出并回弹收拢到静止透镜，
- * 而不是从旧标签滑过去。
- */
-private fun popBubbleSettle() {
-    val bubble = TabBarChrome.bubbleLens ?: return
-    lensPressAnim?.cancel()
-    val from = maxOf(lensPressAmount, 0.92f)
-    val anim = android.animation.ValueAnimator.ofFloat(from, 0f)
-    anim.duration = 320L
-    anim.interpolator = android.view.animation.OvershootInterpolator(1.9f)
+/** 以挂起方式把气泡 press 从 from 动画到 to（供切换标签的 选中态→气泡→滑动→收拢→选中态 序列使用）。 */
+private suspend fun animatePressTo(
+    bubble: com.nihonlist.app.ui.components.BubbleLensView,
+    from: Float,
+    to: Float,
+    durationMs: Long,
+    interpolator: android.animation.TimeInterpolator,
+) {
+    val anim = android.animation.ValueAnimator.ofFloat(from, to)
+    anim.duration = durationMs
+    anim.interpolator = interpolator
     anim.addUpdateListener { a ->
         val v = a.animatedValue as Float
         lensPressAmount = v
         bubble.press = v
         TabBarChrome.pressAmount = v.coerceIn(0f, 1.3f)
     }
-    anim.addListener(object : android.animation.AnimatorListenerAdapter() {
-        override fun onAnimationEnd(animation: android.animation.Animator) {
-            if (lensPressAmount <= 0.001f) {
-                TabBarChrome.pressAmount = 0f
-                fadeBubbleToRest()
-            }
-        }
-    })
-    anim.start()
     lensPressAnim = anim
+    kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+        anim.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                if (cont.isActive) cont.resume(Unit)
+            }
+            override fun onAnimationCancel(animation: android.animation.Animator) {
+                if (cont.isActive) cont.cancel()
+            }
+        })
+        cont.invokeOnCancellation { anim.cancel() }
+        anim.start()
+    }
+    if (lensPressAnim === anim) lensPressAnim = null
 }
 
 @Composable
@@ -504,10 +538,29 @@ private fun BottomGlassBar(currentRoute: String?, onSelect: (String) -> Unit) {
         LaunchedEffect(dragX) { if (dragX != null) pillAnim.snapTo(dragX) }
         LaunchedEffect(targetPillX, tabWidth, dragX == null) {
             if (dragX == null && pillAnim.value != targetPillX) {
-                if (lensPressAmount > 0.05f && !TabBarChrome.lastReleaseWasDrag) {
-                    // 点击切换：气泡在新标签弹出并收拢（对齐 iOS 26 切换动画），不滑动
-                    pillAnim.snapTo(targetPillX)
-                    popBubbleSettle()
+                val bubble = TabBarChrome.bubbleLens
+                val bubbleActive = lensPressAmount > 0.001f || (bubble?.alpha ?: 0f) > 0.01f
+                if (bubbleActive && bubble != null) {
+                    // 对齐 iOS 26 切换动画（录屏 2.13s-2.35s）：
+                    // 1) 选中态 → 长按同款玻璃气泡（旧标签处交叉进入并拉伸）
+                    lensPressAnim?.cancel()
+                    TabBarChrome.sampleChrome?.alpha = 1f
+                    if (lensPressAmount < 0.5f) {
+                        // 快速点击：从静止透镜交叉淡入气泡
+                        fadeBubbleIn(70L)
+                    } else {
+                        // 已按住/拖拽：气泡已完全显示
+                        lensFadeAnim?.cancel()
+                        TabBarChrome.lensGlass?.alpha = 0f
+                        bubble.alpha = 1f
+                    }
+                    animatePressTo(bubble, lensPressAmount, 0.68f, 70L, android.view.animation.DecelerateInterpolator())
+                    // 2) 气泡带着边缘折射/色散滑到新标签（定长缓动，到位即停，不残留弹簧振荡）
+                    pillAnim.animateTo(targetPillX, androidx.compose.animation.core.tween(durationMillis = 150, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                    // 3) 到位后气泡收拢（模糊/染色/色散同步渐变回静止透镜参数）
+                    animatePressTo(bubble, 0.68f, 0f, 120L, android.view.animation.AccelerateDecelerateInterpolator())
+                    // 4) 气泡 → 选中态交叉淡入
+                    fadeBubbleToRest()
                 } else {
                     pillAnim.animateTo(targetPillX, spring(dampingRatio = 0.82f, stiffness = 420f))
                 }
@@ -648,7 +701,6 @@ fun TabBarChromeLayer() {
                                         TabBarChrome.onSelect(TABS[idx].route)
                                     }
                                 } finally {
-                                    TabBarChrome.lastReleaseWasDrag = dragging
                                     TabBarChrome.pressedIndex = -1
                                     animateLensPress(false)
                                 }
