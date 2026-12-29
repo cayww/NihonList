@@ -327,7 +327,7 @@ struct GrammarPlanStudyView: View {
                 Label("强化测试", systemImage: "checkmark.circle")
             }
         } label: {
-            Image(systemName: "dumbbell")
+            Image(systemName: "pencil.line")
                 .font(.system(size: 17, weight: .medium))
                 .foregroundColor(.primary)
                 .frame(width: StudyTopBarMetrics.glassButtonSize, height: StudyTopBarMetrics.glassButtonSize)
