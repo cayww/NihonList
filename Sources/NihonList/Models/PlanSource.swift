@@ -11,7 +11,9 @@ enum PlanSubject: String, Hashable, CaseIterable, Identifiable {
     var title: String { self == .words ? "单词" : "语法" }
     var newPlanTitle: String { self == .words ? "新建单词计划" : "新建语法计划" }
     var collectionSectionTitle: String { self == .words ? "词书合集" : "语法合集" }
+    var listCountTitle: String { self == .words ? "词单组数" : "分组数量" }
     var perListPickerTitle: String { self == .words ? "每词单词数" : "每组条数" }
+    var perListTitle: String { self == .words ? "每个词单" : "每组约" }
     var timesTitle: String { self == .words ? "每词单学" : "每组学" }
     var groupHeader: String { self == .words ? "词单划分" : "语法分组" }
     var totalTitle: String { self == .words ? "词库共" : "语法共" }
@@ -59,6 +61,21 @@ enum PlanPartition {
         let range = listCountRange(total: total)
         let n = min(max(listCount, range.lowerBound), range.upperBound)
         return ceilDiv(total, n)
+    }
+
+    /// 词单数钳制到当前总量允许的范围。
+    static func clampedListCount(_ listCount: Int, total: Int) -> Int {
+        guard total > 0 else { return 1 }
+        let range = listCountRange(total: total)
+        return min(max(listCount, range.lowerBound), range.upperBound)
+    }
+
+    /// 由选定词单数推导出的实际词单数量（按每单向上取整后重新计数）。
+    static func actualListCount(total: Int, listCount: Int) -> Int {
+        guard total > 0 else { return 0 }
+        let per = perList(total: total, listCount: listCount)
+        guard per > 0 else { return 0 }
+        return ceilDiv(total, per)
     }
 
     /// 每份数量可选值：优先保留常用档位，再去重为当前总量下实际生效的每份数量。

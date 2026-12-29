@@ -41,6 +41,19 @@ final class PlanPartitionTests: XCTestCase {
         }
     }
 
+    func testClampedListCountAndActualListCount() {
+        XCTAssertEqual(PlanPartition.clampedListCount(5, total: 700), 10)
+        XCTAssertEqual(PlanPartition.clampedListCount(99, total: 700), 35)
+        XCTAssertEqual(PlanPartition.clampedListCount(14, total: 700), 14)
+        XCTAssertEqual(PlanPartition.clampedListCount(120, total: 28_000), 187)
+        XCTAssertEqual(PlanPartition.clampedListCount(700, total: 28_000), 600)
+        XCTAssertEqual(PlanPartition.clampedListCount(10, total: 0), 1)
+        XCTAssertEqual(PlanPartition.actualListCount(total: 700, listCount: 33), 32)
+        XCTAssertEqual(PlanPartition.actualListCount(total: 700, listCount: 14), 14)
+        XCTAssertEqual(PlanPartition.actualListCount(total: 28_000, listCount: 560), 560)
+        XCTAssertEqual(PlanPartition.actualListCount(total: 0, listCount: 10), 0)
+    }
+
     func testSmallContentAndEmptyTotalsAreClamped() {
         XCTAssertEqual(PlanPartition.listCountRange(total: 0), 1...1)
         XCTAssertEqual(PlanPartition.defaultListCount(total: 0), 1)

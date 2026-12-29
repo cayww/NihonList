@@ -282,7 +282,8 @@ struct PlanConfigView: View {
     }
 }
 
-/// 可嵌入 Form 的计划配置分组：数量 wheel + 划分摘要 + 排序版本，以及复习间隔。
+/// 可嵌入 Form 的计划配置分组：词单组数 wheel + 每词单条数快捷档位 + 划分摘要 + 排序版本，以及复习间隔。
+/// 两个选择器联动：滚轮直接选组数，菜单选每份条数后反推组数，始终落在当前总量允许的范围内。
 struct PlanConfigSections: View {
     let subject: PlanSubject
     let total: Int
@@ -292,44 +293,69 @@ struct PlanConfigSections: View {
     var reviewHeader: String = "复习间隔"
 
     private var perList: Int { PlanPartition.perList(total: total, listCount: listCount) }
-    private var perListOptions: [Int] { PlanPartition.perListOptions(total: total) }
-    private var selectedPerList: Int {
-        let value = perList
-        return perListOptions.contains(value) ? value : (perListOptions.first ?? value)
+    private var listCountRange: ClosedRange<Int> { PlanPartition.listCountRange(total: total) }
+    private var listCountBinding: Binding<Int> {
+        Binding(
+            get: { PlanPartition.clampedListCount(listCount, total: total) },
+            set: { newValue in
+                let clamped = PlanPartition.clampedListCount(newValue, total: total)
+                if listCount != clamped { listCount = clamped }
+            }
+        )
+    }
+    /// 每词单条数快捷档位：常用档位 + 当前滚轮组数对应的实际条数，保证菜单总能显示当前值。
+    private var perListChoices: [Int] {
+        var values = Set(PlanPartition.perListOptions(total: total))
+        if perList > 0 { values.insert(perList) }
+        return values.sorted()
     }
     private var perListBinding: Binding<Int> {
         Binding(
-            get: { selectedPerList },
+            get: { perList },
             set: { newValue in
-                let newCount = PlanPartition.listCount(forPerList: newValue, total: total)
+                let newCount = PlanPartition.clampedListCount(
+                    PlanPartition.listCount(forPerList: newValue, total: total),
+                    total: total
+                )
                 if listCount != newCount { listCount = newCount }
             }
         )
     }
-    private var actualLists: Int {
-        guard total > 0, perList > 0 else { return 0 }
-        return Int(ceil(Double(total) / Double(perList)))
-    }
+    private var actualLists: Int { PlanPartition.actualListCount(total: total, listCount: listCount) }
     private var reviewOffsets: [Int] { reviewPreset.offsets }
     private var totalDays: Int { actualLists + (reviewOffsets.max() ?? 15) }
 
     var body: some View {
         Section {
             VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .center, spacing: 16) {
+                    Picker(subject.listCountTitle, selection: listCountBinding) {
+                        ForEach(Array(listCountRange), id: \.self) { n in
+                            Text("\(n)").tag(n)
+                        }
+                    }
+                    .pickerStyle(.wheel)
+                    .frame(width: 92, height: 110)
+                    .clipped()
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        summaryLine(subject.totalTitle, "\(total) \(subject.unit)")
+                        summaryLine(subject.perListTitle, "约 \(perList) \(subject.unit)")
+                        summaryLine("实际分为", "\(actualLists) \(subject.groupUnit)")
+                        summaryLine(subject.timesTitle, "\(1 + reviewOffsets.count) 次")
+                        summaryLine("计划天数", "\(totalDays) 天")
+                    }
+                    Spacer(minLength: 0)
+                }
+
+                Divider()
+
                 Picker(subject.perListPickerTitle, selection: perListBinding) {
-                    ForEach(perListOptions, id: \.self) { value in
+                    ForEach(perListChoices, id: \.self) { value in
                         Text("\(value) \(subject.unit)").tag(value)
                     }
                 }
                 .pickerStyle(.menu)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    summaryLine(subject.totalTitle, "\(total) \(subject.unit)")
-                    summaryLine("实际分为", "\(actualLists) \(subject.groupUnit)")
-                    summaryLine(subject.timesTitle, "\(1 + reviewOffsets.count) 次")
-                    summaryLine("每天约", "新学 \(perList) \(subject.unit) + \(reviewOffsets.count) 轮复习")
-                    summaryLine("计划天数", "\(totalDays) 天")
-                }
 
                 Divider()
 
@@ -359,9 +385,8 @@ struct PlanConfigSections: View {
 
     private func normalizeListCount() {
         guard total > 0 else { return }
-        if !PlanPartition.perListOptions(total: total).contains(perList) {
-            listCount = PlanPartition.defaultListCount(total: total)
-        }
+        let clamped = PlanPartition.clampedListCount(listCount, total: total)
+        if listCount != clamped { listCount = clamped }
     }
 
     private func summaryLine(_ title: String, _ value: String) -> some View {
