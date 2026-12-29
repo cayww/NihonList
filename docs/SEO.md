@@ -9,7 +9,7 @@
 | `README.md` | 重写为 SEO / GEO 结构：定义段、关键信息表、JLPT 覆盖表（含真题套数）、截图区、功能分节（首页/单词/语法/真题/笔记/发音/同步）、与 Anki 对比、16 条 FAQ、AI 助手入口 | GitHub 搜索索引 README 全文；AI 问答偏好「定义 + 数据表 + 问答」结构 |
 | `README.zh-CN.md` | 同步重写为中文结构，覆盖「日语背单词 / 日语语法 / JLPT 真题 / 听力 / 手写笔记 / 艾宾浩斯 / 离线 / 免账号 / Anki 替代」等中文检索词 | 覆盖中文搜索与中文 AI 问答 |
 | `llms.txt` | 更新机器可读摘要（标准 / 扩展库、107 套真题与逐题听力、手写笔记、iCloud Drive 同步、文档链接、可直接引用的短答案） | 供 AI 爬虫与问答引擎快速读取事实 |
-| `docs/screenshots/*.png` | 8 张真实截图：6 张 iPhone 界面截图 + 合成的 `hero.png` 主图 + `social-preview.png` 社交预览图；**目前为旧版界面，尚未覆盖首页 / 真题 / 笔记，用户计划统一重做** | 修复原 README 引用 `docs/preview.png` 却不存在的问题；重做时建议保留文件名 |
+| `docs/screenshots/*.png` | 11 张真实截图：6 张 iPhone 界面截图（首页 / 记单词 / 记语法 / 真题 / 笔记本 / 学习统计）+ 3 张 iPad 截图（首页 / 记单词 / 真题详情）+ 合成的 `hero.png` 主图 + `social-preview.png` 社交预览图，均为当前界面 | 覆盖主要功能与 iPad 大屏体验，支撑 README 图片搜索与社交分享 |
 | `LICENSE` | 移除 MIT 正文后的附加说明（说明已完整保留在 `THIRD_PARTY_NOTICES.md` 与 README） | 让 GitHub 正确识别为 MIT，可被 `license:mit` 筛选命中 |
 | `docs/SEO.md` | 本文档：仓库设置、关键词地图、截图清单、验证方法 | 后续维护手册 |
 | `docs/DESIGN.md` | 同步更新为四 Tab 首页 / 学习计划 / 真题 / 笔记与 R2 资源结构 | 与 README 事实保持一致 |
@@ -88,26 +88,29 @@ gh release create v1.0.0 --title "NihonList v1.0.0 — JLPT N5–N1 Japanese voc
 
 Social preview 需在网页上传：**Settings → General → Social preview → Edit → Upload an image**（本次已上传完成）。
 
-## 3. 截图清单（当前为旧版界面，待统一重做）
+## 3. 截图清单（2026-12-29 已更新为当前界面）
 
-截图都在 `docs/screenshots/`。**以下 8 张图对应 v1.0.0 旧版界面**，尚未覆盖新增的首页、真题与笔记本页面，后续会统一重做。更新时**保持文件名不变、直接覆盖同名文件**即可，README 与 alt 文本无需改动；若要新增首页 / 真题 / 笔记截图，请同步更新两版 README 的截图区与 alt 文本。
+截图都在 `docs/screenshots/`，均为当前界面真机截图，只保留主要功能页面（不再逐一截图拼词 / 听写 / 强化测试）。更新时**保持文件名不变、直接覆盖同名文件**即可；增减截图需同步更新两版 README 的截图区与 alt 文本。
 
 | 文件 | 尺寸 | 当前画面 | 使用位置 |
 |---|---|---|---|
-| `hero.png` | 1600×900 | 深色横幅：左文案（NihonList / 10,654 words / 1,335 grammar points），右三台手机（记语法、记单词、学习统计） | 中英文 README 顶部主图 |
-| `jlpt-vocabulary-list.png` | 1320×2868 | 记单词 · 第 1 天词单（JLPT N5），含假名、音调、中文释义 | 中英文 README 截图区 |
-| `jlpt-grammar-study.png` | 1320×2868 | 记语法 · 第 1 天语法（N5） | 同上 |
-| `japanese-spelling-practice.png` | 1320×2868 | 拼词模式 · 假名卡片拼读音 | 同上 |
-| `japanese-dictation-practice.png` | 1320×2868 | 听写模式 · 词单 1 | 同上 |
-| `jlpt-vocabulary-quiz.png` | 1320×2868 | 强化测试 · 看词选义 | 同上 |
-| `jlpt-study-stats.png` | 1320×2868 | 学习统计 · 打卡日历 | 同上 |
+| `hero.png` | 1600×900 | 深色横幅：左文案（NihonList / 10,654 words / 1,335 grammar points / 107 past exams），右三台手机（记语法、记单词、首页） | 中英文 README 顶部主图 |
+| `home.png` | 1320×2868 | iPhone 首页 · 今日计划、本月打卡、学习本与工具箱 | 中英文 README 截图区 |
+| `jlpt-vocabulary-list.png` | 1320×2868 | 记单词 · 第 5 天词单（JLPT N5），含假名、音调、中文释义与掌握标记 | 同上 |
+| `jlpt-grammar-study.png` | 1320×2868 | 记语法 · 第 5 天语法任务（N5） | 同上 |
+| `jlpt-past-exams.png` | 1320×2868 | 真题 · N1–N5 共 107 套真题列表 | 同上 |
+| `japanese-notes.png` | 1320×2868 | 笔记本 · 置顶随记、标签筛选与单词 / 语法关联笔记 | 同上 |
+| `jlpt-study-stats.png` | 1320×2868 | 学习统计 · 打卡、累计词次 / 语法、测试正确率、学习时长与周柱状图 | 同上 |
+| `ipad-home.png` | 2388×1668 | iPad 首页 · 今日计划 / 学习本 / 工具箱三栏看板 | 同上（iPad 区） |
+| `ipad-words.png` | 2388×1668 | iPad 记单词 · 左侧今日任务与工具 + 右侧词单分栏 | 同上（iPad 区） |
+| `ipad-exams.png` | 2388×1668 | iPad 真题 · 试卷信息、考核板块与练习 / 考试模式 | 同上（iPad 区） |
 | `social-preview.png` | 1280×640 | 深色社交卡片：NihonList 品牌 + 英文卖点 + 两台手机（记单词、记语法） | GitHub Social preview 手动上传，README 不引用 |
 
 维护注意：
 
-- 界面截图使用**亮色模式**、iPhone 真机（1320×2868，9:19.5）；单张控制在 **500 KB 以内**，hero 与 social preview 控制在 **1 MB 以内**。
-- 更新界面截图时同名覆盖即可；重做时建议覆盖首页、单词、语法、真题（含听力逐题片段）与笔记本界面，并同步重新合成 `hero.png` 与 `social-preview.png`（深色背景 + 圆角手机框排版）。
-- 保留 README 中图片的 `alt` 文本（含 JLPT、vocabulary、grammar 等关键词），这会影响图片搜索与无障碍阅读。
+- 界面截图使用**亮色模式**、真机截图：iPhone 1320×2868（9:19.5），iPad 横屏 2388×1668；单张控制在 **500 KB 以内**，hero 与 social preview 控制在 **1 MB 以内**。
+- 截图使用设备上的演示数据（连续打卡、词单进度、随记、真题记录等），数据与界面需保持自然一致；更新界面后可重新截图并同名覆盖，同时重新合成 `hero.png` 与 `social-preview.png`（深色背景 + 圆角手机框排版，无阴影）。
+- 保留 README 中图片的 `alt` 文本（含 JLPT、vocabulary、grammar、past exams、notes 等关键词），这会影响图片搜索与无障碍阅读。
 
 ## 4. 关键词地图
 

@@ -45,19 +45,29 @@ All learning data stays on your device — no account, no sign-up, and the core 
 
 ## Screenshots
 
-> The screenshots below show an older version of the UI (Home, Exams and Notes are not yet shown); they will be retaken and replaced.
+### iPhone
 
-| Vocabulary — word list | Grammar — grammar plan |
+| Home — daily plan & study books | Vocabulary — word list |
 |---|---|
-| <img src="docs/screenshots/jlpt-vocabulary-list.png" width="270" alt="NihonList vocabulary mode showing the Day 1 JLPT N5 word list with kana, pitch accent and Chinese meanings"> | <img src="docs/screenshots/jlpt-grammar-study.png" width="270" alt="NihonList grammar mode showing the Day 1 JLPT N5 grammar list with pattern, meaning and example hints"> |
+| <img src="docs/screenshots/home.png" width="270" alt="NihonList home screen: today's vocabulary and grammar plan, monthly check-in calendar, and shortcuts to the word book, grammar book, wrong-answer book, favorites, notebooks and toolbox"> | <img src="docs/screenshots/jlpt-vocabulary-list.png" width="270" alt="NihonList vocabulary mode showing the Day 5 JLPT N5 word list with kana, pitch accent and Chinese meanings"> |
 
-| Spelling — build the reading with kana cards | Dictation — listen and write the word |
+| Grammar — grammar plan | Past exams — 107 JLPT papers & listening |
 |---|---|
-| <img src="docs/screenshots/japanese-spelling-practice.png" width="270" alt="NihonList spelling practice: tap kana cards in order to build the reading of the Japanese word"> | <img src="docs/screenshots/japanese-dictation-practice.png" width="270" alt="NihonList dictation mode: listen to a JLPT word and check the kana reading and meaning"> |
+| <img src="docs/screenshots/jlpt-grammar-study.png" width="270" alt="NihonList grammar mode showing the Day 5 JLPT N5 grammar tasks with patterns, readings and Chinese meanings"> | <img src="docs/screenshots/jlpt-past-exams.png" width="270" alt="NihonList past-exam list: browse 107 JLPT N1–N5 papers with practice, timed exam, per-question listening and score reports"> |
 
-| Reinforcement quiz — word to meaning | Progress — study stats & check-in calendar |
+| Notebooks — Markdown & handwritten notes | Progress — study stats & check-in calendar |
 |---|---|
-| <img src="docs/screenshots/jlpt-vocabulary-quiz.png" width="270" alt="NihonList reinforcement quiz: choose the correct Chinese meaning of the Japanese word カメラ from four options"> | <img src="docs/screenshots/jlpt-study-stats.png" width="270" alt="NihonList study statistics: streak, total check-ins, mastered words, quiz accuracy and a monthly check-in calendar"> |
+| <img src="docs/screenshots/japanese-notes.png" width="270" alt="NihonList notebooks: pinned free-form notes, tag filters and word / grammar linked notes, with Markdown and handwriting support"> | <img src="docs/screenshots/jlpt-study-stats.png" width="270" alt="NihonList study statistics: streak, total check-ins, vocabulary count, quiz accuracy, study time and a 7-day bar chart"> |
+
+### iPad
+
+| Home — three-column dashboard | Vocabulary — split-view study |
+|---|---|
+| <img src="docs/screenshots/ipad-home.png" width="330" alt="NihonList iPad home screen with three-column today plan, study books and toolbox layout"> | <img src="docs/screenshots/ipad-words.png" width="330" alt="NihonList iPad vocabulary mode with today's tasks and tools on the left and the word list on the right"> |
+
+| Past exam — paper details & practice / exam modes |
+|---|
+| <img src="docs/screenshots/ipad-exams.png" width="500" alt="NihonList iPad past-exam detail: paper info, exam sections and practice or timed exam mode selection"> |
 
 ## JLPT coverage
 

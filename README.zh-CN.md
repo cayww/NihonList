@@ -43,19 +43,29 @@
 
 ## 应用截图
 
-> 下列截图为旧版界面，尚未覆盖新增的首页、真题与笔记页面；截图会统一重做。
+### iPhone
 
-| 记单词 · 词单学习 | 记语法 · 语法计划 |
+| 首页 · 今日计划与学习本 | 记单词 · 词单学习 |
 |---|---|
-| <img src="docs/screenshots/jlpt-vocabulary-list.png" width="270" alt="NihonList 记单词界面：JLPT N5 第 1 天词单列表，显示单词、假名、音调与中文释义"> | <img src="docs/screenshots/jlpt-grammar-study.png" width="270" alt="NihonList 记语法界面：JLPT N5 第 1 天语法列表，显示句型、读音与中文含义"> |
+| <img src="docs/screenshots/home.png" width="270" alt="NihonList 首页：今日单词与语法学习计划、本月打卡日历，以及生词本、语法本、错题本、收藏本、笔记本与工具箱入口"> | <img src="docs/screenshots/jlpt-vocabulary-list.png" width="270" alt="NihonList 记单词界面：JLPT N5 第 5 天词单，显示单词、假名、音调与中文释义"> |
 
-| 拼词 · 假名卡片拼读音 | 听写 · 听音写词 |
+| 记语法 · 语法计划 | 真题 · 107 套 JLPT 真题与听力 |
 |---|---|
-| <img src="docs/screenshots/japanese-spelling-practice.png" width="270" alt="NihonList 拼词模式：点选假名卡片，按顺序拼出日语单词的读音"> | <img src="docs/screenshots/japanese-dictation-practice.png" width="270" alt="NihonList 听写模式：播放单词读音，核对假名与释义"> |
+| <img src="docs/screenshots/jlpt-grammar-study.png" width="270" alt="NihonList 记语法界面：JLPT N5 第 5 天语法任务，显示句型、读音与中文含义"> | <img src="docs/screenshots/jlpt-past-exams.png" width="270" alt="NihonList 真题列表：按 N1–N5 浏览 107 套 JLPT 真题，支持练习、考试、逐题听力与成绩统计"> |
 
-| 强化测试 · 看词选义 | 学习统计 · 打卡日历 |
+| 笔记本 · Markdown 与手写随记 | 学习统计 · 打卡日历与学习时长 |
 |---|---|
-| <img src="docs/screenshots/jlpt-vocabulary-quiz.png" width="270" alt="NihonList 强化测试：从四个选项中选出日语单词 カメラ 的正确中文释义"> | <img src="docs/screenshots/jlpt-study-stats.png" width="270" alt="NihonList 学习统计：连续打卡、累计打卡、测试正确率与月度打卡日历"> |
+| <img src="docs/screenshots/japanese-notes.png" width="270" alt="NihonList 笔记本：置顶随记、标签筛选、单词与语法关联笔记，支持 Markdown 与手写"> | <img src="docs/screenshots/jlpt-study-stats.png" width="270" alt="NihonList 学习统计：连续打卡、累计打卡、累计词次、测试正确率、学习时长与近 7 天柱状图"> |
+
+### iPad
+
+| 首页 · 三栏学习看板 | 记单词 · 分栏学习 |
+|---|---|
+| <img src="docs/screenshots/ipad-home.png" width="330" alt="NihonList iPad 首页：今日计划、学习本与工具箱三栏布局"> | <img src="docs/screenshots/ipad-words.png" width="330" alt="NihonList iPad 记单词：左侧今日任务与工具，右侧词单列表"> |
+
+| 真题 · 试卷详情与练习 / 考试模式 |
+|---|
+| <img src="docs/screenshots/ipad-exams.png" width="500" alt="NihonList iPad 真题详情：试卷信息、考核板块与练习 / 考试模式选择"> |
 
 ## JLPT 覆盖范围
 
