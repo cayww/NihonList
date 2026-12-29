@@ -303,11 +303,8 @@ struct PlanConfigSections: View {
             }
         )
     }
-    /// 每词单条数快捷档位：常用档位 + 当前滚轮组数对应的实际条数，保证菜单总能显示当前值。
     private var perListChoices: [Int] {
-        var values = Set(PlanPartition.perListOptions(total: total))
-        if perList > 0 { values.insert(perList) }
-        return values.sorted()
+        PlanPartition.perListChoices(total: total, listCount: listCount)
     }
     private var perListBinding: Binding<Int> {
         Binding(
@@ -335,8 +332,10 @@ struct PlanConfigSections: View {
                         }
                     }
                     .pickerStyle(.wheel)
-                    .frame(width: 92, height: 110)
+                    .frame(width: 100, height: 110)
                     .clipped()
+                    .accessibilityLabel(subject.listCountTitle)
+                    .accessibilityValue("\(PlanPartition.clampedListCount(listCount, total: total)) \(subject.groupUnit)")
 
                     VStack(alignment: .leading, spacing: 6) {
                         summaryLine(subject.totalTitle, "\(total) \(subject.unit)")

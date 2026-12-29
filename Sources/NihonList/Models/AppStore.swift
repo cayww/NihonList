@@ -1492,13 +1492,12 @@ final class AppStore: ObservableObject {
             ordered = all.shuffled(using: &rng)
         }
         let n = max(1, min(totalLists, ordered.count))
-        let per = Int(ceil(Double(ordered.count) / Double(n)))
         var lists: [[String]] = []
-        var i = 0
-        while i < ordered.count {
-            let j = min(i + per, ordered.count)
-            lists.append(ordered[i..<j].map { $0.id })
-            i = j
+        var cursor = 0
+        for size in PlanPartition.balancedSizes(total: ordered.count, listCount: n) {
+            let next = min(cursor + size, ordered.count)
+            lists.append(ordered[cursor..<next].map { $0.id })
+            cursor = next
         }
         var config = PlanConfig(level: level, totalLists: n, sequential: sequential, seed: seed, createdAt: now)
         config.collectionID = collectionID
@@ -2427,13 +2426,12 @@ final class AppStore: ObservableObject {
             ordered = all.shuffled(using: &rng)
         }
         let n = max(1, min(totalLists, ordered.count))
-        let per = Int(ceil(Double(ordered.count) / Double(n)))
         var lists: [[String]] = []
-        var i = 0
-        while i < ordered.count {
-            let j = min(i + per, ordered.count)
-            lists.append(ordered[i..<j].map { $0.id })
-            i = j
+        var cursor = 0
+        for size in PlanPartition.balancedSizes(total: ordered.count, listCount: n) {
+            let next = min(cursor + size, ordered.count)
+            lists.append(ordered[cursor..<next].map { $0.id })
+            cursor = next
         }
         var config = GrammarPlanConfig(
             level: level,

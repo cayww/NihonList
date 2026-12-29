@@ -48,10 +48,49 @@ final class PlanPartitionTests: XCTestCase {
         XCTAssertEqual(PlanPartition.clampedListCount(120, total: 28_000), 187)
         XCTAssertEqual(PlanPartition.clampedListCount(700, total: 28_000), 600)
         XCTAssertEqual(PlanPartition.clampedListCount(10, total: 0), 1)
-        XCTAssertEqual(PlanPartition.actualListCount(total: 700, listCount: 33), 32)
+        XCTAssertEqual(PlanPartition.actualListCount(total: 700, listCount: 33), 33)
         XCTAssertEqual(PlanPartition.actualListCount(total: 700, listCount: 14), 14)
         XCTAssertEqual(PlanPartition.actualListCount(total: 28_000, listCount: 560), 560)
+        XCTAssertEqual(PlanPartition.actualListCount(total: 11, listCount: 10), 10)
         XCTAssertEqual(PlanPartition.actualListCount(total: 0, listCount: 10), 0)
+    }
+
+    func testBalancedSizesMatchChosenListCount() {
+        let sizes700 = PlanPartition.balancedSizes(total: 700, listCount: 33)
+        XCTAssertEqual(sizes700.count, 33)
+        XCTAssertEqual(sizes700.reduce(0, +), 700)
+        XCTAssertEqual(sizes700.max(), PlanPartition.perList(total: 700, listCount: 33))
+        XCTAssertEqual(sizes700.max()! - sizes700.min()!, 1)
+
+        XCTAssertEqual(PlanPartition.balancedSizes(total: 11, listCount: 10), [2, 1, 1, 1, 1, 1, 1, 1, 1, 1])
+        XCTAssertEqual(PlanPartition.balancedSizes(total: 5, listCount: 10), [1, 1, 1, 1, 1])
+        XCTAssertEqual(PlanPartition.balancedSizes(total: 0, listCount: 10), [])
+
+        for total in [5, 11, 30, 200, 700, 10_000, 28_000] {
+            let range = PlanPartition.listCountRange(total: total)
+            for n in [range.lowerBound, range.upperBound] {
+                let sizes = PlanPartition.balancedSizes(total: total, listCount: n)
+                XCTAssertEqual(sizes.count, PlanPartition.actualListCount(total: total, listCount: n))
+                XCTAssertEqual(sizes.reduce(0, +), total)
+                XCTAssertTrue(sizes.allSatisfy { $0 > 0 })
+            }
+        }
+    }
+
+    func testPerListChoicesAlwaysContainCurrentPerList() {
+        for total in [5, 11, 30, 700, 28_000] {
+            let range = PlanPartition.listCountRange(total: total)
+            let middle = (range.lowerBound + range.upperBound) / 2
+            for n in [range.lowerBound, middle, range.upperBound] {
+                let choices = PlanPartition.perListChoices(total: total, listCount: n)
+                XCTAssertEqual(choices, choices.sorted())
+                XCTAssertTrue(
+                    choices.contains(PlanPartition.perList(total: total, listCount: n)),
+                    "total=\(total), n=\(n)"
+                )
+            }
+        }
+        XCTAssertEqual(PlanPartition.perListChoices(total: 0, listCount: 1), [0])
     }
 
     func testSmallContentAndEmptyTotalsAreClamped() {
