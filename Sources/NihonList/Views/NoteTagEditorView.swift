@@ -19,8 +19,10 @@ struct NoteTagEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
     @State private var notice: String?
-    // 显式指定初始 detent 为 medium，避免 SwiftUI 先按 large 呈现再缩到 medium（不是从底部弹出）。
-    @State private var selectedDetent: PresentationDetent = .medium
+    // 显式指定初始 detent，避免 SwiftUI 先按 large 呈现再缩到 medium；
+    // iPhone 默认 medium 从底部弹出，iPad 屏幕高、medium 偏矮，默认使用 large 并可下拉至 medium。
+    @State private var selectedDetent: PresentationDetent =
+        UIDevice.current.userInterfaceIdiom == .pad ? .large : .medium
     @FocusState private var inputFocused: Bool
 
     private enum SuggestionRow: Identifiable {
