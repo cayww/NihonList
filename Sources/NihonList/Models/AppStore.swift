@@ -117,10 +117,10 @@ final class AppStore: ObservableObject {
         state = loaded ?? PersistedState()
         applyLibrarySettings()
         if let p = plan {
-            viewDay = min(max(1, p.currentDay), maxDay(p))
+            viewDay = defaultWordViewDay(for: p)
         }
         if let g = grammarPlan {
-            grammarViewDay = min(max(1, g.currentDay), grammarMaxDay(g))
+            grammarViewDay = defaultGrammarViewDay(for: g)
         }
         observeExamAnswers()
         observeExamSessions()
@@ -282,13 +282,13 @@ final class AppStore: ObservableObject {
         state = merged
         applyLibrarySettings()
         if let p = plan {
-            viewDay = min(max(1, p.currentDay), maxDay(p))
+            viewDay = defaultWordViewDay(for: p)
         } else {
             viewDay = 1
         }
         selectedTaskID = nil
         if let g = grammarPlan {
-            grammarViewDay = min(max(1, g.currentDay), grammarMaxDay(g))
+            grammarViewDay = defaultGrammarViewDay(for: g)
         } else {
             grammarViewDay = 1
         }
@@ -982,13 +982,13 @@ final class AppStore: ObservableObject {
         KanaMistakeStore.shared.replaceAll(decoded.kanaMistakes ?? [:])
         applySettingsSideEffects()
         if let p = plan {
-            viewDay = min(max(1, p.currentDay), maxDay(p))
+            viewDay = defaultWordViewDay(for: p)
         } else {
             viewDay = 1
         }
         selectedTaskID = nil
         if let g = grammarPlan {
-            grammarViewDay = min(max(1, g.currentDay), grammarMaxDay(g))
+            grammarViewDay = defaultGrammarViewDay(for: g)
         } else {
             grammarViewDay = 1
         }
@@ -1215,6 +1215,39 @@ final class AppStore: ObservableObject {
         }
     }
 
+    /// 今天是否完成了指定计划的打卡，用于同日重新进入或同步后恢复完成提示。
+    private func isWordPlanCheckedInToday(_ key: String?) -> Bool {
+        guard let key, let rec = state.studyLog[Self.dayKey()], rec.wordCheckedIn else { return false }
+        return rec.wordCheckedPlanKeys.contains(key)
+    }
+
+    private func isGrammarPlanCheckedInToday(_ key: String?) -> Bool {
+        guard let key, let rec = state.studyLog[Self.dayKey()], rec.grammarCheckedIn else { return false }
+        return rec.grammarCheckedPlanKeys.contains(key)
+    }
+
+    /// 同一天重新进入页面或同步后，若刚完成前一天且下一天尚未开始，仍停留在完成提示日；
+    /// 跨入新的一天后则直接展示 currentDay 对应的任务。
+    private func defaultWordViewDay(for p: PlanProgress) -> Int {
+        let upper = maxDay(p)
+        let current = min(max(1, p.currentDay), upper)
+        guard current > 1,
+              dayComplete(current - 1),
+              (p.dayDone[String(current)] ?? []).isEmpty,
+              isWordPlanCheckedInToday(activePlanKey) else { return current }
+        return current - 1
+    }
+
+    private func defaultGrammarViewDay(for p: GrammarPlanProgress) -> Int {
+        let upper = grammarMaxDay(p)
+        let current = min(max(1, p.currentDay), upper)
+        guard current > 1,
+              grammarDayComplete(current - 1),
+              (p.dayDone[String(current)] ?? []).isEmpty,
+              isGrammarPlanCheckedInToday(grammarActiveKey) else { return current }
+        return current - 1
+    }
+
     /// 切换单词计划（保留所有计划的原有数据），并同步浏览词库为该计划所属库。目标计划不存在时返回 false。
     /// - Parameter deferToTomorrow: 今天已打卡后切换计划时，选择把目标计划延后到明天开始。
     @discardableResult
@@ -1230,7 +1263,7 @@ final class AppStore: ObservableObject {
         state.plans[key] = p
         state.lastLevelRaw = key
         applySelectedVocabLibrary(Self.library(forPlanKey: key))
-        viewDay = deferToTomorrow ? 1 : min(max(1, p.currentDay), maxDay(p))
+        viewDay = deferToTomorrow ? 1 : defaultWordViewDay(for: p)
         selectedTaskID = nil
         saveNow()
         return true
@@ -1260,7 +1293,7 @@ final class AppStore: ObservableObject {
             if let next = state.plans.max(by: { $0.value.config.createdAt < $1.value.config.createdAt }) {
                 state.lastLevelRaw = next.key
                 applySelectedVocabLibrary(Self.library(forPlanKey: next.key))
-                viewDay = min(max(1, next.value.currentDay), maxDay(next.value))
+                viewDay = defaultWordViewDay(for: next.value)
             } else {
                 state.lastLevelRaw = nil
                 viewDay = 1
@@ -1537,7 +1570,7 @@ final class AppStore: ObservableObject {
         if let next = state.plans.max(by: { $0.value.config.createdAt < $1.value.config.createdAt }) {
             state.lastLevelRaw = next.key
             applySelectedVocabLibrary(Self.library(forPlanKey: next.key))
-            viewDay = min(max(1, next.value.currentDay), maxDay(next.value))
+            viewDay = defaultWordViewDay(for: next.value)
         } else {
             state.lastLevelRaw = nil
             viewDay = 1
@@ -1728,6 +1761,14 @@ final class AppStore: ObservableObject {
         return !list.isEmpty && list.allSatisfy { $0.done }
     }
 
+    /// 当前停留在刚完成的一天（或历史完成日且下一天尚未开始），用于显示打卡完成提示。
+    var isViewingCompletedWordDay: Bool {
+        guard let p = plan else { return false }
+        if viewDay == p.currentDay { return dayComplete(viewDay) }
+        guard viewDay == p.currentDay - 1 else { return false }
+        return dayComplete(viewDay) && (p.dayDone[String(p.currentDay)] ?? []).isEmpty
+    }
+
     /// 进入下一天后尚未开始新一天任务，用于提示「下面是下一天的内容」。
     var isViewingNextWordDay: Bool {
         guard let p = plan, viewDay == p.currentDay, p.currentDay > 1 else { return false }
@@ -1793,6 +1834,14 @@ final class AppStore: ObservableObject {
         let allDone = tasks(forDay: day).allSatisfy { $0.done }
         if allDone {
             markWordCheckedIn()
+            if day == p.currentDay, day < maxDay(p) {
+                var np = p
+                np.currentDay += 1
+                state.plans[planKey(for: p.config)] = np
+                // 保留 viewDay 在刚完成的一天以展示完成提示，但进度提前推进到下一天。
+                viewDay = day
+                selectedTaskID = nil
+            }
             if day == maxDay(p) {
                 toast = "本日打卡成功，已完成全部学习计划"
             } else {
@@ -2299,7 +2348,7 @@ final class AppStore: ObservableObject {
         state.grammarPlans = dict
         state.grammarLastKeyRaw = key
         applySelectedGrammarLibrary(Self.grammarLibrary(forPlanKey: key))
-        grammarViewDay = deferToTomorrow ? 1 : min(max(1, p.currentDay), grammarMaxDay(p))
+        grammarViewDay = deferToTomorrow ? 1 : defaultGrammarViewDay(for: p)
         grammarSelectedTaskID = nil
         saveNow()
     }
@@ -2315,7 +2364,7 @@ final class AppStore: ObservableObject {
             applySelectedGrammarLibrary(Self.grammarLibrary(forPlanKey: next.key))
         }
         if let active = grammarPlan {
-            grammarViewDay = min(max(1, active.currentDay), grammarMaxDay(active))
+            grammarViewDay = defaultGrammarViewDay(for: active)
         } else {
             grammarViewDay = 1
         }
@@ -2515,6 +2564,14 @@ final class AppStore: ObservableObject {
     }
 
     /// 语法页对应提示：进入下一天后尚未开始新一天任务。
+    /// 当前停留在刚完成的一天（或历史完成日且下一天尚未开始），用于显示语法打卡完成提示。
+    var isViewingCompletedGrammarDay: Bool {
+        guard let p = grammarPlan else { return false }
+        if grammarViewDay == p.currentDay { return grammarDayComplete(grammarViewDay) }
+        guard grammarViewDay == p.currentDay - 1 else { return false }
+        return grammarDayComplete(grammarViewDay) && (p.dayDone[String(p.currentDay)] ?? []).isEmpty
+    }
+
     var isViewingNextGrammarDay: Bool {
         guard let p = grammarPlan, grammarViewDay == p.currentDay, p.currentDay > 1 else { return false }
         guard grammarDayComplete(p.currentDay - 1) else { return false }
@@ -2595,6 +2652,14 @@ final class AppStore: ObservableObject {
         let allDone = grammarTasks(forDay: day).allSatisfy { $0.done }
         if allDone {
             markGrammarCheckedIn()
+            if day == p.currentDay, day < grammarMaxDay(p) {
+                var np = p
+                np.currentDay += 1
+                storeGrammarPlan(np, key: planKey)
+                // 保留 grammarViewDay 在刚完成的一天以展示完成提示，但进度提前推进到下一天。
+                grammarViewDay = day
+                grammarSelectedTaskID = nil
+            }
             if day == grammarMaxDay(p) {
                 toast = "本日打卡成功，已完成全部语法计划"
             } else {

@@ -17,7 +17,7 @@ struct GrammarPlanSheet: View {
                 Divider()
                 if let p = store.grammarPlan {
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
+                        LazyVStack(alignment: .leading, spacing: 0) {
                             ForEach(1...store.grammarMaxDay(p), id: \.self) { day in
                                 row(day: day)
                                 Divider()

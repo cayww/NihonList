@@ -81,7 +81,11 @@ struct KanaPracticeView: View {
             }
         }
         .presentationDragIndicator(.visible)
-        .onDisappear { SpeechService.shared.stop() }
+        .onDisappear {
+            wrongTileResetTask?.cancel()
+            wrongTileResetTask = nil
+            SpeechService.shared.stop()
+        }
     }
 
     // MARK: - Setup
@@ -519,6 +523,9 @@ struct KanaPracticeView: View {
         let pool = scopeItems
         let weak = pool.filter { (mistakes[$0.hira] ?? 0) > 0 }.shuffled()
         let rest = pool.filter { (mistakes[$0.hira] ?? 0) == 0 }.shuffled()
+        if onlyMistakes && weak.isEmpty {
+            onlyMistakes = false
+        }
         let onlyWeak = onlyMistakes && !weak.isEmpty
         let ordered = onlyWeak ? weak : weak + rest
         let picked = Array(ordered.prefix(min(10, ordered.count)))

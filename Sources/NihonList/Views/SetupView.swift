@@ -24,6 +24,7 @@ struct SetupView: View {
     @State private var grammarListCount = 15
     @State private var grammarSequential = false
     @State private var grammarReviewPreset: ReviewPreset = .standard
+    @State private var didInitializeListCounts = false
 
     @State private var showWordPicker = false
     @State private var showGrammarPicker = false
@@ -133,6 +134,7 @@ struct SetupView: View {
                 initialExtended: effectiveWordSource.extended
             ) { option in
                 wordSource = option
+                wordListCount = PlanPartition.defaultListCount(total: option.total)
             }
         }
         .sheet(isPresented: $showGrammarPicker) {
@@ -141,7 +143,14 @@ struct SetupView: View {
                 initialExtended: effectiveGrammarSource.extended
             ) { option in
                 grammarSource = option
+                grammarListCount = PlanPartition.defaultListCount(total: option.total)
             }
+        }
+        .onAppear {
+            guard !didInitializeListCounts else { return }
+            didInitializeListCounts = true
+            wordListCount = PlanPartition.defaultListCount(total: effectiveWordSource.total)
+            grammarListCount = PlanPartition.defaultListCount(total: effectiveGrammarSource.total)
         }
     }
 

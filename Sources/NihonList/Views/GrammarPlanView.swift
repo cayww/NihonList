@@ -52,8 +52,7 @@ struct GrammarPlanStudyView: View {
     private var tasks: [GrammarTask] { store.grammarTasksForViewDay }
 
     private var isCurrentDayComplete: Bool {
-        guard let p = plan, store.grammarViewDay == p.currentDay else { return false }
-        return !tasks.isEmpty && tasks.allSatisfy { $0.done }
+        store.isViewingCompletedGrammarDay
     }
     private var task: GrammarTask? { store.currentGrammarTask }
 

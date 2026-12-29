@@ -31,8 +31,7 @@ struct StudyView: View {
     private var tasks: [StudyTask] { store.tasksForViewDay }
 
     private var isCurrentDayComplete: Bool {
-        guard let p = store.plan, store.viewDay == p.currentDay else { return false }
-        return !tasks.isEmpty && tasks.allSatisfy { $0.done }
+        store.isViewingCompletedWordDay
     }
     private var task: StudyTask? { store.currentTask }
     private var baseWords: [VocabWord] {

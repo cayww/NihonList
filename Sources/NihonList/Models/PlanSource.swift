@@ -11,12 +11,74 @@ enum PlanSubject: String, Hashable, CaseIterable, Identifiable {
     var title: String { self == .words ? "单词" : "语法" }
     var newPlanTitle: String { self == .words ? "新建单词计划" : "新建语法计划" }
     var collectionSectionTitle: String { self == .words ? "词书合集" : "语法合集" }
-    var countLabel: String { self == .words ? "词单数量" : "分组数量" }
-    var perListTitle: String { self == .words ? "每个词单" : "每组约" }
+    var perListPickerTitle: String { self == .words ? "每词单词数" : "每组条数" }
     var timesTitle: String { self == .words ? "每词单学" : "每组学" }
     var groupHeader: String { self == .words ? "词单划分" : "语法分组" }
     var totalTitle: String { self == .words ? "词库共" : "语法共" }
     var groupUnit: String { self == .words ? "个词单" : "组" }
+}
+
+/// 词单 / 语法分组的划分规则：按每份内容量反推组数，避免大词书被塞进过少的大词单。
+enum PlanPartition {
+    static let minListCount = 10
+    static let maxListCount = 600
+    static let minItemsPerList = 20
+    static let maxItemsPerList = 150
+    static let defaultItemsPerList = 50
+    static let preferredItemsPerList = [20, 30, 50, 80, 100, 150]
+
+    /// 词单数允许范围，同时受「每组 20–150 条」与「10–600 组」约束；小体量内容至少按条目数钳制。
+    static func listCountRange(total: Int) -> ClosedRange<Int> {
+        let total = max(0, total)
+        guard total > 0 else { return 1...1 }
+        let lower = min(total, max(minListCount, ceilDiv(total, maxItemsPerList)))
+        let upperBound = max(lower, total / minItemsPerList)
+        let upper = max(lower, min(total, min(maxListCount, upperBound)))
+        return lower...upper
+    }
+
+    /// 默认按每词单 50 条计算，并落在允许范围内。
+    static func defaultListCount(total: Int) -> Int {
+        guard total > 0 else { return 1 }
+        let range = listCountRange(total: total)
+        let target = ceilDiv(total, defaultItemsPerList)
+        return min(max(target, range.lowerBound), range.upperBound)
+    }
+
+    /// 由用户选定的每份数量换算词单数。
+    static func listCount(forPerList perList: Int, total: Int) -> Int {
+        guard total > 0 else { return 1 }
+        let range = listCountRange(total: total)
+        let target = ceilDiv(total, max(1, perList))
+        return min(max(target, range.lowerBound), range.upperBound)
+    }
+
+    /// 当前词单数对应的每份内容量；词单数越界时按允许范围钳制。
+    static func perList(total: Int, listCount: Int) -> Int {
+        guard total > 0 else { return 0 }
+        let range = listCountRange(total: total)
+        let n = min(max(listCount, range.lowerBound), range.upperBound)
+        return ceilDiv(total, n)
+    }
+
+    /// 每份数量可选值：优先保留常用档位，再去重为当前总量下实际生效的每份数量。
+    static func perListOptions(total: Int) -> [Int] {
+        guard total > 0 else { return [0] }
+        let range = listCountRange(total: total)
+        var options = Set<Int>()
+        for target in preferredItemsPerList {
+            let count = listCount(forPerList: target, total: total)
+            options.insert(perList(total: total, listCount: count))
+        }
+        for count in [range.lowerBound, range.upperBound, defaultListCount(total: total)] {
+            options.insert(perList(total: total, listCount: count))
+        }
+        return options.sorted()
+    }
+
+    private static func ceilDiv(_ value: Int, _ divisor: Int) -> Int {
+        (value + divisor - 1) / divisor
+    }
 }
 
 /// 新建计划时可选的一个内容来源：标准/扩展库的 JLPT 级别，或某本词书 / 精选合集。

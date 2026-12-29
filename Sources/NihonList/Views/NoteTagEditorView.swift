@@ -124,6 +124,8 @@ struct NoteTagEditorView: View {
             }
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
+            // iOS 26 非全高 sheet 使用 Liquid Glass 底材，底部安全区会透出灰色；显式铺成页面底色保持一致。
+            .presentationBackground(Color(.systemGroupedBackground))
         }
         // 下滑关闭等不经过「完成」按钮的场景，也先提交输入框里的草稿标签。
         .onDisappear { commitDraft() }
@@ -408,41 +410,51 @@ struct NoteTagEditorView: View {
         ToolHaptic.tap()
     }
 
-    /// 点「完成」时先提交输入框草稿再关闭，避免用户输入后直接点完成丢掉标签。
+    /// 点「完成」时先提交输入框草稿，只有草稿全部处理完才关闭，避免达到上限时提示看不到且草稿丢失。
     private func finish() {
-        commitDraft()
-        dismiss()
+        if commitDraft() {
+            dismiss()
+        }
     }
 
-    private func commitDraft() {
+    /// 提交输入框草稿；返回 false 表示仍有因达到上限未加入的标签，调用方应留在当前页面。
+    @discardableResult
+    private func commitDraft() -> Bool {
         let tokens = draftTokens
         guard !tokens.isEmpty else {
             draft = ""
-            return
+            return true
         }
+        var nextTags = tags
         var duplicates: [String] = []
-        var reachedLimit = false
-        for token in tokens {
+        var overflow: [String] = []
+        for (index, token) in tokens.enumerated() {
             let name = canonicalName(for: token)
-            if contains(tag: name) {
+            if nextTags.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
                 duplicates.append(name)
                 continue
             }
-            guard tags.count < AppStore.noteTagLimit else {
-                reachedLimit = true
+            guard nextTags.count < AppStore.noteTagLimit else {
+                overflow = Array(tokens[index...])
                 break
             }
-            tags.append(name)
+            nextTags.append(name)
         }
-        draft = ""
-        if reachedLimit {
+        if nextTags != tags {
+            tags = nextTags
+        }
+        draft = overflow.joined(separator: " ")
+        if !overflow.isEmpty {
             notice = "最多添加 \(AppStore.noteTagLimit) 个标签"
-        } else if let duplicate = duplicates.first {
+            return false
+        }
+        if let duplicate = duplicates.first {
             notice = "#\(duplicate) 已经添加过了"
         } else {
             notice = nil
             ToolHaptic.tap()
         }
+        return true
     }
 
     private func remove(_ tag: String) {

@@ -168,7 +168,7 @@ struct PlanSourcePickerView: View {
     }
 }
 
-/// 新建计划第二步：确认内容来源，设置分组数量、正序 / 乱序与复习间隔，然后开始。
+/// 新建计划第二步：确认内容来源，设置每份内容量、正序 / 乱序与复习间隔，然后开始。
 struct PlanConfigView: View {
     @EnvironmentObject var store: AppStore
     @Environment(\.dismiss) private var dismiss
@@ -176,10 +176,16 @@ struct PlanConfigView: View {
     let source: PlanSourceOption
     var onStarted: (() -> Void)? = nil
 
-    @State private var listCount = 15
+    @State private var listCount: Int
     @State private var sequential = false
     @State private var reviewPreset: ReviewPreset = .standard
     @State private var showCheckedInDialog = false
+
+    init(source: PlanSourceOption, onStarted: (() -> Void)? = nil) {
+        self.source = source
+        self.onStarted = onStarted
+        _listCount = State(initialValue: PlanPartition.defaultListCount(total: source.total))
+    }
 
     var body: some View {
         Form {
@@ -285,32 +291,44 @@ struct PlanConfigSections: View {
     @Binding var reviewPreset: ReviewPreset
     var reviewHeader: String = "复习间隔"
 
-    private var perList: Int { max(1, Int(ceil(Double(total) / Double(max(1, listCount))))) }
-    private var actualLists: Int { total == 0 ? 0 : Int(ceil(Double(total) / Double(perList))) }
+    private var perList: Int { PlanPartition.perList(total: total, listCount: listCount) }
+    private var perListOptions: [Int] { PlanPartition.perListOptions(total: total) }
+    private var selectedPerList: Int {
+        let value = perList
+        return perListOptions.contains(value) ? value : (perListOptions.first ?? value)
+    }
+    private var perListBinding: Binding<Int> {
+        Binding(
+            get: { selectedPerList },
+            set: { newValue in
+                let newCount = PlanPartition.listCount(forPerList: newValue, total: total)
+                if listCount != newCount { listCount = newCount }
+            }
+        )
+    }
+    private var actualLists: Int {
+        guard total > 0, perList > 0 else { return 0 }
+        return Int(ceil(Double(total) / Double(perList)))
+    }
     private var reviewOffsets: [Int] { reviewPreset.offsets }
     private var totalDays: Int { actualLists + (reviewOffsets.max() ?? 15) }
 
     var body: some View {
         Section {
             VStack(alignment: .leading, spacing: 14) {
-                HStack(alignment: .center, spacing: 16) {
-                    Picker(subject.countLabel, selection: $listCount) {
-                        ForEach(Array(10...40), id: \.self) { n in
-                            Text("\(n)").tag(n)
-                        }
+                Picker(subject.perListPickerTitle, selection: perListBinding) {
+                    ForEach(perListOptions, id: \.self) { value in
+                        Text("\(value) \(subject.unit)").tag(value)
                     }
-                    .pickerStyle(.wheel)
-                    .frame(width: 92, height: 110)
-                    .clipped()
+                }
+                .pickerStyle(.menu)
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        summaryLine(subject.totalTitle, "\(total) \(subject.unit)")
-                        summaryLine(subject.perListTitle, "约 \(perList) \(subject.unit)")
-                        summaryLine("实际分为", "\(actualLists) \(subject.groupUnit)")
-                        summaryLine(subject.timesTitle, "\(1 + reviewOffsets.count) 次")
-                        summaryLine("计划天数", "\(totalDays) 天")
-                    }
-                    Spacer(minLength: 0)
+                VStack(alignment: .leading, spacing: 6) {
+                    summaryLine(subject.totalTitle, "\(total) \(subject.unit)")
+                    summaryLine("实际分为", "\(actualLists) \(subject.groupUnit)")
+                    summaryLine(subject.timesTitle, "\(1 + reviewOffsets.count) 次")
+                    summaryLine("每天约", "新学 \(perList) \(subject.unit) + \(reviewOffsets.count) 轮复习")
+                    summaryLine("计划天数", "\(totalDays) 天")
                 }
 
                 Divider()
@@ -322,6 +340,8 @@ struct PlanConfigSections: View {
                 .pickerStyle(.segmented)
             }
             .padding(.vertical, 4)
+            .onAppear { normalizeListCount() }
+            .onChange(of: total) { _, _ in normalizeListCount() }
         } header: {
             Text(subject.groupHeader)
         }
@@ -334,6 +354,13 @@ struct PlanConfigSections: View {
             }
         } header: {
             Text(reviewHeader)
+        }
+    }
+
+    private func normalizeListCount() {
+        guard total > 0 else { return }
+        if !PlanPartition.perListOptions(total: total).contains(perList) {
+            listCount = PlanPartition.defaultListCount(total: total)
         }
     }
 

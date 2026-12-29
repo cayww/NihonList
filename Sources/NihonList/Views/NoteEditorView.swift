@@ -217,12 +217,19 @@ struct NoteEditorView: View {
         return title
     }
 
+    /// 自动标题使用的手写识别文本：墨迹刚修改时当前结果会暂存到基线并清空，
+    /// 继续沿用基线可以避免每次落笔都让标题提示和按钮闪一下，等新识别结果回来再替换。
+    private var handwritingTitleOCRText: String? {
+        let note = store.state.notes?[noteKey]
+        return note?.handwritingOCRText ?? note?.handwritingOCRBaselineText
+    }
+
     /// 标题为空时实际显示的自动标题：正文首行 → 手写识别文本首行 →「手写笔记 · 月日」→「未命名笔记」。
     private var autoTitle: String {
         let stored = store.state.notes?[noteKey]
         return UserNote.autoTitle(
             content: text,
-            handwritingOCRText: stored?.handwritingOCRText,
+            handwritingOCRText: handwritingTitleOCRText,
             hasInk: stored?.hasInk == true || !ink.isEmpty,
             createdAt: stored?.createdAt ?? Date()
         )
@@ -231,7 +238,7 @@ struct NoteEditorView: View {
     /// 可写进标题的自动标题候选（正文首行或手写识别首行）；只有「未命名笔记」这类兜底时返回 nil。
     private var autoTitleCandidate: String? {
         if let fromContent = UserNote.derivedTitleCandidate(from: text) { return fromContent }
-        if let ocr = store.state.notes?[noteKey]?.handwritingOCRText,
+        if let ocr = handwritingTitleOCRText,
            let fromOCR = UserNote.derivedTitleCandidate(from: ocr) {
             return fromOCR
         }
