@@ -18,7 +18,7 @@
 
 ## 2. GitHub 仓库设置
 
-> 状态：About 描述、20 个 Topics、Social preview、仓库置顶（Pin）已设置；`v1.0.0` Release（标题含关键词并附带 IPA）已发布。Homepage 待落地页上线后填写。
+> 状态：About 描述、20 个 Topics、Social preview、仓库置顶（Pin）已设置；`v1.1.0` Release（标题含关键词并附带 IPA）已发布。Homepage 待落地页上线后填写。
 
 ### 2.1 Description（简介）
 
@@ -66,7 +66,7 @@ swiftui
 ### 2.3 其他设置
 
 - **Social preview**（已完成）：已上传 `docs/screenshots/social-preview.png`（1280×640，< 1 MB）。后续更新只需重新上传同名文件。
-- **Releases**（已完成 `v1.0.0`）：Release 标题为 `NihonList v1.0.0 — JLPT N5–N1 Japanese vocabulary & grammar app for iOS / 日语背单词·记语法`，Release Notes 来自 `CHANGELOG.md` 对应版本段落，并附 `NihonList-1.0.0.ipa`。
+- **Releases**（最新 `v1.1.0`）：Release 标题为 `NihonList v1.1.0 — JLPT N5–N1 日语背单词、记语法与真题模考`，Release Notes 来自 `CHANGELOG.md` 对应版本段落，并附 `NihonList-1.1.0.ipa`。
 - **Pin repository**（已完成）：NihonList 已在个人主页置顶。
 - **Website**：有落地页或 App Store 页面后填写；没有则留空，不要填无关链接。
 - **Discussions**：可开启，用于承接「怎么导入词单」「和 Anki 怎么选」这类长尾问题（可选）。
@@ -81,7 +81,7 @@ gh repo edit cayww/NihonList \
   --add-topic jlpt-n1 --add-topic jlpt-n2 --add-topic jlpt-n3 --add-topic jlpt-n4 --add-topic jlpt-n5 \
   --add-topic spaced-repetition --add-topic ebbinghaus --add-topic anki-alternative --add-topic jlpt-exam --add-topic swiftui
 
-gh release create v1.0.0 --title "NihonList v1.0.0 — JLPT N5–N1 Japanese vocabulary & grammar app for iOS" --notes-file CHANGELOG.md
+gh release create v1.1.0 --title "NihonList v1.1.0 — JLPT N5–N1 日语背单词、记语法与真题模考" --notes-file CHANGELOG.md
 ```
 
 也可以用 API 单独设置 Topics：`PUT /repos/{owner}/{repo}/topics`，body 为 `{"names":[...]}`（`PATCH /repos/{owner}/{repo}` 里的 `topics` 字段不会生效）。

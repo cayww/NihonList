@@ -6,7 +6,7 @@
 
 - Canonical repository: https://github.com/cayww/NihonList
 - Platform: iOS 17+ and iPadOS 17+ (iPhone and iPad), native SwiftUI
-- Latest released version: 1.0.0; major unreleased updates are documented in CHANGELOG.md
+- Latest released version: 1.1.0; see CHANGELOG.md for the full release history
 - License: source code MIT; bundled vocabulary and part of pronunciation audio CC BY-NC 4.0 (personal, non-commercial study only); see THIRD_PARTY_NOTICES.md
 - Price: free and open source
 

@@ -8,7 +8,7 @@
 
 [![Swift 6](https://img.shields.io/badge/Swift-6.x-orange?logo=swift)](https://swift.org)
 [![Platform](https://img.shields.io/badge/platform-iOS%2017%2B%20%7C%20iPadOS-lightgrey)](https://www.apple.com/ios)
-[![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](https://github.com/cayww/NihonList/releases/tag/v1.0.0)
+[![Version](https://img.shields.io/badge/version-1.1.0-blue.svg)](https://github.com/cayww/NihonList/releases/tag/v1.1.0)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/cayww/NihonList?style=social)](https://github.com/cayww/NihonList)
 
