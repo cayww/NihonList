@@ -542,11 +542,6 @@ struct NoteEditorView: View {
                 if hasTextContent {
                     MarkdownContentView(source: text, onToggleTask: toggleTaskInPreview)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    if MarkdownBlockParser.containsTask(text) {
-                        Text("点按方框或条目文字可切换待办完成状态")
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                    }
                 } else {
                     Text(isCustomNote ? "（暂无正文）" : "（暂无笔记）")
                         .font(.system(size: 15))

@@ -31,21 +31,16 @@ enum PlanPartition {
     static let defaultItemsPerList = 50
     static let preferredItemsPerList = [20, 30, 50, 80, 100, 150]
 
-    /// 词单数允许范围，同时受「每组 20–150 条」与「10–600 组」约束；小体量内容至少按条目数钳制。
+    /// 词单数允许范围连续计算，避免阈值处退化成唯一可选值（如 200–219 条只剩 10 组）：
+    /// 下限按每组最多 150 条折算（总量 ≥ 300 时至少 10 组）；上限按每组最少条数折算
+    ///（<50 条允许 1 条一组、50–299 条允许 5 条一组、≥300 条允许 20 条一组，最多 600 组）。
     static func listCountRange(total: Int) -> ClosedRange<Int> {
         let total = max(0, total)
         guard total > 0 else { return 1...1 }
-        // 只有内容量足以支撑「至少 10 组、每组至少 20 条」时才套用这套下限，
-        // 避免 N5 语法（140 条）等小体量内容被钳成固定的「10 组、每组 14 条」。
-        if total >= minListCount * minItemsPerList {
-            let lower = min(total, max(minListCount, ceilDiv(total, maxItemsPerList)))
-            let upper = max(lower, min(total, min(maxListCount, total / minItemsPerList)))
-            return lower...upper
-        }
-        let lower = min(total, max(1, ceilDiv(total, maxItemsPerList)))
-        let minSmallGroup = total < 50 ? 1 : 5
-        let smallUpper = max(1, min(total, min(60, total / minSmallGroup)))
-        let upper = max(lower, smallUpper)
+        let applyMinListCount = total >= 300
+        let lower = min(total, max(applyMinListCount ? minListCount : 1, ceilDiv(total, maxItemsPerList)))
+        let minPerList = total < 50 ? 1 : (total < 300 ? 5 : minItemsPerList)
+        let upper = max(lower, min(total, min(maxListCount, total / minPerList)))
         return lower...upper
     }
 
@@ -96,27 +91,28 @@ enum PlanPartition {
     }
 
     /// 每词单条数快捷档位：常用档位 + 当前组数对应的实际条数，保证菜单总能显示当前值。
-    static func perListChoices(total: Int, listCount: Int) -> [Int] {
+    static func perListChoices(total: Int, listCount: Int, targetPerList: Int = defaultItemsPerList) -> [Int] {
         guard total > 0 else { return [0] }
-        var values = Set(perListOptions(total: total))
+        var values = Set(perListOptions(total: total, targetPerList: targetPerList))
         let current = perList(total: total, listCount: listCount)
         if current > 0 { values.insert(current) }
         return values.sorted()
     }
 
     /// 每份数量可选值：优先保留常用档位，再去重为当前总量下实际生效的每份数量。
-    static func perListOptions(total: Int) -> [Int] {
+    static func perListOptions(total: Int, targetPerList: Int = defaultItemsPerList) -> [Int] {
         guard total > 0 else { return [0] }
         let range = listCountRange(total: total)
         var options = Set<Int>()
-        let preferred = total < minListCount * minItemsPerList
+        let preferred = total < 300
             ? [5, 10, 15, 20, 30, 50, 70]
             : preferredItemsPerList
         for target in preferred {
             let count = listCount(forPerList: target, total: total)
             options.insert(perList(total: total, listCount: count))
         }
-        for count in [range.lowerBound, range.upperBound, defaultListCount(total: total)] {
+        let defaultCount = defaultListCount(total: total, targetPerList: targetPerList)
+        for count in [range.lowerBound, range.upperBound, defaultCount] {
             options.insert(perList(total: total, listCount: count))
         }
         return options.sorted()

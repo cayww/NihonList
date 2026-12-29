@@ -304,7 +304,7 @@ struct PlanConfigSections: View {
         )
     }
     private var perListChoices: [Int] {
-        PlanPartition.perListChoices(total: total, listCount: listCount)
+        PlanPartition.perListChoices(total: total, listCount: listCount, targetPerList: subject.defaultItemsPerList)
     }
     private var perListBinding: Binding<Int> {
         Binding(

@@ -39,6 +39,12 @@ struct NoteTagEditorView: View {
 
     // MARK: - 计算属性
 
+    /// iPhone 只给单个 medium 档位：多档位在 iOS 26 上会先按 large 呈现再缩到选中档位，
+    /// 单档位保证从底部直接弹出到目标高度；iPad 保留 medium/large 两档（默认 large）。
+    private var sheetDetents: Set<PresentationDetent> {
+        UIDevice.current.userInterfaceIdiom == .pad ? [.medium, .large] : [.medium]
+    }
+
     private var trimmedDraft: String {
         draft.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -126,7 +132,7 @@ struct NoteTagEditorView: View {
                     Button("完成") { finish() }
                 }
             }
-            .presentationDetents([.medium, .large], selection: $selectedDetent)
+            .presentationDetents(sheetDetents, selection: $selectedDetent)
             .presentationDragIndicator(.visible)
             // iOS 26 非全高 sheet 使用 Liquid Glass 底材，底部安全区会透出灰色；显式铺成页面底色保持一致。
             .presentationBackground(Color(.systemGroupedBackground))

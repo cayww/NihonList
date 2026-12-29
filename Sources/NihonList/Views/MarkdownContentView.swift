@@ -56,7 +56,7 @@ struct MarkdownContentView: View {
             .padding(.leading, CGFloat(depth) * 14)
 
         case .task(let depth, let isDone, let text, let taskIndex):
-            HStack(alignment: .firstTextBaseline, spacing: 7) {
+            HStack(alignment: onToggleTask == nil ? .firstTextBaseline : .top, spacing: 7) {
                 if let onToggleTask {
                     Button {
                         onToggleTask(taskIndex)
@@ -64,11 +64,10 @@ struct MarkdownContentView: View {
                         Image(systemName: isDone ? "checkmark.square.fill" : "square")
                             .font(.system(size: baseSize, weight: .medium))
                             .foregroundColor(isDone ? Color.brandAccent : Color.secondary)
-                            .frame(width: 26, height: 24)
+                            .frame(width: 24, height: 24)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .padding(.vertical, -6)
                     .accessibilityLabel(isDone ? "取消完成待办" : "标记待办为已办")
                 } else {
                     Image(systemName: isDone ? "checkmark.square.fill" : "square")
@@ -162,14 +161,7 @@ enum MarkdownBlock {
 
 enum MarkdownBlockParser {
     static func parse(_ raw: String) throws -> [MarkdownBlock] {
-        let normalized = raw
-            .replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n")
-        let trimmedAll = normalized.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedAll.isEmpty else { throw MarkdownParseError.empty }
-
-        let source = unwrapOuterFence(trimmedAll)
-        let lines = source.components(separatedBy: "\n")
+        let (_, lines, _) = try scanSource(from: raw)
         var blocks: [MarkdownBlock] = []
         var paragraphLines: [String] = []
         var index = 0
@@ -287,51 +279,81 @@ enum MarkdownBlockParser {
         return blocks
     }
 
-    private static let taskLineRegex = try! NSRegularExpression(pattern: #"^\s*[-*+]\s+\[([ xX])\]"#)
-
-    /// 文档是否包含任务列表项（跳过围栏代码块内的示例文本）。
-    static func containsTask(_ raw: String) -> Bool {
-        let lines = raw.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
-        var inCode = false
-        for line in lines {
-            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
-                inCode.toggle()
-                continue
-            }
-            if !inCode, taskMatch(line) != nil { return true }
+    /// 与 `parse` 完全一致的预处理（换行归一化、去首尾空白、剥整篇外层代码围栏）。
+    /// 返回原文行数组（用于按行号回写）与参与解析的行切片在原数组中的起始下标。
+    private static func scanSource(from raw: String) throws -> (allLines: [String], scanLines: [String], startIndex: Int) {
+        let normalized = raw
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        let trimmedAll = normalized.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedAll.isEmpty else { throw MarkdownParseError.empty }
+        let source = unwrapOuterFence(trimmedAll)
+        let allLines = normalized.components(separatedBy: "\n")
+        let scanLines = source.components(separatedBy: "\n")
+        let startIndex: Int
+        if let range = normalized.range(of: source, options: .backwards) {
+            startIndex = normalized[..<range.lowerBound].reduce(0) { $0 + ($1 == "\n" ? 1 : 0) }
+        } else {
+            startIndex = 0
         }
-        return false
+        return (allLines, scanLines, startIndex)
     }
 
-    /// 切换第 `taskIndex` 个任务项的完成状态（`[ ]` ↔ `[x]`），保留缩进、列表符号与行内其他字符。
-    static func togglingTask(in raw: String, taskIndex: Int) -> String {
-        guard taskIndex >= 0 else { return raw }
-        let normalized = raw.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
-        var lines = normalized.components(separatedBy: "\n")
+    /// 返回扫描行中任务行所在的原文行号（跳过围栏代码块，与 `parse` 的 `.task` 顺序一一对应）。
+    private static func taskLineNumbers(in raw: String) -> (allLines: [String], lineNumbers: [Int]) {
+        guard let (allLines, scanLines, startIndex) = try? scanSource(from: raw) else {
+            return (raw.components(separatedBy: "\n"), [])
+        }
+        var lineNumbers: [Int] = []
         var inCode = false
-        var ordinal = 0
-        for i in lines.indices {
-            let line = lines[i]
-            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+        for (offset, line) in scanLines.enumerated() {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") {
                 inCode.toggle()
                 continue
             }
             guard !inCode else { continue }
-            let ns = line as NSString
-            guard let match = taskLineRegex.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) else { continue }
-            if ordinal == taskIndex {
-                let innerOffset = match.range.location + match.range.length - 2
-                let inner = ns.substring(with: NSRange(location: innerOffset, length: 1))
-                let replacement = inner == " " ? "x" : " "
-                lines[i] = (line as NSString).replacingCharacters(
-                    in: NSRange(location: innerOffset, length: 1),
-                    with: replacement
-                )
-                return lines.joined(separator: "\n")
+            if trimmed.isEmpty { continue }
+            if taskMatch(line) != nil {
+                lineNumbers.append(startIndex + offset)
             }
-            ordinal += 1
         }
-        return raw
+        return (allLines, lineNumbers)
+    }
+
+    /// 文档是否包含任务列表项（跳过围栏代码块内的示例文本）。
+    static func containsTask(_ raw: String) -> Bool {
+        !taskLineNumbers(in: raw).lineNumbers.isEmpty
+    }
+
+    /// 切换第 `taskIndex` 个任务项的完成状态（`[ ]` ↔ `[x]`），与渲染的 `.task` 序号严格一致。
+    static func togglingTask(in raw: String, taskIndex: Int) -> String {
+        guard taskIndex >= 0 else { return raw }
+        let (allLines, lineNumbers) = taskLineNumbers(in: raw)
+        guard taskIndex < lineNumbers.count else { return raw }
+        let lineIdx = lineNumbers[taskIndex]
+        var line = allLines[lineIdx]
+
+        // 定位列表符号之后的 `[x]` / `[ ]`（该行已通过 taskMatch 校验，结构确定存在）。
+        var cursor = line.startIndex
+        while cursor < line.endIndex, line[cursor].isWhitespace {
+            cursor = line.index(after: cursor)
+        }
+        guard cursor < line.endIndex else { return raw }
+        cursor = line.index(after: cursor) // 跳过 - / * / +
+        while cursor < line.endIndex, line[cursor].isWhitespace {
+            cursor = line.index(after: cursor)
+        }
+        // cursor 指向 `[`（taskMatch 已确认）
+        guard cursor < line.endIndex, line[cursor] == "[" else { return raw }
+        let innerIdx = line.index(after: cursor)
+        guard innerIdx < line.endIndex else { return raw }
+        let replacement = line[innerIdx] == " " ? "x" : " "
+        line.replaceSubrange(innerIdx...innerIdx, with: replacement)
+
+        var updated = allLines
+        updated[lineIdx] = line
+        return updated.joined(separator: "\n")
     }
 
     /// 如果模型把整段内容包在单个 ``` 围栏内，剥掉外层围栏再解析。

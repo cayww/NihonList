@@ -462,4 +462,16 @@ final class NoteEditingTests: XCTestCase {
         XCTAssertEqual(MarkdownBlockParser.togglingTask(in: source, taskIndex: 99), source)
         XCTAssertFalse(MarkdownBlockParser.containsTask("普通笔记\n\n没有待办"))
     }
+
+    func testMarkdownTaskToggleInsideOuterFence() throws {
+        let source = "```\n- [ ] 第一项\n- [x] 第二项\n```"
+        XCTAssertTrue(MarkdownBlockParser.containsTask(source))
+        let blocks = try MarkdownBlockParser.parse(source)
+        XCTAssertEqual(blocks.count, 2)
+        let toggled = MarkdownBlockParser.togglingTask(in: source, taskIndex: 1)
+        XCTAssertTrue(toggled.contains("- [x] 第一项"))
+        XCTAssertTrue(toggled.contains("- [ ] 第二项"))
+        XCTAssertTrue(toggled.hasPrefix("```\n"))
+        XCTAssertTrue(toggled.hasSuffix("\n```"))
+    }
 }

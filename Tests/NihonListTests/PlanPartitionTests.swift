@@ -99,7 +99,7 @@ final class PlanPartitionTests: XCTestCase {
         XCTAssertEqual(PlanPartition.perList(total: 0, listCount: 1), 0)
 
         // 小体量内容不再被钳成固定 10 组
-        XCTAssertEqual(PlanPartition.listCountRange(total: 30), 1...6)
+        XCTAssertEqual(PlanPartition.listCountRange(total: 30), 1...30)
         XCTAssertEqual(PlanPartition.defaultListCount(total: 30), 1)
         XCTAssertTrue(PlanPartition.perListOptions(total: 30).count > 1)
 
@@ -128,5 +128,24 @@ final class PlanPartitionTests: XCTestCase {
         // 大词书范围保持不变
         XCTAssertEqual(PlanPartition.listCountRange(total: 700), 10...35)
         XCTAssertEqual(PlanPartition.listCountRange(total: 1_000), 10...50)
+    }
+
+    func testNoSingleOptionCollapseAcrossTotalsAndBoundaryContinuity() {
+        // 10 条以上不应再出现「只能选唯一一个组数」的塌缩
+        for total in 10...1_500 {
+            let range = PlanPartition.listCountRange(total: total)
+            XCTAssertGreaterThan(range.lowerBound, 0)
+            XCTAssertGreaterThanOrEqual(range.upperBound, range.lowerBound)
+            if total >= 10 {
+                XCTAssertGreaterThan(range.upperBound, range.lowerBound, "total=\(total) collapsed to \(range)")
+            }
+            for option in PlanPartition.perListOptions(total: total, targetPerList: 20) {
+                let count = PlanPartition.listCount(forPerList: option, total: total)
+                XCTAssertEqual(PlanPartition.perList(total: total, listCount: count), option, "total=\(total), option=\(option)")
+            }
+        }
+        // 200 条不再有 10...10 限制
+        XCTAssertEqual(PlanPartition.listCountRange(total: 200), 2...40)
+        XCTAssertEqual(PlanPartition.listCountRange(total: 199), 2...39)
     }
 }
