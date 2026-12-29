@@ -19,10 +19,8 @@ struct NoteTagEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
     @State private var notice: String?
-    // 显式指定初始 detent，避免 SwiftUI 先按 large 呈现再缩到 medium；
-    // iPhone 默认 medium 从底部弹出，iPad 屏幕高、medium 偏矮，默认使用 large 并可下拉至 medium。
-    @State private var selectedDetent: PresentationDetent =
-        UIDevice.current.userInterfaceIdiom == .pad ? .large : .medium
+    // 仅 iPad 使用：默认 large 大面板，可下拉到 medium。
+    @State private var ipadDetent: PresentationDetent = .large
     @FocusState private var inputFocused: Bool
 
     private enum SuggestionRow: Identifiable {
@@ -37,13 +35,9 @@ struct NoteTagEditorView: View {
         }
     }
 
-    // MARK: - 计算属性
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
-    /// iPhone 只给单个 medium 档位：多档位在 iOS 26 上会先按 large 呈现再缩到选中档位，
-    /// 单档位保证从底部直接弹出到目标高度；iPad 保留 medium/large 两档（默认 large）。
-    private var sheetDetents: Set<PresentationDetent> {
-        UIDevice.current.userInterfaceIdiom == .pad ? [.medium, .large] : [.medium]
-    }
+    // MARK: - 计算属性
 
     private var trimmedDraft: String {
         draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -132,11 +126,15 @@ struct NoteTagEditorView: View {
                     Button("完成") { finish() }
                 }
             }
-            .presentationDetents(sheetDetents, selection: $selectedDetent)
-            .presentationDragIndicator(.visible)
-            // iOS 26 非全高 sheet 使用 Liquid Glass 底材，底部安全区会透出灰色；显式铺成页面底色保持一致。
-            .presentationBackground(Color(.systemGroupedBackground))
         }
+        // presentation 修饰器必须挂在 sheet 根视图（NavigationStack 外）才会首帧生效；
+        // 挂在 NavigationStack 内部会经 preference 冒泡延迟一帧应用 detents，触发「先 large 再缩到 medium」。
+        // iPhone 用静态单档位 .medium（不带 selection 绑定），从底部一次到位；
+        // iPad 屏幕高、medium 偏矮，默认 large 大面板并保留下拉到 medium 的能力。
+        .modifier(TagSheetDetents(isPad: isPad, ipadDetent: $ipadDetent))
+        .presentationDragIndicator(.visible)
+        // iOS 26 非全高 sheet 使用 Liquid Glass 底材，底部安全区会透出灰色；显式铺成页面底色保持一致。
+        .presentationBackground(Color(.systemGroupedBackground))
         // 下滑关闭等不经过「完成」按钮的场景，也先提交输入框里的草稿标签。
         .onDisappear { commitDraft() }
     }
@@ -527,6 +525,21 @@ private struct NoteTagFlowLayout: Layout {
             subview.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: ProposedViewSize(size))
             x += size.width + spacing
             rowHeight = max(rowHeight, size.height)
+        }
+    }
+}
+
+/// 标签弹窗档位：iPhone 用静态单档位 .medium（无 selection 绑定，避免 iOS 26 首帧先 large 再收缩）；
+/// iPad 默认 large 大面板并保留下拉到 medium。须挂在 sheet 根视图上才能首帧生效。
+private struct TagSheetDetents: ViewModifier {
+    let isPad: Bool
+    @Binding var ipadDetent: PresentationDetent
+
+    func body(content: Content) -> some View {
+        if isPad {
+            content.presentationDetents([.medium, .large], selection: $ipadDetent)
+        } else {
+            content.presentationDetents([.medium])
         }
     }
 }
