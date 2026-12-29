@@ -170,7 +170,7 @@ struct ExamStudyView: View {
         Menu {
             moreMenuContent
         } label: {
-            Image(systemName: "ellipsis")
+            Image(systemName: "square.grid.2x2")
                 .font(.system(size: 17, weight: .medium))
                 .foregroundColor(.primary)
                 .frame(width: StudyTopBarMetrics.glassButtonSize, height: StudyTopBarMetrics.glassButtonSize)

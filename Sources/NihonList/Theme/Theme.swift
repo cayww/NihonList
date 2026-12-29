@@ -418,3 +418,45 @@ struct HardnessBar: View {
             .accessibilityLabel("不会程度 \(clamped)")
     }
 }
+
+/// 学习页的状态提示卡片：计划延后开始、当日打卡完成等场景共用同一套居中布局与按钮样式。
+struct StudyPromptCard: View {
+    let systemImage: String
+    var iconColor: Color = .brandAccent
+    let title: String
+    let message: String
+    var buttonTitle: String? = nil
+    var action: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: systemImage)
+                .font(.system(size: 34))
+                .foregroundColor(iconColor)
+            Text(title)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(.primary)
+            Text(message)
+                .font(.system(size: 14))
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            if let buttonTitle, let action {
+                Button(action: action) {
+                    Text(buttonTitle)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 10)
+                        .background(Capsule(style: .continuous).fill(Color.accentFill))
+                        .contentShape(Capsule(style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 4)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 44)
+    }
+}

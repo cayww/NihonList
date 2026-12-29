@@ -50,6 +50,11 @@ struct GrammarPlanStudyView: View {
 
     private var plan: GrammarPlanProgress? { store.grammarPlan }
     private var tasks: [GrammarTask] { store.grammarTasksForViewDay }
+
+    private var isCurrentDayComplete: Bool {
+        guard let p = plan, store.grammarViewDay == p.currentDay else { return false }
+        return !tasks.isEmpty && tasks.allSatisfy { $0.done }
+    }
     private var task: GrammarTask? { store.currentGrammarTask }
 
     private var allTaskPoints: [GrammarPoint] {
@@ -218,7 +223,7 @@ struct GrammarPlanStudyView: View {
 
             LiquidGlassGroup(spacing: 8) {
                 HStack(spacing: 8) {
-                    planGlassButton
+                    practiceGlassMenu
                     moreGlassMenu
                 }
             }
@@ -309,27 +314,35 @@ struct GrammarPlanStudyView: View {
         .liquidGlassCapsule()
     }
 
-    /// 复习计划从「更多」移到工具栏，和左侧两个按钮对称，让天数胶囊保持居中。
-    private var planGlassButton: some View {
-        Button {
-            showPlan = true
+    /// 练习集合：把拼句、强化测试收进一个工具栏菜单，减少「更多」里的项目。
+    private var practiceGlassMenu: some View {
+        Menu {
+            Button {
+                showSpelling = true
+            } label: {
+                Label("拼句模式", systemImage: "square.grid.3x3")
+            }
+            Button {
+                showQuiz = true
+            } label: {
+                Label("强化测试", systemImage: "checkmark.circle")
+            }
         } label: {
-            Image(systemName: "calendar")
+            Image(systemName: "dumbbell")
                 .font(.system(size: 17, weight: .medium))
                 .foregroundColor(.primary)
                 .frame(width: StudyTopBarMetrics.glassButtonSize, height: StudyTopBarMetrics.glassButtonSize)
                 .contentShape(Circle())
                 .liquidGlassCircle()
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("复习计划")
+        .accessibilityLabel("练习")
     }
 
     private var moreGlassMenu: some View {
         Menu {
             moreMenuContent
         } label: {
-            Image(systemName: "ellipsis")
+            Image(systemName: "square.grid.2x2")
                 .font(.system(size: 17, weight: .medium))
                 .foregroundColor(.primary)
                 .frame(width: StudyTopBarMetrics.glassButtonSize, height: StudyTopBarMetrics.glassButtonSize)
@@ -343,27 +356,36 @@ struct GrammarPlanStudyView: View {
         List {
             Section {
                 if store.isPlanDeferred(startDate: store.grammarPlan?.startDate) {
-                    VStack(spacing: 10) {
-                        Image(systemName: "calendar.badge.clock")
-                            .font(.system(size: 34))
-                            .foregroundColor(.brandAccent)
-                        Text("语法新计划明天开始")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundColor(.primary)
-                        Text("今天的打卡记录会保留，明天再按新计划开始学习。")
-                            .font(.system(size: 14))
-                            .foregroundColor(.secondary)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Button("今天立即开始") {
-                            store.switchGrammarPlan(key: store.grammarActiveKey ?? "", deferToTomorrow: false)
-                        }
-                        .font(.system(size: 15, weight: .medium))
+                    StudyPromptCard(
+                        systemImage: "calendar.badge.clock",
+                        title: "语法新计划明天开始",
+                        message: "今天的打卡记录会保留，明天再按新计划开始学习。",
+                        buttonTitle: "今天立即开始"
+                    ) {
+                        store.switchGrammarPlan(key: store.grammarActiveKey ?? "", deferToTomorrow: false)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 48)
                     .listRowSeparator(.hidden)
+                } else if isCurrentDayComplete {
+                    if store.canGoNextGrammarDay {
+                        StudyPromptCard(
+                            systemImage: "checkmark.seal.fill",
+                            iconColor: .doneGreen,
+                            title: "第 \(store.grammarViewDay) 天打卡完成",
+                            message: "今天的任务已全部完成，明天继续第 \(store.grammarViewDay + 1) 天。",
+                            buttonTitle: "提前开始第 \(store.grammarViewDay + 1) 天"
+                        ) {
+                            store.goNextGrammarDay()
+                        }
+                        .listRowSeparator(.hidden)
+                    } else {
+                        StudyPromptCard(
+                            systemImage: "checkmark.seal.fill",
+                            iconColor: .doneGreen,
+                            title: "全部计划已完成",
+                            message: "本日打卡成功，已完成全部语法计划。"
+                        )
+                        .listRowSeparator(.hidden)
+                    }
                 } else if allTaskPoints.isEmpty {
                     VStack(spacing: 10) {
                         Image(systemName: "checkmark.seal")
@@ -420,7 +442,7 @@ struct GrammarPlanStudyView: View {
                     listSectionHeader
                 }
             }
-            if !store.isPlanDeferred(startDate: store.grammarPlan?.startDate) {
+            if !store.isPlanDeferred(startDate: store.grammarPlan?.startDate), !isCurrentDayComplete {
                 Section {
                     footerRow
                         .listRowSeparator(.hidden)
@@ -703,17 +725,6 @@ struct GrammarPlanStudyView: View {
         sortMenu
         Divider()
         Button {
-            showSpelling = true
-        } label: {
-            Label("拼句模式", systemImage: "square.grid.3x3")
-        }
-        Button {
-            showQuiz = true
-        } label: {
-            Label("强化测试", systemImage: "checkmark.circle")
-        }
-        Divider()
-        Button {
             showStats = true
         } label: {
             Label("学习统计", systemImage: "chart.bar")
@@ -729,11 +740,18 @@ struct GrammarPlanStudyView: View {
         } label: {
             Label("笔记本", systemImage: "note.text")
         }
+        Divider()
+        Button {
+            showPlan = true
+        } label: {
+            Label("复习计划", systemImage: "calendar")
+        }
         Button {
             showPlanCenter = true
         } label: {
             Label("学习计划", systemImage: "list.bullet.rectangle")
         }
+        Divider()
         Button {
             showSettings = true
         } label: {
@@ -745,7 +763,7 @@ struct GrammarPlanStudyView: View {
         Menu {
             moreMenuContent
         } label: {
-            Image(systemName: "ellipsis")
+            Image(systemName: "square.grid.2x2")
                 .font(.system(size: 18, weight: .medium))
                 .foregroundColor(.primary)
                 .frame(width: 36, height: 38)
@@ -838,7 +856,7 @@ struct GrammarPlanStudyView: View {
         libraryTarget = LibraryTarget(startSearch: false, masteredOnly: true)
     }
 
-    /// 底部完成提示：回看历史天只提示已打卡；当天全部完成后会自动进入下一天，这里只处理最后一天。
+    /// 底部完成提示：回看历史天只提示已打卡；当天完成时页面改为显示完成提示卡，不显示这一行。
     private var footerHintText: String {
         let currentDay = plan?.currentDay ?? store.grammarViewDay
         if store.grammarViewDay < currentDay { return "本日打卡成功" }

@@ -202,6 +202,7 @@ struct StatsView: View {
                 .frame(maxWidth: .infinity)
             }
             .background(AppBackground())
+            .animation(motionAllowed ? MotionSpec.screen : nil, value: scope)
             .navigationTitle("学习统计")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

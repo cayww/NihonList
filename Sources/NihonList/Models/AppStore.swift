@@ -1624,7 +1624,7 @@ final class AppStore: ObservableObject {
     }
 
     /// 今日学习计划：按计划进度整理当日要新学 / 复习的单词与语法任务。
-    /// 当天任务全部完成后计划会自动进入下一天，此时用今日打卡记录回看刚完成的那一天。
+    /// 当天任务全部完成后用今日打卡记录定位刚完成的那一天；若已手动进入下一天，则向前回看。
     func todayPlanSummary() -> TodayPlanSummary {
         let rec = record(key: Self.dayKey())
         let wordDeferred = isPlanDeferred(startDate: plan?.startDate)
@@ -1693,7 +1693,7 @@ final class AppStore: ObservableObject {
     ) -> TodayPlanModule? {
         var day = currentDay
         if checkedToday {
-            // 找到今天刚完成的计划天（当天任务完成时 currentDay 已前进到下一天）。
+            // 找到今天刚完成的计划天。
             for candidate in stride(from: currentDay, through: 1, by: -1) {
                 let list = tasks(candidate)
                 if !list.isEmpty && list.allSatisfy({ $0.done }) {
@@ -1728,7 +1728,7 @@ final class AppStore: ObservableObject {
         return !list.isEmpty && list.allSatisfy { $0.done }
     }
 
-    /// 完成某天后会自动进入下一天；此时尚未开始新一天任务，用于提示「下面是下一天的内容」。
+    /// 进入下一天后尚未开始新一天任务，用于提示「下面是下一天的内容」。
     var isViewingNextWordDay: Bool {
         guard let p = plan, viewDay == p.currentDay, p.currentDay > 1 else { return false }
         guard dayComplete(p.currentDay - 1) else { return false }
@@ -1795,14 +1795,6 @@ final class AppStore: ObservableObject {
             markWordCheckedIn()
             if day == maxDay(p) {
                 toast = "本日打卡成功，已完成全部学习计划"
-            } else if day == p.currentDay {
-                // 完成当天全部任务后自动进入下一天；回看历史天完成时只提示打卡成功。
-                var np = p
-                np.currentDay += 1
-                state.plans[planKey(for: p.config)] = np
-                viewDay = np.currentDay
-                selectedTaskID = nil
-                toast = "本日打卡成功"
             } else {
                 toast = "本日打卡成功"
             }
@@ -2522,7 +2514,7 @@ final class AppStore: ObservableObject {
         return !list.isEmpty && list.allSatisfy { $0.done }
     }
 
-    /// 语法页对应提示：完成当天后自动进入下一天，尚未开始新一天任务。
+    /// 语法页对应提示：进入下一天后尚未开始新一天任务。
     var isViewingNextGrammarDay: Bool {
         guard let p = grammarPlan, grammarViewDay == p.currentDay, p.currentDay > 1 else { return false }
         guard grammarDayComplete(p.currentDay - 1) else { return false }
@@ -2605,14 +2597,6 @@ final class AppStore: ObservableObject {
             markGrammarCheckedIn()
             if day == grammarMaxDay(p) {
                 toast = "本日打卡成功，已完成全部语法计划"
-            } else if day == p.currentDay {
-                // 完成当天全部任务后自动进入下一天；回看历史天完成时只提示打卡成功。
-                var np = p
-                np.currentDay += 1
-                storeGrammarPlan(np, key: planKey)
-                grammarViewDay = np.currentDay
-                grammarSelectedTaskID = nil
-                toast = "本日打卡成功"
             } else {
                 toast = "本日打卡成功"
             }
