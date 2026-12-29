@@ -18,6 +18,8 @@ enum PlanSubject: String, Hashable, CaseIterable, Identifiable {
     var groupHeader: String { self == .words ? "词单划分" : "语法分组" }
     var totalTitle: String { self == .words ? "词库共" : "语法共" }
     var groupUnit: String { self == .words ? "个词单" : "组" }
+    /// 新建计划默认每组条数：单词默认 50，语法条目少、默认每组 20 条更易起步。
+    var defaultItemsPerList: Int { self == .words ? 50 : 20 }
 }
 
 /// 词单 / 语法分组的划分规则：按每份内容量反推组数，避免大词书被塞进过少的大词单。
@@ -33,17 +35,25 @@ enum PlanPartition {
     static func listCountRange(total: Int) -> ClosedRange<Int> {
         let total = max(0, total)
         guard total > 0 else { return 1...1 }
-        let lower = min(total, max(minListCount, ceilDiv(total, maxItemsPerList)))
-        let upperBound = max(lower, total / minItemsPerList)
-        let upper = max(lower, min(total, min(maxListCount, upperBound)))
+        // 只有内容量足以支撑「至少 10 组、每组至少 20 条」时才套用这套下限，
+        // 避免 N5 语法（140 条）等小体量内容被钳成固定的「10 组、每组 14 条」。
+        if total >= minListCount * minItemsPerList {
+            let lower = min(total, max(minListCount, ceilDiv(total, maxItemsPerList)))
+            let upper = max(lower, min(total, min(maxListCount, total / minItemsPerList)))
+            return lower...upper
+        }
+        let lower = min(total, max(1, ceilDiv(total, maxItemsPerList)))
+        let minSmallGroup = total < 50 ? 1 : 5
+        let smallUpper = max(1, min(total, min(60, total / minSmallGroup)))
+        let upper = max(lower, smallUpper)
         return lower...upper
     }
 
-    /// 默认按每词单 50 条计算，并落在允许范围内。
-    static func defaultListCount(total: Int) -> Int {
+    /// 默认按每组 `targetPerList` 条计算，并落在允许范围内。
+    static func defaultListCount(total: Int, targetPerList: Int = defaultItemsPerList) -> Int {
         guard total > 0 else { return 1 }
         let range = listCountRange(total: total)
-        let target = ceilDiv(total, defaultItemsPerList)
+        let target = ceilDiv(total, max(1, targetPerList))
         return min(max(target, range.lowerBound), range.upperBound)
     }
 
@@ -99,7 +109,10 @@ enum PlanPartition {
         guard total > 0 else { return [0] }
         let range = listCountRange(total: total)
         var options = Set<Int>()
-        for target in preferredItemsPerList {
+        let preferred = total < minListCount * minItemsPerList
+            ? [5, 10, 15, 20, 30, 50, 70]
+            : preferredItemsPerList
+        for target in preferred {
             let count = listCount(forPerList: target, total: total)
             options.insert(perList(total: total, listCount: count))
         }

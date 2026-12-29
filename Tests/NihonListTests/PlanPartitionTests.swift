@@ -98,12 +98,35 @@ final class PlanPartitionTests: XCTestCase {
         XCTAssertEqual(PlanPartition.defaultListCount(total: 0), 1)
         XCTAssertEqual(PlanPartition.perList(total: 0, listCount: 1), 0)
 
-        XCTAssertEqual(PlanPartition.listCountRange(total: 30), 10...10)
-        XCTAssertEqual(PlanPartition.defaultListCount(total: 30), 10)
-        XCTAssertEqual(PlanPartition.perListOptions(total: 30), [3])
+        // 小体量内容不再被钳成固定 10 组
+        XCTAssertEqual(PlanPartition.listCountRange(total: 30), 1...6)
+        XCTAssertEqual(PlanPartition.defaultListCount(total: 30), 1)
+        XCTAssertTrue(PlanPartition.perListOptions(total: 30).count > 1)
 
-        XCTAssertEqual(PlanPartition.listCountRange(total: 5), 5...5)
-        XCTAssertEqual(PlanPartition.defaultListCount(total: 5), 5)
+        XCTAssertEqual(PlanPartition.listCountRange(total: 5), 1...5)
+        XCTAssertEqual(PlanPartition.defaultListCount(total: 5), 1)
         XCTAssertEqual(PlanPartition.perList(total: 5, listCount: 5), 1)
+    }
+
+    func testN5Grammar140ItemsHasFlexibleGroupChoices() {
+        let total = 140
+        let range = PlanPartition.listCountRange(total: total)
+        XCTAssertEqual(range, 1...28)
+        // 语法默认每组 20 条 -> 7 组
+        XCTAssertEqual(PlanPartition.defaultListCount(total: total, targetPerList: 20), 7)
+        let choices = PlanPartition.perListOptions(total: total)
+        XCTAssertTrue(choices.count >= 5, "N5 语法应有多个每组条数可选，实际 \(choices)")
+        XCTAssertTrue(choices.contains(10))
+        XCTAssertTrue(choices.contains(20))
+        // 每个可选组数都能均衡生成对应数量非空分组
+        for n in range {
+            let sizes = PlanPartition.balancedSizes(total: total, listCount: n)
+            XCTAssertEqual(sizes.count, n)
+            XCTAssertEqual(sizes.reduce(0, +), total)
+            XCTAssertTrue(sizes.allSatisfy { $0 > 0 })
+        }
+        // 大词书范围保持不变
+        XCTAssertEqual(PlanPartition.listCountRange(total: 700), 10...35)
+        XCTAssertEqual(PlanPartition.listCountRange(total: 1_000), 10...50)
     }
 }

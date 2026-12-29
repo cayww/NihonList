@@ -5,6 +5,8 @@ import SwiftUI
 struct MarkdownContentView: View {
     let source: String
     var baseSize: CGFloat = 15
+    /// 非空时预览里的待办复选框可点按，回调参数为该待办在文中的序号（从 0 开始）。
+    var onToggleTask: ((Int) -> Void)? = nil
 
     var body: some View {
         if let blocks = try? MarkdownBlockParser.parse(source) {
@@ -53,17 +55,37 @@ struct MarkdownContentView: View {
             }
             .padding(.leading, CGFloat(depth) * 14)
 
-        case .task(let depth, let isDone, let text):
+        case .task(let depth, let isDone, let text, let taskIndex):
             HStack(alignment: .firstTextBaseline, spacing: 7) {
-                Image(systemName: isDone ? "checkmark.square.fill" : "square")
-                    .font(.system(size: baseSize - 1, weight: .medium))
-                    .foregroundColor(isDone ? Color.brandAccent : Color.secondary)
+                if let onToggleTask {
+                    Button {
+                        onToggleTask(taskIndex)
+                    } label: {
+                        Image(systemName: isDone ? "checkmark.square.fill" : "square")
+                            .font(.system(size: baseSize, weight: .medium))
+                            .foregroundColor(isDone ? Color.brandAccent : Color.secondary)
+                            .frame(width: 26, height: 24)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.vertical, -6)
+                    .accessibilityLabel(isDone ? "取消完成待办" : "标记待办为已办")
+                } else {
+                    Image(systemName: isDone ? "checkmark.square.fill" : "square")
+                        .font(.system(size: baseSize - 1, weight: .medium))
+                        .foregroundColor(isDone ? Color.brandAccent : Color.secondary)
+                }
                 Text(text)
                     .font(.system(size: baseSize))
                     .foregroundColor(isDone ? Color.secondary : Color.primary)
                     .strikethrough(isDone, color: .secondary)
                     .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        guard let onToggleTask else { return }
+                        onToggleTask(taskIndex)
+                    }
             }
             .padding(.leading, CGFloat(depth) * 14)
 
@@ -131,7 +153,7 @@ enum MarkdownBlock {
     case heading(level: Int, text: AttributedString)
     case paragraph(AttributedString)
     case bullet(depth: Int, text: AttributedString)
-    case task(depth: Int, isDone: Bool, text: AttributedString)
+    case task(depth: Int, isDone: Bool, text: AttributedString, index: Int)
     case ordered(number: String, depth: Int, text: AttributedString)
     case quote(AttributedString)
     case code(String)
@@ -151,6 +173,7 @@ enum MarkdownBlockParser {
         var blocks: [MarkdownBlock] = []
         var paragraphLines: [String] = []
         var index = 0
+        var taskIndex = 0
 
         func flushParagraph() throws {
             guard !paragraphLines.isEmpty else { return }
@@ -227,8 +250,10 @@ enum MarkdownBlockParser {
                 blocks.append(.task(
                     depth: task.depth,
                     isDone: task.isDone,
-                    text: try inline(task.text)
+                    text: try inline(task.text),
+                    index: taskIndex
                 ))
+                taskIndex += 1
                 index += 1
                 continue
             }
@@ -260,6 +285,53 @@ enum MarkdownBlockParser {
         try flushParagraph()
         guard !blocks.isEmpty else { throw MarkdownParseError.empty }
         return blocks
+    }
+
+    private static let taskLineRegex = try! NSRegularExpression(pattern: #"^\s*[-*+]\s+\[([ xX])\]"#)
+
+    /// 文档是否包含任务列表项（跳过围栏代码块内的示例文本）。
+    static func containsTask(_ raw: String) -> Bool {
+        let lines = raw.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        var inCode = false
+        for line in lines {
+            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+                inCode.toggle()
+                continue
+            }
+            if !inCode, taskMatch(line) != nil { return true }
+        }
+        return false
+    }
+
+    /// 切换第 `taskIndex` 个任务项的完成状态（`[ ]` ↔ `[x]`），保留缩进、列表符号与行内其他字符。
+    static func togglingTask(in raw: String, taskIndex: Int) -> String {
+        guard taskIndex >= 0 else { return raw }
+        let normalized = raw.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        var lines = normalized.components(separatedBy: "\n")
+        var inCode = false
+        var ordinal = 0
+        for i in lines.indices {
+            let line = lines[i]
+            if line.trimmingCharacters(in: .whitespaces).hasPrefix("```") {
+                inCode.toggle()
+                continue
+            }
+            guard !inCode else { continue }
+            let ns = line as NSString
+            guard let match = taskLineRegex.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) else { continue }
+            if ordinal == taskIndex {
+                let innerOffset = match.range.location + match.range.length - 2
+                let inner = ns.substring(with: NSRange(location: innerOffset, length: 1))
+                let replacement = inner == " " ? "x" : " "
+                lines[i] = (line as NSString).replacingCharacters(
+                    in: NSRange(location: innerOffset, length: 1),
+                    with: replacement
+                )
+                return lines.joined(separator: "\n")
+            }
+            ordinal += 1
+        }
+        return raw
     }
 
     /// 如果模型把整段内容包在单个 ``` 围栏内，剥掉外层围栏再解析。

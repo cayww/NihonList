@@ -540,8 +540,13 @@ struct NoteEditorView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if hasTextContent {
-                    MarkdownContentView(source: text)
+                    MarkdownContentView(source: text, onToggleTask: toggleTaskInPreview)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    if MarkdownBlockParser.containsTask(text) {
+                        Text("点按方框或条目文字可切换待办完成状态")
+                            .font(.system(size: 12))
+                            .foregroundColor(.secondary)
+                    }
                 } else {
                     Text(isCustomNote ? "（暂无正文）" : "（暂无笔记）")
                         .font(.system(size: 15))
@@ -657,6 +662,10 @@ struct NoteEditorView: View {
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(AppBackground())
+        // 标题、标签等头部信息与下方正文之间加分隔线，层次更清楚。
+        .overlay(alignment: .bottom) {
+            Divider()
+        }
     }
 
     /// 非编辑态或关联笔记的标题行：显示标题（+ 标签副标题），右侧为编辑方式或预览标记。
@@ -1240,6 +1249,16 @@ struct NoteEditorView: View {
         .padding(.top, 4)
         .padding(.bottom, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// 预览态直接勾选 / 取消待办：改写对应 `- [ ]` / `- [x]` 行并立即落盘保存。
+    private func toggleTaskInPreview(_ taskIndex: Int) {
+        let updated = MarkdownBlockParser.togglingTask(in: text, taskIndex: taskIndex)
+        guard updated != text else { return }
+        text = updated
+        hasLocalEdits = true
+        ToolHaptic.tap()
+        save()
     }
 
     private func save() {

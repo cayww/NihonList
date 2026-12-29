@@ -184,7 +184,7 @@ struct PlanConfigView: View {
     init(source: PlanSourceOption, onStarted: (() -> Void)? = nil) {
         self.source = source
         self.onStarted = onStarted
-        _listCount = State(initialValue: PlanPartition.defaultListCount(total: source.total))
+        _listCount = State(initialValue: PlanPartition.defaultListCount(total: source.total, targetPerList: source.subject.defaultItemsPerList))
     }
 
     var body: some View {

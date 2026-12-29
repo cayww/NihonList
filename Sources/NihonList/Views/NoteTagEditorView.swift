@@ -19,6 +19,8 @@ struct NoteTagEditorView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft = ""
     @State private var notice: String?
+    // 显式指定初始 detent 为 medium，避免 SwiftUI 先按 large 呈现再缩到 medium（不是从底部弹出）。
+    @State private var selectedDetent: PresentationDetent = .medium
     @FocusState private var inputFocused: Bool
 
     private enum SuggestionRow: Identifiable {
@@ -122,7 +124,7 @@ struct NoteTagEditorView: View {
                     Button("完成") { finish() }
                 }
             }
-            .presentationDetents([.medium, .large])
+            .presentationDetents([.medium, .large], selection: $selectedDetent)
             .presentationDragIndicator(.visible)
             // iOS 26 非全高 sheet 使用 Liquid Glass 底材，底部安全区会透出灰色；显式铺成页面底色保持一致。
             .presentationBackground(Color(.systemGroupedBackground))

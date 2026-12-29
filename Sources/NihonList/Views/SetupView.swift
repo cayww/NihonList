@@ -143,14 +143,14 @@ struct SetupView: View {
                 initialExtended: effectiveGrammarSource.extended
             ) { option in
                 grammarSource = option
-                grammarListCount = PlanPartition.defaultListCount(total: option.total)
+                grammarListCount = PlanPartition.defaultListCount(total: option.total, targetPerList: PlanSubject.grammar.defaultItemsPerList)
             }
         }
         .onAppear {
             guard !didInitializeListCounts else { return }
             didInitializeListCounts = true
             wordListCount = PlanPartition.defaultListCount(total: effectiveWordSource.total)
-            grammarListCount = PlanPartition.defaultListCount(total: effectiveGrammarSource.total)
+            grammarListCount = PlanPartition.defaultListCount(total: effectiveGrammarSource.total, targetPerList: PlanSubject.grammar.defaultItemsPerList)
         }
     }
 

@@ -434,4 +434,32 @@ final class NoteEditingTests: XCTestCase {
         XCTAssertFalse(noMatch.matched)
         XCTAssertFalse(noMatch.matchedHandwriting)
     }
+
+    func testMarkdownTaskToggleInPreview() throws {
+        let source = "# 今日计划\n\n- [ ] 背 20 个单词\n  - [x] 复习旧词\n\n```\n- [ ] 代码里的示例\n```\n- [ ] 做一套听力"
+        XCTAssertTrue(MarkdownBlockParser.containsTask(source))
+
+        let blocks = try MarkdownBlockParser.parse(source)
+        let taskIndices: [Int] = blocks.compactMap { block in
+            if case .task(_, _, _, let index) = block { return index }
+            return nil
+        }
+        XCTAssertEqual(taskIndices, [0, 1, 2])
+
+        let afterFirst = MarkdownBlockParser.togglingTask(in: source, taskIndex: 0)
+        XCTAssertTrue(afterFirst.contains("- [x] 背 20 个单词"))
+        XCTAssertTrue(afterFirst.contains("  - [x] 复习旧词"))
+        XCTAssertTrue(afterFirst.contains("- [ ] 代码里的示例"))
+        XCTAssertTrue(afterFirst.contains("- [ ] 做一套听力"))
+
+        let afterSecond = MarkdownBlockParser.togglingTask(in: afterFirst, taskIndex: 1)
+        XCTAssertTrue(afterSecond.contains("  - [ ] 复习旧词"))
+        XCTAssertTrue(afterSecond.contains("- [x] 背 20 个单词"))
+
+        let toggledBack = MarkdownBlockParser.togglingTask(in: afterFirst, taskIndex: 0)
+        XCTAssertEqual(toggledBack, source)
+
+        XCTAssertEqual(MarkdownBlockParser.togglingTask(in: source, taskIndex: 99), source)
+        XCTAssertFalse(MarkdownBlockParser.containsTask("普通笔记\n\n没有待办"))
+    }
 }
