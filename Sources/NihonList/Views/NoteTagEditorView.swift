@@ -35,6 +35,8 @@ struct NoteTagEditorView: View {
         }
     }
 
+    /// 按设备形态而非窗口宽度区分：iPad 分屏时 horizontalSizeClass 可能是 .compact，
+    /// 若据此判成 iPhone 会退回底部半高 sheet；此处要的是「iPad 始终用大面板」。
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
     // MARK: - 计算属性
@@ -537,6 +539,8 @@ private struct TagSheetDetents: ViewModifier {
 
     func body(content: Content) -> some View {
         if isPad {
+            // 仅 iPad 保留 selection 绑定：目标档位就是默认的 .large，不存在「先 large 再缩到 medium」，
+            // 因此不会触发 iPhone 上那个问题；切勿把这个带 selection 的重载推广到 iPhone。
             content.presentationDetents([.medium, .large], selection: $ipadDetent)
         } else {
             content.presentationDetents([.medium])
