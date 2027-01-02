@@ -31,6 +31,9 @@ struct ClozeQuizView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var questions: [ClozeQuestion] = []
+    @State private var allQuestions: [ClozeQuestion] = []
+    @State private var isLoadingQuestions = true
+    @State private var loadTask: Task<Void, Never>?
     @State private var index = 0
     @State private var optionOrders: [[Int]] = []
     @State private var selected: Int?
@@ -53,7 +56,9 @@ struct ClozeQuizView: View {
 
     var body: some View {
         Group {
-            if questions.isEmpty {
+            if isLoadingQuestions {
+                loadingView
+            } else if questions.isEmpty {
                 emptyView
             } else if finished {
                 resultView
@@ -64,16 +69,30 @@ struct ClozeQuizView: View {
         .frame(maxWidth: PadContentWidth.regular)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(AppBackground())
-        .onAppear {
+        .task {
             guard !didStart else { return }
             didStart = true
             if let saved = presenter.session {
                 restoreSession(saved)
-            } else {
-                startSession()
+                isLoadingQuestions = false
+                return
             }
+            let loaded = await ExerciseBank.shared.questionsAsync(
+                subject: subject,
+                type: type,
+                level: level
+            )
+            guard !Task.isCancelled else {
+                isLoadingQuestions = false
+                didStart = false
+                return
+            }
+            allQuestions = loaded
+            startSession(allQuestions: loaded)
+            isLoadingQuestions = false
         }
         .onDisappear {
+            loadTask?.cancel()
             cancelAIExplanationTask()
         }
         .fullScreenCover(isPresented: $showNote) {
@@ -113,7 +132,17 @@ struct ClozeQuizView: View {
         }
     }
 
-    // MARK: - Empty
+    // MARK: - Loading / Empty
+
+    private var loadingView: some View {
+        VStack(spacing: 12) {
+            ProgressView()
+            Text("正在加载题目…")
+                .font(.system(size: 15))
+                .foregroundColor(.secondary)
+        }
+        .padding(24)
+    }
 
     private var emptyView: some View {
         VStack(spacing: 12) {
@@ -642,7 +671,7 @@ struct ClozeQuizView: View {
                 }
 
                 GlassProminentActionButton(title: "再来一组") {
-                    startSession()
+                    restartSession()
                 }
 
                 Button("完成") { onClose() }
@@ -664,9 +693,31 @@ struct ClozeQuizView: View {
 
     // MARK: - Logic
 
-    private func startSession() {
+    private func restartSession() {
+        if !allQuestions.isEmpty {
+            startSession(allQuestions: allQuestions)
+            return
+        }
+        loadTask?.cancel()
+        isLoadingQuestions = true
+        loadTask = Task { @MainActor in
+            let loaded = await ExerciseBank.shared.questionsAsync(
+                subject: subject,
+                type: type,
+                level: level
+            )
+            guard !Task.isCancelled else {
+                isLoadingQuestions = false
+                return
+            }
+            allQuestions = loaded
+            startSession(allQuestions: loaded)
+            isLoadingQuestions = false
+        }
+    }
+
+    private func startSession(allQuestions: [ClozeQuestion]) {
         cancelAIExplanationTask()
-        let allQuestions = ExerciseBank.shared.questions(subject: subject, type: type, level: level)
         let answers = ExamProgressStore.shared.answers[ExerciseProgressStore.storageExamID] ?? [:]
         let candidates = configuration.scope.filter(allQuestions, answers: answers)
         let requested = configuration.questionCount ?? candidates.count

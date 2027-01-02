@@ -13,32 +13,11 @@ struct ExerciseSearchView: View {
     @State private var showSearch = true
     @State private var levelFilter = "全部"
     @State private var snapshot = ExerciseSearchView.emptySnapshot
+    @State private var searchTask: Task<Void, Never>?
 
-    private let levels: [String] = ["全部"] + ExerciseBank.shared.levels
+    private var levels: [String] { ["全部"] + ExerciseBank.shared.levels }
 
     private static let maxVisible = 60
-
-    private struct QuestionRow {
-        let question: ClozeQuestion
-        let text: String
-    }
-
-    /// 预计算的小写检索串，避免每次按键都重新拼接题干、译文与语法点。
-    private static let rows: [QuestionRow] = ExerciseBank.shared.questions.map { question in
-        let haystack = [
-            question.id,
-            question.level,
-            question.exerciseType.title,
-            question.displayPrompt,
-            question.translationZh,
-            question.grammarPattern,
-            question.grammarMeaning,
-            question.explanation,
-            question.answer,
-            question.options.joined(separator: " ")
-        ].joined(separator: " ")
-        return QuestionRow(question: question, text: SearchTextNormalizer.normalize(haystack))
-    }
 
     private struct Snapshot {
         let countText: String
@@ -54,33 +33,46 @@ struct ExerciseSearchView: View {
         isEmptyQuery: true
     )
 
-    private func makeSnapshot(query: String) -> Snapshot {
-        let tokens = SearchIndex.tokens(from: query)
-        guard !tokens.isEmpty else { return Self.emptySnapshot }
-
-        let scoped = Self.rows.filter { row in
-            if levelFilter != "全部", row.question.level != levelFilter { return false }
-            return tokens.allSatisfy { row.text.contains($0) }
-        }
-        let total = scoped.count
-        let shown = scoped.prefix(Self.maxVisible)
+    private func makeSnapshot(result: ExerciseSearchResult) -> Snapshot {
+        let shown = result.questions
         var buckets: [String: [ClozeQuestion]] = [:]
-        for row in shown {
-            buckets[row.question.level, default: []].append(row.question)
+        for question in shown {
+            buckets[question.level, default: []].append(question)
         }
         let groups: [(level: String, items: [ClozeQuestion])] = ExerciseBank.shared.levels.compactMap { level in
             guard let items = buckets[level], !items.isEmpty else { return nil }
             return (level, items)
         }
-        let countText = total > shown.count
-            ? "找到 \(total) 道习题 · 显示前 \(Self.maxVisible) 道"
-            : "找到 \(total) 道习题"
+        let countText = result.total > shown.count
+            ? "找到 \(result.total) 道习题 · 显示前 \(Self.maxVisible) 道"
+            : "找到 \(result.total) 道习题"
         return Snapshot(
             countText: countText,
             groups: groups,
-            isTruncated: total > shown.count,
+            isTruncated: result.total > shown.count,
             isEmptyQuery: false
         )
+    }
+
+    /// 搜索在后台按题库逐个扫描，避免把全部题库与检索串常驻内存；过期结果直接丢弃。
+    private func runSearch(for query: String) {
+        searchTask?.cancel()
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            snapshot = Self.emptySnapshot
+            return
+        }
+        let level = levelFilter
+        searchTask = Task { @MainActor in
+            let result = await ExerciseBank.shared.search(
+                query: trimmed,
+                level: level,
+                limit: Self.maxVisible
+            )
+            guard !Task.isCancelled else { return }
+            guard settledQuery == query, levelFilter == level else { return }
+            snapshot = makeSnapshot(result: result)
+        }
     }
 
     var body: some View {
@@ -140,10 +132,13 @@ struct ExerciseSearchView: View {
             }
             .onDebouncedSearch(query) { value in
                 settledQuery = value
-                snapshot = makeSnapshot(query: value)
+                runSearch(for: value)
             }
             .task(id: levelFilter) {
-                snapshot = makeSnapshot(query: settledQuery)
+                runSearch(for: settledQuery)
+            }
+            .onDisappear {
+                searchTask?.cancel()
             }
         }
         .presentationDragIndicator(.visible)
@@ -262,6 +257,8 @@ struct ExerciseAnsweredHistoryView: View {
     @ObservedObject private var progress = ExamProgressStore.shared
     @State private var query = ""
     @State private var expandedID: String?
+    @State private var allItems: [AnsweredItem] = []
+    @State private var isLoadingItems = true
 
     private struct AnsweredItem: Identifiable {
         let question: ClozeQuestion
@@ -271,14 +268,6 @@ struct ExerciseAnsweredHistoryView: View {
 
     private var answers: [String: Int] {
         progress.answers[ExerciseProgressStore.storageExamID] ?? [:]
-    }
-
-    private var allItems: [AnsweredItem] {
-        let answers = self.answers
-        return ExerciseBank.shared.questions.compactMap { question in
-            guard let selected = answers[question.id] else { return nil }
-            return AnsweredItem(question: question, selected: selected)
-        }
     }
 
     private var filteredItems: [AnsweredItem] {
@@ -313,7 +302,10 @@ struct ExerciseAnsweredHistoryView: View {
                     .padding(.top, 4)
                     .padding(.bottom, 8)
 
-                if allItems.isEmpty {
+                if isLoadingItems {
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if allItems.isEmpty {
                     emptyState(
                         icon: "clock.arrow.circlepath",
                         title: "还没有已答题目"
@@ -343,6 +335,16 @@ struct ExerciseAnsweredHistoryView: View {
                     Button("完成") { dismiss() }
                 }
             }
+        }
+        .task {
+            let answers = self.answers
+            let loaded = await ExerciseBank.shared.questions(forIDs: Set(answers.keys))
+            guard !Task.isCancelled else { return }
+            allItems = loaded.compactMap { question in
+                guard let selected = answers[question.id] else { return nil }
+                return AnsweredItem(question: question, selected: selected)
+            }
+            isLoadingItems = false
         }
         .presentationDragIndicator(.visible)
     }

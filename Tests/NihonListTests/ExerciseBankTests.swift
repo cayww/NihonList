@@ -5,9 +5,9 @@ import XCTest
 final class ExerciseBankTests: XCTestCase {
     func testBankLoadsBundledQuestionsAndLevels() throws {
         let bank = ExerciseBank.shared
-        XCTAssertEqual(bank.questions.count, 38659)
+        XCTAssertEqual(bank.totalCount, 38659)
         XCTAssertEqual(bank.levels, ["N1", "N2", "N3", "N4", "N5"])
-        XCTAssertEqual(bank.count(level: ExerciseBank.allLevel), bank.questions.count)
+        XCTAssertEqual(bank.count(level: ExerciseBank.allLevel), bank.totalCount)
         XCTAssertEqual(bank.count(level: "N1"), 11693)
         XCTAssertEqual(bank.count(level: "N2"), 12266)
         XCTAssertEqual(bank.count(level: "N3"), 7416)
@@ -29,6 +29,9 @@ final class ExerciseBankTests: XCTestCase {
         XCTAssertEqual(bank.count(type: .readingSearch, level: ExerciseBank.allLevel), 1600)
 
         let question = try XCTUnwrap(bank.question(id: "n1_cloze_001"))
+        XCTAssertEqual(bank.answerIndex(forQuestionID: "n1_cloze_001"), question.answerIndex)
+        XCTAssertEqual(bank.level(forQuestionID: "vocab_n1_reading_001"), "N1")
+        XCTAssertEqual(bank.level(forQuestionID: "ungraded_cloze_001"), "N2")
         XCTAssertEqual(question.level, "N1")
         XCTAssertEqual(question.exerciseType, .connection)
         XCTAssertFalse(question.displayPrompt.contains("____"))

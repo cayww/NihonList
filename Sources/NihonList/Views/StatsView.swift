@@ -73,16 +73,19 @@ struct StatsView: View {
         examProgress.answers[ExerciseProgressStore.storageExamID] ?? [:]
     }
 
-    private var exerciseBankQuestions: [ClozeQuestion] { ExerciseBank.shared.questions }
+    private var exerciseTotalCount: Int { ExerciseBank.shared.totalCount }
 
     private var exerciseUniqueAnswered: Int {
-        let answers = exerciseAnswers
-        return exerciseBankQuestions.filter { answers[$0.id] != nil }.count
+        let bank = ExerciseBank.shared
+        return exerciseAnswers.keys.filter { bank.answerIndex(forQuestionID: $0) != nil }.count
     }
 
     private var exerciseUniqueCorrect: Int {
-        let answers = exerciseAnswers
-        return exerciseBankQuestions.filter { answers[$0.id] == $0.answerIndex }.count
+        let bank = ExerciseBank.shared
+        return exerciseAnswers.reduce(0) { result, pair in
+            guard let correct = bank.answerIndex(forQuestionID: pair.key) else { return result }
+            return result + (pair.value == correct ? 1 : 0)
+        }
     }
 
     private var exerciseTotalAttempts: Int {
@@ -103,14 +106,21 @@ struct StatsView: View {
     }
 
     private var exerciseLevelTotals: [(level: String, correct: Int, answered: Int, total: Int)] {
-        let answers = exerciseAnswers
         let bank = ExerciseBank.shared
+        var stats: [String: (answered: Int, correct: Int)] = [:]
+        for (questionID, selected) in exerciseAnswers {
+            guard let correct = bank.answerIndex(forQuestionID: questionID),
+                  let level = bank.level(forQuestionID: questionID) else { continue }
+            var item: (answered: Int, correct: Int) = stats[level] ?? (answered: 0, correct: 0)
+            item.answered += 1
+            if selected == correct { item.correct += 1 }
+            stats[level] = item
+        }
         return bank.levels.compactMap { level in
-            let questions = bank.questions(level: level)
-            guard !questions.isEmpty else { return nil }
-            let answered = questions.filter { answers[$0.id] != nil }.count
-            let correct = questions.filter { answers[$0.id] == $0.answerIndex }.count
-            return (level, correct, answered, questions.count)
+            let total = bank.count(level: level)
+            guard total > 0 else { return nil }
+            let item = stats[level] ?? (answered: 0, correct: 0)
+            return (level, item.correct, item.answered, total)
         }
     }
 
@@ -513,7 +523,7 @@ struct StatsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("答对 \(today.correct) / \(today.total) 题")
                             .font(.system(size: 15, weight: .medium))
-                        Text("已做 \(exerciseUniqueAnswered) / \(exerciseBankQuestions.count) 题")
+                        Text("已做 \(exerciseUniqueAnswered) / \(exerciseTotalCount) 题")
                             .font(.system(size: 12))
                             .foregroundColor(.secondary)
                     }

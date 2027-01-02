@@ -103,7 +103,7 @@ struct ExamStudyView: View {
         let last = jlptLevels.last ?? first
         let range = first == last ? first : "\(first)–\(last)"
         let ungraded = exerciseLevels.contains("未分级") ? " · 未分级" : ""
-        return "JLPT \(range)\(ungraded) · \(ExerciseBank.shared.questions.count) 题"
+        return "JLPT \(range)\(ungraded) · \(ExerciseBank.shared.totalCount) 题"
     }
 
     var body: some View {

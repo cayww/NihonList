@@ -110,7 +110,7 @@ enum ExerciseSubject: String, CaseIterable, Identifiable, Hashable {
 }
 
 /// 四选一习题条目，对应文法、文字・語彙与読解题库；阅读题复用同一结构。
-struct ClozeQuestion: Codable, Identifiable, Hashable {
+struct ClozeQuestion: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let level: String
     let type: String
@@ -199,21 +199,69 @@ enum ExerciseQuestionScope: String, CaseIterable, Identifiable {
     }
 }
 
-/// 内置习题题库加载器；资源缺失或解码失败时返回空题库，不阻塞首页。
-final class ExerciseBank {
+/// 习题搜索结果：`questions` 只保留前 `limit` 条用于展示，`total` 是完整命中数。
+struct ExerciseSearchResult: Sendable {
+    let questions: [ClozeQuestion]
+    let total: Int
+}
+
+/// 内置习题题库加载器：启动时只读取轻量清单，题目正文按题库懒加载并限制缓存。
+/// 资源缺失或解码失败时返回空题库，不阻塞首页。
+final class ExerciseBank: @unchecked Sendable {
     static let shared = ExerciseBank()
     /// 级别筛选中的“全部”选项。
     static let allLevel = "全部"
 
-    let questions: [ClozeQuestion]
-    private let byLevel: [String: [ClozeQuestion]]
-    private let byType: [String: [ClozeQuestion]]
-    private let byID: [String: ClozeQuestion]
+    private struct Manifest: Codable {
+        let version: Int
+        let total: Int
+        let counts: [String: [String: Int]]
+        let answers: [String: Int]
+        let idLevels: [String: String]?
+    }
+
+    private struct Bank {
+        let questions: [ClozeQuestion]
+        let byLevel: [String: [ClozeQuestion]]
+        let byType: [String: [ClozeQuestion]]
+        let byID: [String: ClozeQuestion]
+
+        init(questions: [ClozeQuestion]) {
+            self.questions = questions
+            self.byLevel = Dictionary(grouping: questions, by: \.level)
+            self.byType = Dictionary(grouping: questions, by: { $0.exerciseType.rawValue })
+            self.byID = Dictionary(questions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        }
+    }
+
+    private final class BankBox: NSObject {
+        let bank: Bank
+
+        init(_ bank: Bank) {
+            self.bank = bank
+        }
+    }
+
+    private final class QuestionBox: NSObject {
+        let question: ClozeQuestion
+
+        init(_ question: ClozeQuestion) {
+            self.question = question
+        }
+    }
 
     private struct BankFile: Codable {
         let version: Int?
         let questions: [ClozeQuestion]
     }
+
+    private let manifest: Manifest
+    private let lock = NSLock()
+    private let searchLock = NSLock()
+    /// 只缓存最近使用的一个题库，避免跨题型浏览时把多个大题库同时留在内存。
+    private let cache = NSCache<NSString, BankBox>()
+    /// 少量按 id 解析过的题目缓存，避免笔记列表反复按 id 重载整个题库。
+    private let questionCache = NSCache<NSString, QuestionBox>()
 
     private static let bankResourceNames = [
         "grammar_cloze_bank",
@@ -224,49 +272,169 @@ final class ExerciseBank {
     ]
 
     private init() {
-        var loaded: [ClozeQuestion] = []
-        for name in Self.bankResourceNames {
-            guard let url = Bundle.module.url(forResource: name, withExtension: "json"),
-                  let data = try? Data(contentsOf: url),
-                  let file = try? JSONDecoder().decode(BankFile.self, from: data) else {
-                continue
-            }
-            loaded.append(contentsOf: file.questions)
+        cache.countLimit = 1
+        questionCache.countLimit = 256
+        if let url = Bundle.module.url(forResource: "exercise_bank_manifest", withExtension: "json"),
+           let data = try? Data(contentsOf: url),
+           let decoded = try? JSONDecoder().decode(Manifest.self, from: data) {
+            manifest = decoded
+        } else {
+            manifest = Manifest(version: 0, total: 0, counts: [:], answers: [:], idLevels: nil)
         }
-
-        let list = loaded
-        questions = list
-        byLevel = Dictionary(grouping: list, by: \.level)
-        byType = Dictionary(grouping: list, by: { $0.exerciseType.rawValue })
-        byID = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
+
+    /// 题库总题数（来自清单，不触发题目正文解码）。
+    var totalCount: Int { manifest.total }
 
     /// 按 JLPT 级别从高到低排列有题目的级别。
     var levels: [String] {
-        ["N1", "N2", "N3", "N4", "N5", "未分级"].filter { !(byLevel[$0] ?? []).isEmpty }
+        ["N1", "N2", "N3", "N4", "N5", "未分级"].filter { count(level: $0) > 0 }
+    }
+
+    // MARK: - 题库资源定位
+
+    private static func resourceName(for type: ExerciseType) -> String {
+        switch type {
+        case .connection:
+            return "grammar_cloze_bank"
+        case .ordering:
+            return "grammar_ordering_bank"
+        case .passage:
+            return "grammar_passage_bank"
+        case .kanjiReading, .orthography, .wordFormation, .context, .paraphrase, .usage:
+            return "vocab_exercise_bank"
+        case .readingShort, .readingMedium, .readingLong, .readingIntegrated, .readingOpinion, .readingSearch:
+            return "reading_passage_bank"
+        }
+    }
+
+    private static func resourceNames(for subject: ExerciseSubject) -> [String] {
+        switch subject {
+        case .grammar:
+            return ["grammar_cloze_bank", "grammar_ordering_bank", "grammar_passage_bank"]
+        case .vocabulary:
+            return ["vocab_exercise_bank"]
+        case .reading:
+            return ["reading_passage_bank"]
+        }
+    }
+
+    /// 题目 id 的命名规则稳定对应到题库文件，用于笔记 / 错题按 id 只加载所属题库。
+    private static func resourceName(forQuestionID id: String) -> String? {
+        if id.hasPrefix("vocab_") { return "vocab_exercise_bank" }
+        if id.contains("_read_") { return "reading_passage_bank" }
+        if id.contains("_order_") { return "grammar_ordering_bank" }
+        if id.contains("_passage_") { return "grammar_passage_bank" }
+        if id.contains("_cloze_") || id.contains("_short_") { return "grammar_cloze_bank" }
+        return nil
+    }
+
+    private func loadBank(named name: String) -> Bank? {
+        let key = name as NSString
+        if let box = cache.object(forKey: key) { return box.bank }
+
+        lock.lock()
+        defer { lock.unlock() }
+        if let box = cache.object(forKey: key) { return box.bank }
+
+        guard let url = Bundle.module.url(forResource: name, withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let file = try? JSONDecoder().decode(BankFile.self, from: data) else {
+            return nil
+        }
+        let bank = Bank(questions: file.questions)
+        cache.setObject(BankBox(bank), forKey: key, cost: data.count)
+        return bank
+    }
+
+    /// 释放缓存，不改变已经返回给调用方的题目数组。
+    func clearCache() {
+        cache.removeAllObjects()
+    }
+
+    // MARK: - 清单统计（同步、不加载题目正文）
+
+    func count(level: String) -> Int {
+        if level == Self.allLevel { return manifest.total }
+        return manifest.counts[level]?.values.reduce(0, +) ?? 0
+    }
+
+    func count(type: ExerciseType, level: String) -> Int {
+        if level == Self.allLevel {
+            return manifest.counts.values.reduce(0) { $0 + ($1[type.rawValue] ?? 0) }
+        }
+        return manifest.counts[level]?[type.rawValue] ?? 0
+    }
+
+    func count(subject: ExerciseSubject, level: String) -> Int {
+        ExerciseType.types(for: subject).reduce(0) { $0 + count(type: $1, level: level) }
+    }
+
+    func count(subject: ExerciseSubject, type: ExerciseType, level: String) -> Int {
+        guard type.subject == subject else { return 0 }
+        return count(type: type, level: level)
+    }
+
+    /// 某道题的正确答案索引；来自清单，供统计页避免加载全部题目。
+    func answerIndex(forQuestionID id: String) -> Int? {
+        manifest.answers[id]
+    }
+
+    /// 从题目 id 解析级别，供统计按级别汇总已答题目；少数 `ungraded_` 前缀题目从清单读取真实级别。
+    func level(forQuestionID id: String) -> String? {
+        if let override = manifest.idLevels?[id] { return override }
+        let parts = id.split(separator: "_")
+        guard let first = parts.first else { return nil }
+        let token = (first == "vocab" && parts.count > 1) ? parts[1] : first
+        switch token.lowercased() {
+        case "n1": return "N1"
+        case "n2": return "N2"
+        case "n3": return "N3"
+        case "n4": return "N4"
+        case "n5": return "N5"
+        default: return nil
+        }
+    }
+
+    // MARK: - 题目加载
+
+    /// 兼容旧调用：仅在需要全部题目时使用，会依次经过所有题库。
+    var questions: [ClozeQuestion] {
+        questions(level: Self.allLevel)
     }
 
     func questions(level: String) -> [ClozeQuestion] {
-        if level == Self.allLevel { return questions }
-        return byLevel[level] ?? []
+        if level != Self.allLevel, count(level: level) == 0 { return [] }
+        var result: [ClozeQuestion] = []
+        for name in Self.bankResourceNames {
+            guard let bank = loadBank(named: name) else { continue }
+            if level == Self.allLevel {
+                result.append(contentsOf: bank.questions)
+            } else {
+                result.append(contentsOf: bank.byLevel[level] ?? [])
+            }
+        }
+        return result
     }
 
     func questions(type: ExerciseType, level: String) -> [ClozeQuestion] {
-        let list = byType[type.rawValue] ?? []
+        guard let bank = loadBank(named: Self.resourceName(for: type)) else { return [] }
+        let list = bank.byType[type.rawValue] ?? []
         if level == Self.allLevel { return list }
         return list.filter { $0.level == level }
     }
 
-    func count(level: String) -> Int {
-        questions(level: level).count
-    }
-
-    func count(type: ExerciseType, level: String) -> Int {
-        questions(type: type, level: level).count
-    }
-
     func questions(subject: ExerciseSubject, level: String) -> [ClozeQuestion] {
-        questions(level: level).filter { $0.exerciseType.subject == subject }
+        var result: [ClozeQuestion] = []
+        for name in Self.resourceNames(for: subject) {
+            guard let bank = loadBank(named: name) else { continue }
+            if level == Self.allLevel {
+                result.append(contentsOf: bank.questions.filter { $0.exerciseType.subject == subject })
+            } else {
+                result.append(contentsOf: (bank.byLevel[level] ?? []).filter { $0.exerciseType.subject == subject })
+            }
+        }
+        return result
     }
 
     func questions(subject: ExerciseSubject, type: ExerciseType, level: String) -> [ClozeQuestion] {
@@ -274,16 +442,89 @@ final class ExerciseBank {
         return questions(type: type, level: level)
     }
 
-    func count(subject: ExerciseSubject, level: String) -> Int {
-        questions(subject: subject, level: level).count
-    }
-
-    func count(subject: ExerciseSubject, type: ExerciseType, level: String) -> Int {
-        questions(subject: subject, type: type, level: level).count
-    }
-
     func question(id: String) -> ClozeQuestion? {
-        byID[id]
+        let key = id as NSString
+        if let cached = questionCache.object(forKey: key) { return cached.question }
+        guard manifest.answers[id] != nil,
+              let name = Self.resourceName(forQuestionID: id),
+              let bank = loadBank(named: name),
+              let question = bank.byID[id] else { return nil }
+        questionCache.setObject(QuestionBox(question), forKey: key)
+        return question
+    }
+
+    // MARK: - 异步加载（解码在后台线程）
+
+    func questionsAsync(type: ExerciseType, level: String) async -> [ClozeQuestion] {
+        await Task.detached(priority: .userInitiated) { [self] in
+            self.questions(type: type, level: level)
+        }.value
+    }
+
+    func questionsAsync(subject: ExerciseSubject, type: ExerciseType, level: String) async -> [ClozeQuestion] {
+        guard type.subject == subject else { return [] }
+        return await questionsAsync(type: type, level: level)
+    }
+
+    /// 按题目 id 取回题目：只加载这些 id 所属的题库，用于已答题目历史。
+    func questions(forIDs ids: Set<String>) async -> [ClozeQuestion] {
+        guard !ids.isEmpty else { return [] }
+        let needed = Set(ids.compactMap { Self.resourceName(forQuestionID: $0) })
+        return await Task.detached(priority: .userInitiated) { [self] in
+            self.searchLock.lock()
+            defer {
+                self.clearCache()
+                self.searchLock.unlock()
+            }
+            var result: [ClozeQuestion] = []
+            for name in Self.bankResourceNames where needed.contains(name) {
+                guard let bank = self.loadBank(named: name) else { continue }
+                for question in bank.questions where ids.contains(question.id) {
+                    result.append(question)
+                }
+            }
+            return result
+        }.value
+    }
+
+    /// 全库搜索：逐个题库扫描，内存中最多保留一个题库，返回前 `limit` 条命中与总命中数。
+    func search(query: String, level: String, limit: Int) async -> ExerciseSearchResult {
+        await Task.detached(priority: .userInitiated) { [self] in
+            let tokens = SearchIndex.tokens(from: query)
+            guard !tokens.isEmpty else { return ExerciseSearchResult(questions: [], total: 0) }
+
+            self.searchLock.lock()
+            defer {
+                self.clearCache()
+                self.searchLock.unlock()
+            }
+
+            var total = 0
+            var hits: [ClozeQuestion] = []
+            for name in Self.bankResourceNames {
+                guard let bank = self.loadBank(named: name) else { continue }
+                for question in bank.questions {
+                    if level != Self.allLevel, question.level != level { continue }
+                    let haystack = [
+                        question.id,
+                        question.level,
+                        question.exerciseType.title,
+                        question.displayPrompt,
+                        question.translationZh,
+                        question.grammarPattern,
+                        question.grammarMeaning,
+                        question.explanation,
+                        question.answer,
+                        question.options.joined(separator: " ")
+                    ].joined(separator: " ")
+                    let text = SearchTextNormalizer.normalize(haystack)
+                    guard tokens.allSatisfy({ text.contains($0) }) else { continue }
+                    total += 1
+                    if hits.count < limit { hits.append(question) }
+                }
+            }
+            return ExerciseSearchResult(questions: hits, total: total)
+        }.value
     }
 }
 

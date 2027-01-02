@@ -13,16 +13,14 @@ struct ExerciseSetupView: View {
     @State private var autoOpenAnalysis = false
     @State private var didLoad = false
     @State private var showAnsweredHistory = false
+    @State private var baseQuestions: [ClozeQuestion] = []
+    @State private var isLoadingQuestions = true
 
     private struct CountOption: Identifiable {
         let count: Int?
         var id: Int { count ?? -1 }
         var title: String { count.map(String.init) ?? "全部" }
         var menuTitle: String { count.map { "\($0) 题" } ?? "全部" }
-    }
-
-    private var baseQuestions: [ClozeQuestion] {
-        ExerciseBank.shared.questions(subject: launch.subject, type: launch.type, level: launch.level)
     }
 
     private var answers: [String: Int] {
@@ -201,8 +199,29 @@ struct ExerciseSetupView: View {
         .sheet(isPresented: $showAnsweredHistory) {
             ExerciseAnsweredHistoryView()
         }
-        .onAppear {
+        .task {
+            baseQuestions = await ExerciseBank.shared.questionsAsync(
+                subject: launch.subject,
+                type: launch.type,
+                level: launch.level
+            )
+            guard !Task.isCancelled else { return }
+            isLoadingQuestions = false
             loadDraftIfNeeded()
+        }
+        .overlay {
+            if isLoadingQuestions {
+                ZStack {
+                    Color(.systemBackground).opacity(0.88)
+                        .ignoresSafeArea()
+                    VStack(spacing: 12) {
+                        ProgressView()
+                        Text("正在加载题目…")
+                            .font(.system(size: 15))
+                            .foregroundColor(.secondary)
+                    }
+                }
+            }
         }
         .onChange(of: progress.answers) { _, _ in
             normalizeSelection()
@@ -210,7 +229,7 @@ struct ExerciseSetupView: View {
     }
 
     private func loadDraftIfNeeded() {
-        guard !didLoad else { return }
+        guard !isLoadingQuestions, !didLoad else { return }
         didLoad = true
         if let draft = presenter.setupDraft {
             selectedScope = count(for: draft.scope) > 0 ? draft.scope : .all
@@ -259,6 +278,7 @@ struct ExerciseSetupView: View {
     }
 
     private func normalizeSelection() {
+        guard !isLoadingQuestions else { return }
         if count(for: selectedScope) == 0 {
             selectedScope = .all
         }

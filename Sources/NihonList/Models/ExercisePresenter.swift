@@ -121,5 +121,6 @@ final class ExercisePresenter: ObservableObject {
         configuration = nil
         setupDraft = nil
         isQuizStarted = false
+        ExerciseBank.shared.clearCache()
     }
 }
