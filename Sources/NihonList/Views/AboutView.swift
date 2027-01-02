@@ -7,7 +7,6 @@ struct AboutView: View {
 
     private static let sourceURLString = "https://github.com/cayww/NihonList"
     private static let fallbackVersion = "1.0.0"
-    private static let tagline = "把 JLPT 备考，变成每天可完成的一小步。"
     private static let introText = "NihonList 是一款免费、开源的 iPhone 与 iPad 日语学习 App，专注 JLPT N5–N1。按天安排新学与复习，用艾宾浩斯遗忘曲线巩固记忆；无需账号，核心流程离线可用。"
     private static let privacyText = "学习数据默认保存在本机，可自行导出备份，也可选用 WebDAV 同步。"
 
@@ -60,23 +59,6 @@ struct AboutView: View {
                 horizontalHeroIdentity
                 stackedHeroIdentity
             }
-
-            Divider()
-                .padding(.top, 19)
-
-            Text(Self.tagline)
-                .font(.body.weight(.medium))
-                .lineSpacing(3)
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, 13)
-                .overlay(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 2, style: .continuous)
-                        .fill(Color.brandAccent)
-                        .frame(width: 3)
-                        .padding(.vertical, 3)
-                }
-                .padding(.top, 16)
         }
         .padding(22)
         .frame(maxWidth: .infinity, alignment: .leading)
