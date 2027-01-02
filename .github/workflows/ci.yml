@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  check-resources:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check JSON resources
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          root = Path("Sources/NihonList/Resources")
+          files = sorted(root.glob("*.json"))
+          assert files, "no JSON resources found"
+
+          for path in files:
+              with path.open(encoding="utf-8") as f:
+                  data = json.load(f)
+              if isinstance(data, dict) and isinstance(data.get("count"), int):
+                  for key in ("words", "items", "questions"):
+                      if isinstance(data.get(key), list):
+                          assert data["count"] == len(data[key]), (
+                              f"{path.name}: count={data['count']} but {key} length={len(data[key])}"
+                          )
+                          break
+              print(f"ok: {path.name}")
+          PY

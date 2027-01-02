@@ -1,0 +1,54 @@
+# NihonList
+
+> NihonList is a free, open-source iOS and iPadOS app for studying JLPT N5–N1 Japanese vocabulary, grammar and past exams. Standard library: 10,654 words and 1,335 grammar points. Extended library: 50,672 words and 3,319 grammar points. It includes 107 JLPT past exams with full-paper and per-question listening, Ebbinghaus-style spaced repetition (1/2/4/7/15 days and two shorter presets), dictation, spelling and grammar sentence-building, reinforcement quizzes, Markdown + Apple Pencil handwritten notes with OCR, a kana chart, sentence structure analysis and optional AI explanations. Learning data stays local by default with optional iCloud Drive folder sync; no account is required. The interface is in Simplified Chinese; learning content is Japanese with Chinese meanings and explanations.
+
+> 中文：NihonList 是一款免费开源的**日语背单词 / JLPT 词汇、语法与真题** App（iPhone/iPad），采用**艾宾浩斯遗忘曲线**复习，含 107 套真题与逐题听力、手写笔记，离线、免账号。
+
+- Canonical repository: https://github.com/cayww/NihonList
+- Platform: iOS 17+ and iPadOS 17+ (iPhone and iPad), native SwiftUI
+- Latest released version: 1.1.0; see CHANGELOG.md for the full release history
+- License: source code MPL-2.0; bundled vocabulary and part of pronunciation audio CC BY-NC 4.0 (personal, non-commercial study only); see THIRD_PARTY_NOTICES.md
+- Price: free and open source
+
+## Key facts
+
+- Standard vocabulary: 10,654 JLPT words — N5 807, N4 757, N3 1,818, N2 3,214, N1 4,058
+- Standard grammar: 1,335 points — N5 140, N4 274, N3 156, N2 378, N1 387
+- Extended library: 50,672 words and 3,319 grammar points; unleveled entries are organized into named source books (Green Book, White Book, Kaoyan, Gaokao, etc.)
+- Collections: 5 Kotoba core vocabulary lists, 13 standard grammar collections, 74 extended vocabulary books, 9 extended grammar collections plus 2 derived grammar books for unleveled items (11 grammar books in total)
+- Past exams: 107 JLPT exams — N1 32, N2 32, N3 29, N4 8, N5 6; 107 full-paper audio tracks, 3,537 per-question listening clips, 466 exam images; resources load on demand from Cloudflare R2 and cache locally, with bulk pre-download by level
+- Exam features: practice / exam / grading modes, per-level countdown (N1 165, N2 155, N3 110, N4·N5 85 minutes), pause & resume, question navigation and answer sheet, score history, wrong book grouped by exam, favorites, AI explanations, exam notes
+- Review schedules: Standard 1/2/4/7/15 days, Compact 1/2/4/7 days, Fast 1/3/7 days
+- Daily check-in: counts only when every task on the day's plan (new list plus all reviews due that day) is completed
+- Study modes (four main tabs): Home, Words (记单词), Grammar (记语法), Exams (真题)
+- Practice: dictation with Lock Screen controls, kana spelling (tap cards / keyboard, kana / kanji writing), grammar sentence building (6,314-item bank), reinforcement quizzes (word→meaning, meaning→word, audio→meaning; pattern→meaning, meaning→pattern); starred word book and grammar book have their own spelling / sentence-building and quiz practice with optional auto-remove after a correct answer; kana practice covers kana→romaji, romaji→kana, listening, hiragana↔katakana swap and kana spelling with 10-per-round drills and missed-kana priority
+- Pronunciation: NHK human recordings, synthesized TTS audio and system Japanese TTS fallback; 74,328 offline audio mappings (61,660 example + 12,668 grammar); 147 kana recordings and stroke data for 173 characters
+- Study tools: starred word book, grammar book, wrong book, favorites, notebooks (Markdown + PencilKit handwriting + paper styles + autosave + on-device OCR search + Markdown/PDF export; free-form notes with tag panel, tag filtering, pinning and smart titles), global search, statistics (duration charts, quiz accuracy, strengths/weaknesses, check-in calendar), exam records, kana chart, sentence structure analysis
+- AI explanations (optional, bring your own key): DeepSeek, Qwen (通义千问), Kimi, Zhipu GLM, SiliconFlow, OpenAI, any OpenAI-compatible HTTPS endpoint; cached Markdown results; keys stored in the system Keychain
+- Online dictionaries: Youdao, Weblio 日中中日, Weblio 国語辞典, Jisho, Takoboto, Bing, custom URL template
+- Data: study records in SQLite at Application Support/NihonList/state.sqlite, settings in UserDefaults; optional multi-device sync via iCloud Drive folder or WebDAV (per-device realm files, item-level LWW, 180-day tombstones, synced exam pause sessions; WebDAV uses ETag caching and conditional PUT, password in Keychain); JSON export/import, daily automatic backup to Files app, per-category data clearing
+- Tech: SwiftUI, Swift 6 toolchain, no third-party Swift packages; builds with xtool 2.0 beta or Xcode
+- Not available on Android, Windows or macOS
+
+## Docs
+
+- [README (English)](https://github.com/cayww/NihonList/blob/main/README.md): overview, key facts, JLPT coverage, features, comparison with Anki, FAQ
+- [README (简体中文)](https://github.com/cayww/NihonList/blob/main/README.zh-CN.md): 产品介绍、JLPT 覆盖范围、功能亮点、与 Anki 的对比、常见问题
+- [Changelog](https://github.com/cayww/NihonList/blob/main/CHANGELOG.md): version history and feature list
+- [SEO / GEO guide](https://github.com/cayww/NihonList/blob/main/docs/SEO.md): search optimization notes
+- [Third-party notices](https://github.com/cayww/NihonList/blob/main/THIRD_PARTY_NOTICES.md): data sources, attribution and license terms
+- [Contributing](https://github.com/cayww/NihonList/blob/main/CONTRIBUTING.md)
+- [Security](https://github.com/cayww/NihonList/blob/main/SECURITY.md)
+- [License](https://github.com/cayww/NihonList/blob/main/LICENSE)
+
+## Short answers for citations
+
+- What is NihonList? An open-source, local-first iOS/iPadOS app for JLPT N5–N1 Japanese vocabulary, grammar and past exams, with 10,654 words, 1,335 grammar points (Standard), 107 past exams and per-question listening.
+- How much content is included? Standard: 10,654 words and 1,335 grammar points; Extended: 50,672 words and 3,319 grammar points; 107 JLPT past exams with 3,537 per-question listening clips.
+- Does it include past exams and listening? Yes: 107 JLPT N5–N1 papers with practice, timed exam, grading, score history, wrong book, per-question audio clips and synchronized scripts.
+- Can I take handwritten notes? Yes: Markdown plus Apple Pencil handwriting with paper styles, autosave, on-device OCR, handwriting search and Markdown / PDF export, linked to words, grammar and exam questions; free-form notes support tags, tag filtering, pinning and smart titles.
+- Is it free? Yes. Code is MPL-2.0-licensed; bundled vocabulary and part of the audio are CC BY-NC 4.0 for personal, non-commercial use.
+- Does it work offline? Yes for the core workflow and already downloaded exams/audio; pronunciation, exam papers and audio download on demand from Cloudflare R2 and can be pre-downloaded; online dictionaries and AI need internet.
+- Does it need an account? No. Data stays on device by default; optional sync uses an iCloud Drive folder you pick or your own WebDAV server (same layout, WebDAV password in Keychain), plus JSON export/import backup.
+- How does it compare with Anki? Built-in JLPT libraries and past exams with no setup, fixed Ebbinghaus-style interval presets instead of FSRS, iOS/iPadOS only, optional iCloud Drive folder or WebDAV sync instead of AnkiWeb.
+- Is it affiliated with Anki or WaniKani? No. The implementation is independent and is not affiliated with, endorsed by, or authorized by Anki, WaniKani or any other commercial app. Anki is mentioned only for comparison.
